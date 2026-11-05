@@ -23,14 +23,15 @@
 
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::TcpStream;
 use std::mem::ManuallyDrop;
+use std::net::TcpStream;
 use std::os::fd::{FromRawFd, IntoRawFd, RawFd};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, Error as TlsError, RootCertStore,
@@ -662,7 +663,7 @@ fn build_config(verify: bool, ca_pem: Option<&Path>) -> Result<ClientConfig, Str
     let path = ca_pem.ok_or_else(|| "CA bundle path required when verify is on".to_owned())?;
     let pem = std::fs::read(path).map_err(|e| format!("read CA {}: {e}", path.display()))?;
     let mut cursor = std::io::Cursor::new(pem);
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut cursor)
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_reader_iter(&mut cursor)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("parse CA PEM: {e}"))?;
     if certs.is_empty() {

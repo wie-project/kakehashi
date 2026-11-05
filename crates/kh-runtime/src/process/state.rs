@@ -582,7 +582,7 @@ pub fn child_born() {
 /// Parent reaped at least one child via `waitpid`/`wait4`.
 #[inline]
 pub fn child_reaped() {
-    let _ = LIVE_CHILDREN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+    let _ = LIVE_CHILDREN.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
         Some(n.saturating_sub(1))
     });
 }

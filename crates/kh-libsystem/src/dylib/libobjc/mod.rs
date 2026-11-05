@@ -2,7 +2,6 @@
 //!
 //! Not a real ObjC runtime. Clean-room only.
 
-
 #![allow(
     non_snake_case,
     non_upper_case_globals,
@@ -36,7 +35,7 @@ pub(crate) unsafe extern "C" fn objc_autoreleasePoolPush() -> *mut c_void {
 /// `objc_autoreleasePoolPop` — soft no-op (no deferred releases).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn objc_autoreleasePoolPop(_pool: *mut c_void) {
-    let _ = POOL_DEPTH.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |d| {
+    let _ = POOL_DEPTH.try_update(Ordering::Relaxed, Ordering::Relaxed, |d| {
         Some(d.saturating_sub(1))
     });
 }

@@ -10,11 +10,11 @@ Userspace **macOS ARM64 → Linux aarch64** translation layer. CLI-first, no JIT
 
 It loads Darwin Mach-O binaries on Linux, maps a freestanding `libSystem`, translates BSD syscalls at the guest–host boundary, and runs real tools natively on aarch64.
 
-| Feature / Target              | Environment                                                        |
-| ----------------------------- | ------------------------------------------------------------------ |
-| **Live execution (`kh run`)** | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack) |
-| **Dry-load (`kh run --dry-load`)** | Any host (including macOS)                                    |
-| **Design docs**               | [`docs/`](docs/README.md)                                          |
+| Feature / Target                   | Environment                                                        |
+| ---------------------------------- | ------------------------------------------------------------------ |
+| **Live execution (`kh run`)**      | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack) |
+| **Dry-load (`kh run --dry-load`)** | Any host (including macOS)                                         |
+| **Design docs**                    | [`docs/`](docs/README.md)                                          |
 
 ## Installation & Quick Start
 
@@ -124,7 +124,7 @@ crates/kh-libsystem/src/
 
 ## Requirements
 
-- **Rust 1.88+**
+- **Rust 1.95+**
 - **Linux aarch64** for live `kh run`
 - **Page sizes:** 4 KiB and 16 KiB (Asahi-class)
 
