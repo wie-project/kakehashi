@@ -55,6 +55,10 @@ static FD_HOST: [AtomicI32; FD_SLOTS] = [const { AtomicI32::new(FD_EMPTY) }; FD_
 /// guests still expect **blocking** semantics until they `fcntl(F_SETFL)`.
 /// I/O emulates blocking waits when this bit is clear.
 static FD_GUEST_NB: [AtomicU8; FD_SLOTS] = [const { AtomicU8::new(0) }; FD_SLOTS];
+/// Guest `FD_CLOEXEC` per slot: 0 = follow the host descriptor flag, 1 = clear,
+/// 2 = set. Needed because the runtime opens pipes/sockets host-`CLOEXEC` for its
+/// own reasons while the guest sees ordinary inheritable descriptors.
+static FD_GUEST_CLOEXEC: [AtomicU8; FD_SLOTS] = [const { AtomicU8::new(0) }; FD_SLOTS];
 /// Guest FD has a host-side TLS session ([`crate::tls_fd`]).
 ///
 /// Lock-free hot-path check so ordinary `read`/`write` skip the TLS HashMap.
@@ -144,6 +148,36 @@ pub fn fd_get(gfd: i32) -> Option<RawFd> {
     if v < 0 { None } else { Some(v) }
 }
 
+/// Records the guest-visible `FD_CLOEXEC` of `gfd`.
+pub fn fd_set_cloexec(gfd: i32, cloexec: bool) {
+    if let Some(slot) = usize::try_from(gfd)
+        .ok()
+        .and_then(|i| FD_GUEST_CLOEXEC.get(i))
+    {
+        slot.store(if cloexec { 2 } else { 1 }, Ordering::Release);
+    }
+}
+
+/// Guest-visible `FD_CLOEXEC` of `gfd` (host flag when the guest never set it).
+#[must_use]
+pub fn fd_is_cloexec(gfd: i32, host_fd: RawFd) -> bool {
+    let state = usize::try_from(gfd)
+        .ok()
+        .and_then(|i| FD_GUEST_CLOEXEC.get(i))
+        .map_or(0, |s| s.load(Ordering::Acquire));
+    match state {
+        1 => false,
+        2 => true,
+        _ => host::fcntl_get(host_fd, libc::F_GETFD).is_some_and(|f| f & libc::FD_CLOEXEC != 0),
+    }
+}
+
+fn fd_reset_cloexec(idx: usize) {
+    if let Some(slot) = FD_GUEST_CLOEXEC.get(idx) {
+        slot.store(0, Ordering::Release);
+    }
+}
+
 /// Removes a guest FD mapping and returns the host fd (lock-free).
 ///
 /// For stdio 0–2: marks the slot closed and returns the host fd (identity) so
@@ -166,6 +200,7 @@ pub fn fd_take(gfd: i32) -> Option<RawFd> {
     };
     let slot = FD_HOST.get(idx)?;
     let v = slot.swap(FD_EMPTY, Ordering::AcqRel);
+    fd_reset_cloexec(idx);
     if let Some(t) = FD_TLS.get(idx) {
         t.store(0, Ordering::Release);
     }
@@ -264,6 +299,7 @@ pub fn fd_install(gfd: i32, host_fd: RawFd) -> bool {
         return false;
     };
     let prev = slot.swap(host_fd, Ordering::AcqRel);
+    fd_reset_cloexec(idx);
     if prev >= 0 && prev != host_fd {
         host::close_fd(prev);
     }
@@ -461,6 +497,9 @@ fn reset_fd_map() {
         }
     }
     for slot in &FD_GUEST_NB {
+        slot.store(0, Ordering::Relaxed);
+    }
+    for slot in &FD_GUEST_CLOEXEC {
         slot.store(0, Ordering::Relaxed);
     }
     for slot in &FD_TLS {
@@ -666,6 +705,48 @@ pub fn reset_run(max_syscalls: usize) {
     // created for curl multi in the parent — restore Darwin blocking stdio.
     normalize_stdio_pipes_blocking();
     apply_closed_stdio_env();
+    apply_adopt_fds_env();
+}
+
+/// Guest fds ≥ 3 and the host descriptors behind them (for spawn inheritance).
+#[must_use]
+pub fn fd_snapshot() -> Vec<(i32, RawFd)> {
+    let mut out = Vec::new();
+    for (idx, slot) in FD_HOST.iter().enumerate().skip(3) {
+        let v = slot.load(Ordering::Acquire);
+        if v >= 0
+            && let Ok(g) = i32::try_from(idx)
+        {
+            out.push((g, v));
+        }
+    }
+    out
+}
+
+/// Env var a parent `kh` sets for a spawned Mach-O child: `guest:host,…` pairs of
+/// descriptors the child inherited (guest numbering ≥ 3, host fd as the child sees it).
+pub const ADOPT_FDS_ENV: &str = "KAKEHASHI_ADOPT_FDS";
+
+/// Parses [`ADOPT_FDS_ENV`]; guest numbers below 3 or unparsable pairs are dropped.
+#[must_use]
+pub fn parse_adopt_fds(value: &str) -> Vec<(i32, i32)> {
+    value
+        .split(',')
+        .filter_map(|t| {
+            let (g, h) = t.trim().split_once(':')?;
+            let (g, h) = (g.parse::<i32>().ok()?, h.parse::<i32>().ok()?);
+            (g >= 3 && h >= 0).then_some((g, h))
+        })
+        .collect()
+}
+
+fn apply_adopt_fds_env() {
+    if let Ok(v) = std::env::var(ADOPT_FDS_ENV) {
+        for (g, h) in parse_adopt_fds(&v) {
+            let ok = fd_install(g, h);
+            tracing::debug!(guest = g, host = h, ok, "adopted inherited fd");
+        }
+    }
 }
 
 /// Env var a parent `kh` sets when a spawn closed some of the child's stdio
@@ -851,7 +932,16 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
 
 #[cfg(test)]
 mod closed_stdio_tests {
-    use super::parse_closed_stdio;
+    use super::{parse_adopt_fds, parse_closed_stdio};
+
+    #[test]
+    fn parse_adopt_fds_keeps_valid_pairs() {
+        assert_eq!(
+            parse_adopt_fds("3:3,7:12, 9:4"),
+            vec![(3, 3), (7, 12), (9, 4)]
+        );
+        assert_eq!(parse_adopt_fds("1:5,x:2,4:y,5"), Vec::<(i32, i32)>::new());
+    }
 
     #[test]
     fn parse_closed_stdio_accepts_only_stdio_numbers() {

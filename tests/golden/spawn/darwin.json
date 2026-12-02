@@ -6,6 +6,13 @@
     {"scenario": "setpgroup_new_group", "rc": 0, "child_pgid_is_child_pid": true, "signal": 9},
     {"scenario": "inherits_blocked_sigusr1", "rc": 0, "output": "alive\n", "exit": 0},
     {"scenario": "setsigmask_setsigdef_usr1", "rc": 0, "signal": 30},
+    {"scenario": "inherits_plain_fd", "rc": 0, "output": "viafd\n", "exit": 0},
+    {"scenario": "cloexec_fd_not_inherited", "rc": 0, "output": "rc=1\n", "exit": 0},
+    {"scenario": "addclose_high_fd", "rc": 0, "output": "rc=1\n", "exit": 0},
+    {"scenario": "dup2_to_fd7", "rc": 0, "output": "viafd7\n", "exit": 0},
+    {"scenario": "addopen_fd8", "rc": 0, "file_content": "viafd8\n", "exit": 0},
+    {"scenario": "cloexec_default_flag", "rc": 0, "output": "rc=1\n", "exit": 0},
+    {"scenario": "dup2_bad_source", "rc": 9},
     {"scenario": "spawn_missing_binary", "rc": 2, "errno_unchanged": true}
   ]
 }

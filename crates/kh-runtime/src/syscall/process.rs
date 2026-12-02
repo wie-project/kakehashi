@@ -94,6 +94,8 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
     let Some(envp) = read_cstr_array(args.x2, 512) else {
         return SyscallResult::err(name, EFAULT);
     };
+    // `exec` keeps open descriptors (without FD_CLOEXEC) and closed stdio.
+    let envp = with_inherited_fds(envp);
 
     let Ok(host_path) = bottle::translate_path(&path) else {
         return SyscallResult::err(name, ENOENT);
@@ -126,6 +128,37 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
         reexec_direct(&host_path, &argv, &envp)
     };
     SyscallResult::err(name, crate::errno::host_to_darwin(err))
+}
+
+/// Env entries telling the next `kh` which descriptors this guest keeps across
+/// `exec` (non-`FD_CLOEXEC` guest fds ≥ 3) and which stdio it has closed.
+fn with_inherited_fds(mut envp: Vec<String>) -> Vec<String> {
+    envp.retain(|e| {
+        !e.starts_with("KAKEHASHI_ADOPT_FDS=") && !e.starts_with("KAKEHASHI_CLOSED_STDIO=")
+    });
+    let mut adopt: Vec<String> = Vec::new();
+    for (g, h) in crate::process::fd_snapshot() {
+        // Pin the guest's view, then make the host flag agree so the host `exec`
+        // keeps exactly the descriptors the guest wants kept.
+        let cloexec = crate::process::fd_is_cloexec(g, h);
+        crate::process::fd_set_cloexec(g, cloexec);
+        let flag = if cloexec { libc::FD_CLOEXEC } else { 0 };
+        let _ = host::fcntl_set(h, libc::F_SETFD, flag);
+        if !cloexec {
+            adopt.push(format!("{g}:{h}"));
+        }
+    }
+    if !adopt.is_empty() {
+        envp.push(format!("KAKEHASHI_ADOPT_FDS={}", adopt.join(",")));
+    }
+    let closed: Vec<String> = (0..=2_i32)
+        .filter(|&fd| crate::process::fd_get(fd).is_none())
+        .map(|fd| fd.to_string())
+        .collect();
+    if !closed.is_empty() {
+        envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", closed.join(",")));
+    }
+    envp
 }
 
 fn read_cstr_array(ptr: u64, max: usize) -> Option<Vec<String>> {
@@ -449,6 +482,16 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     if !setup.closed_stdio.is_empty() {
         let list: Vec<String> = setup.closed_stdio.iter().map(i32::to_string).collect();
         envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", list.join(",")));
+    }
+    // Descriptors ≥ 3 the nested `kh` adopts under their guest numbers.
+    envp.retain(|e| !e.starts_with("KAKEHASHI_ADOPT_FDS="));
+    if !setup.adopt.is_empty() {
+        let list: Vec<String> = setup
+            .adopt
+            .iter()
+            .map(|(g, h)| format!("{g}:{h}"))
+            .collect();
+        envp.push(format!("KAKEHASHI_ADOPT_FDS={}", list.join(",")));
     }
     tracing::debug!(
         guest = %path,

@@ -61,6 +61,14 @@ pub(crate) fn alloc_guest_fd(host_fd: RawFd) -> Option<i32> {
     process::fd_alloc(host_fd)
 }
 
+/// Like [`alloc_guest_fd`] for pipes and sockets: the runtime makes the host
+/// descriptor `CLOEXEC`, but the guest sees an ordinary inheritable one.
+pub(crate) fn alloc_guest_fd_inheritable(host_fd: RawFd) -> Option<i32> {
+    let g = process::fd_alloc(host_fd)?;
+    process::fd_set_cloexec(g, false);
+    Some(g)
+}
+
 fn take_guest_fd(gfd: i32) -> Option<RawFd> {
     process::fd_take(gfd)
 }
@@ -419,14 +427,25 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
     let cmd = reg_as_i32(args.x1);
     let arg = reg_as_i32(args.x2);
     match cmd {
-        F_GETFD => match host::fcntl_get(h, libc::F_GETFD) {
-            Some(rc) => SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0)),
-            None => SyscallResult::err(name, EBADF),
-        },
-        F_SETFD => match host::fcntl_set(h, libc::F_SETFD, arg) {
-            Some(_) => SyscallResult::ok(name, 0),
-            None => SyscallResult::err(name, EBADF),
-        },
+        F_GETFD => {
+            if host::fcntl_get(h, libc::F_GETFD).is_none() {
+                return SyscallResult::err(name, EBADF);
+            }
+            let set = process::fd_is_cloexec(reg_as_i32(args.x0), h);
+            SyscallResult::ok(name, u64::from(set))
+        }
+        F_SETFD => {
+            let want = arg & 1 != 0;
+            // Keep the host flag in step so a later exec of the runtime honours it.
+            let flag = if want { libc::FD_CLOEXEC } else { 0 };
+            match host::fcntl_set(h, libc::F_SETFD, flag) {
+                Some(_) => {
+                    process::fd_set_cloexec(reg_as_i32(args.x0), want);
+                    SyscallResult::ok(name, 0)
+                }
+                None => SyscallResult::err(name, EBADF),
+            }
+        }
         F_GETFL => {
             let Some(rc) = host::fcntl_get(h, libc::F_GETFL) else {
                 return SyscallResult::err(name, EBADF);

@@ -125,6 +125,97 @@ int main(void) {
     posix_spawnattr_destroy(&at);
   }
 
+
+  { /* a plain (non-CLOEXEC) fd keeps its number in the child */
+    int p[2]; pipe(p);
+    char cmd[64]; snprintf(cmd, sizeof cmd, "echo viafd >&%d", p[1]);
+    char *sh[] = {"sh", "-c", cmd, NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    close(p[1]); char buf[64] = {0}; read_all(p[0], buf, sizeof buf); close(p[0]);
+    emit_begin("inherits_plain_fd"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+  }
+
+  { /* FD_CLOEXEC fd is closed in the child; the redirection fails */
+    int p[2]; pipe(p); fcntl(p[1], F_SETFD, FD_CLOEXEC);
+    int q[2]; pipe(q);
+    char cmd[96]; snprintf(cmd, sizeof cmd, "echo x >&%d; echo rc=$?", p[1]);
+    char *sh[] = {"sh", "-c", cmd, NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, q[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    close(q[1]); close(p[1]); char buf[64] = {0}; read_all(q[0], buf, sizeof buf);
+    emit_begin("cloexec_fd_not_inherited"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+  }
+
+  { /* addclose of an inherited fd number above stdio */
+    int p[2]; pipe(p);
+    int q[2]; pipe(q);
+    char cmd[96]; snprintf(cmd, sizeof cmd, "echo x >&%d; echo rc=$?", p[1]);
+    char *sh[] = {"sh", "-c", cmd, NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, q[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawn_file_actions_addclose(&fa, p[1]);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    close(q[1]); close(p[1]); char buf[64] = {0}; read_all(q[0], buf, sizeof buf);
+    emit_begin("addclose_high_fd"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+  }
+
+  { /* adddup2 onto a fd number above stdio */
+    int p[2]; pipe(p); fcntl(p[1], F_SETFD, FD_CLOEXEC);
+    char *sh[] = {"sh", "-c", "echo viafd7 >&7", NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, p[1], 7);
+    posix_spawn_file_actions_addopen(&fa, 1, "/dev/null", O_WRONLY, 0);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    close(p[1]); char buf[64] = {0}; read_all(p[0], buf, sizeof buf); close(p[0]);
+    emit_begin("dup2_to_fd7"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+  }
+
+  { /* addopen onto a fd number above stdio */
+    char path[] = "/tmp/kh-oracle-spawn-XXXXXX"; int fd = mkstemp(path); close(fd);
+    char *sh[] = {"sh", "-c", "echo viafd8 >&8", NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 8, path, O_WRONLY | O_TRUNC, 0644);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    int st; waitpid(pid, &st, 0);
+    char buf[64] = {0}; fd = open(path, O_RDONLY); read(fd, buf, sizeof buf - 1); close(fd);
+    emit_begin("addopen_fd8"); printf(", \"rc\": %d", rc); json_str("file_content", buf);
+    printf(", \"exit\": %d", WEXITSTATUS(st)); emit_end(); unlink(path);
+  }
+
+  { /* POSIX_SPAWN_CLOEXEC_DEFAULT: nothing is inherited unless an action says so */
+    int p[2]; pipe(p);
+    int q[2]; pipe(q);
+    char cmd[96]; snprintf(cmd, sizeof cmd, "echo x >&%d; echo rc=$?", p[1]);
+    char *sh[] = {"sh", "-c", cmd, NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, q[1], 1);
+    posix_spawn_file_actions_addopen(&fa, 2, "/dev/null", O_WRONLY, 0);
+    posix_spawnattr_t at; posix_spawnattr_init(&at);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_CLOEXEC_DEFAULT);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, &at, sh, environ);
+    close(q[1]); close(p[1]); char buf[64] = {0}; read_all(q[0], buf, sizeof buf);
+    emit_begin("cloexec_default_flag"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+  }
+
+  { /* bad source fd */
+    int q[2]; pipe(q); close(q[0]); close(q[1]);
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, q[1], 7);
+    pid_t pid; char *x[] = {"echo", NULL};
+    int rc = posix_spawn(&pid, "/bin/echo", &fa, NULL, x, environ);
+    emit_begin("dup2_bad_source"); printf(", \"rc\": %d", rc); emit_end();
+  }
+
   { /* failure reporting */
     pid_t pid = -7; char *x[] = {"x", NULL};
     errno = 0;

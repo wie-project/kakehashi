@@ -21,7 +21,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (16 scenarios) |
 | `atexit` | `atexit` order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (8 scenarios) |
 | `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, 1 known diff, incl. handler delivery) |
-| `spawn` | `posix_spawn` file actions, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
+| `spawn` | `posix_spawn` file actions on any fd, inheritance/CLOEXEC, CLOEXEC_DEFAULT, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
 
 ## Replaying a scenario under `kh` (end to end)
 
@@ -36,6 +36,6 @@ into a Docker volume, never into the repo):
 ./tools/oracle/replay-docker.sh spawn     # build, run under kh, diff vs golden
 ```
 
-Status: `spawn` 7/7 scenarios match; `signals` 23/24 (known diff: default `SIGPIPE`,
+Status: `spawn` 14/14 scenarios match; `signals` 23/24 (known diff: default `SIGPIPE`,
 listed in `tests/golden/signals/known-diffs.txt`). Not wired into CI: it needs a
 macOS prefix.

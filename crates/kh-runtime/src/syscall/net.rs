@@ -11,7 +11,7 @@ use super::common::{
     EBADF, EFAULT, EINVAL, ENOMEM, EPERM, SyscallArgs, SyscallResult, guest_slice, guest_slice_mut,
     guest_write, guest_write_u32, reg_as_i32,
 };
-use super::fd::{alloc_guest_fd, guest_to_host_fd};
+use super::fd::{alloc_guest_fd_inheritable, guest_to_host_fd};
 
 /// Darwin `AF_*` (subset).
 const DARWIN_AF_UNIX: i32 = 1;
@@ -351,12 +351,12 @@ pub(crate) fn handle_pipe(args: SyscallArgs) -> SyscallResult {
     let Some((r, w)) = host::pipe_fds() else {
         return SyscallResult::err(name, EPERM);
     };
-    let Some(gr) = alloc_guest_fd(r) else {
+    let Some(gr) = alloc_guest_fd_inheritable(r) else {
         host::close_fd(r);
         host::close_fd(w);
         return SyscallResult::err(name, ENOMEM);
     };
-    let Some(gw) = alloc_guest_fd(w) else {
+    let Some(gw) = alloc_guest_fd_inheritable(w) else {
         host::close_fd(w);
         process_close_orphan(gr, r);
         return SyscallResult::err(name, ENOMEM);
@@ -388,12 +388,12 @@ pub(crate) fn handle_socketpair(args: SyscallArgs) -> SyscallResult {
     let Some((a, b)) = host::socketpair(host_af, host_ty, protocol) else {
         return SyscallResult::err(name, EPERM);
     };
-    let Some(ga) = alloc_guest_fd(a) else {
+    let Some(ga) = alloc_guest_fd_inheritable(a) else {
         host::close_fd(a);
         host::close_fd(b);
         return SyscallResult::err(name, ENOMEM);
     };
-    let Some(gb) = alloc_guest_fd(b) else {
+    let Some(gb) = alloc_guest_fd_inheritable(b) else {
         host::close_fd(b);
         process_close_orphan(ga, a);
         return SyscallResult::err(name, ENOMEM);
@@ -424,7 +424,7 @@ pub(crate) fn handle_socket(args: SyscallArgs) -> SyscallResult {
     let Some(hfd) = host::socket(host_af, host_ty, protocol) else {
         return SyscallResult::err(name, EPERM);
     };
-    if let Some(g) = alloc_guest_fd(hfd) {
+    if let Some(g) = alloc_guest_fd_inheritable(hfd) {
         // Darwin sockets start blocking. Host fd is O_NONBLOCK; read/write
         // emulate blocking until the guest fcntl's O_NONBLOCK (curl multi).
         // rustup/rust std uses blocking `connect` — do not advertise
@@ -568,7 +568,7 @@ pub(crate) fn handle_accept(args: SyscallArgs) -> SyscallResult {
 
     match result {
         Ok(new_h) => {
-            if let Some(g) = alloc_guest_fd(new_h) {
+            if let Some(g) = alloc_guest_fd_inheritable(new_h) {
                 crate::process::fd_set_guest_nonblock(g, false);
                 SyscallResult::ok(name, u64::try_from(g).unwrap_or(0))
             } else {

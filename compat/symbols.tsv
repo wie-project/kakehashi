@@ -689,20 +689,20 @@ _pipe	unreviewed
 _poll	unreviewed		
 _posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
 _posix_memalign	unreviewed		
-_posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawn_file_actions_addclose	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawn_file_actions_adddup2	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawn_file_actions_addopen	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawn_file_actions_destroy	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawn_file_actions_init	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_destroy	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_getflags	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_init	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_setflags	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_setpgroup	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_setsigdefault	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnattr_setsigmask	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. Unsupported (EINVAL): SETEXEC, START_SUSPENDED, SETSCHEDULER/SETSCHEDPARAM. dup2(fd,fd) is a no-op (Darwin behaviour unverified)	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_addclose	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_adddup2	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_addopen	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_destroy	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_init	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_destroy	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_getflags	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_init	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setflags	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setpgroup	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setsigdefault	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setsigmask	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. Unsupported (EINVAL): SETEXEC, START_SUSPENDED, SETSCHEDULER/SETSCHEDPARAM. dup2(fd,fd) is a no-op (Darwin behaviour unverified)	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _pread	unreviewed		
 _printf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _proc_name	unreviewed		
