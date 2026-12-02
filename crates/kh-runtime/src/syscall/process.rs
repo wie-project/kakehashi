@@ -12,8 +12,8 @@ use crate::host;
 use crate::mem::registry_check_range;
 
 use super::common::{
-    EFAULT, EINVAL, ENOENT, SyscallArgs, SyscallResult, exit_status, guest_read_u64, guest_write,
-    reg_as_i32,
+    EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, exit_status, guest_read_u64,
+    guest_write, reg_as_i32,
 };
 
 /// `exit`.
@@ -29,6 +29,10 @@ pub(crate) fn handle_fork(_args: SyscallArgs) -> SyscallResult {
         Ok(pid) => {
             if pid > 0 {
                 crate::process::child_born();
+                crate::process::child_pid_add(pid);
+            } else if pid == 0 {
+                // The child starts with no children of its own.
+                crate::process::child_pids_clear();
             }
             tracing::debug!(pid, "fork");
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
@@ -52,6 +56,7 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
             // wpid == 0 with WNOHANG: no child ready (not a reap).
             if wpid > 0 {
                 crate::process::child_reaped();
+                crate::process::child_pid_remove(wpid);
             }
             if status_ptr != 0 {
                 guest_write(
@@ -400,6 +405,7 @@ pub(crate) fn spawn_kh_macho(
         unsafe { host::posix_spawn_host_with(path0.as_c_str(), &argv_ptrs, &env_ptrs, plan) }?;
     if pid > 0 {
         crate::process::child_born();
+        crate::process::child_pid_add(pid);
     }
     Ok(pid)
 }
@@ -489,6 +495,7 @@ fn spawn_host_path(
         Ok(pid) => {
             if pid > 0 {
                 crate::process::child_born();
+                crate::process::child_pid_add(pid);
             }
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
         }
@@ -653,34 +660,67 @@ pub(crate) fn handle_getpgrp() -> SyscallResult {
     }
 }
 
-/// `kill` — pid `x0`, sig `x1`.
+/// `kill` — pid `x0`, Darwin signal `x1`.
+///
+/// Delivery is real: the Darwin signal is translated and sent through the host,
+/// so blocked / ignored / default-action semantics, and the exit status the
+/// parent sees, come from the kernel. Targets are limited to this process and
+/// its own unreaped children (and their process groups).
+///
+/// Not supported yet: guest signal handlers are never invoked, so a
+/// `kill(getpid(), sig)` with a guest handler installed is a logged no-op.
 pub(crate) fn handle_kill(args: SyscallArgs) -> SyscallResult {
     let name = "kill";
     let pid = reg_as_i32(args.x0);
     let sig = reg_as_i32(args.x1);
-    // SAFETY: compare against this process only; never signal the host.
+    if !(0..32).contains(&sig) {
+        return SyscallResult::err(name, EINVAL);
+    }
+    let host_sig = if sig == 0 {
+        0
+    } else if let Some(h) = super::signum::darwin_sig_to_host(sig) {
+        h
+    } else if sig == 29 {
+        return SyscallResult::ok(name, 0); // SIGINFO: ignored by default
+    } else {
+        return SyscallResult::err(name, EINVAL); // SIGEMT: no host equivalent
+    };
+    let to_errno = |e: i32| crate::errno::host_to_darwin(e);
+
+    // SAFETY: plain libc query.
     let self_pid = unsafe { libc::getpid() };
     if pid == self_pid || pid == 0 {
         if sig == 0 {
             return SyscallResult::ok(name, 0);
         }
-        // rustup `abort` is kill(getpid(), SIGABRT). Delivering that to the
-        // host `kh` process was guest exit 134 / "Aborted" with no panic text.
-        let fatal = sig == libc::SIGABRT
-            || sig == libc::SIGKILL
-            || sig == libc::SIGTERM
-            || sig == libc::SIGINT
-            || sig == libc::SIGQUIT
-            || sig == libc::SIGBUS
-            || sig == libc::SIGSEGV;
-        if fatal {
-            tracing::warn!(sig, "guest kill(self) → exit");
-            return SyscallResult::exit(128_i32.saturating_add(sig));
+        // The translator owns SIGTRAP; raising it would look like a guest `brk`.
+        if host_sig == libc::SIGTRAP {
+            return SyscallResult::ok(name, 0);
         }
-        return SyscallResult::ok(name, 0);
+        let handler = crate::process::with_mut(|p| {
+            p.sigaction(usize::try_from(sig).unwrap_or(0))
+                .map_or(0, |a| a.handler)
+        });
+        if handler > 1 {
+            tracing::warn!(sig, "kill(self): guest handler not invoked (unsupported)");
+            return SyscallResult::ok(name, 0);
+        }
+        host::disable_core_dumps();
+        return match host::raise_signal(host_sig) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, to_errno(e)),
+        };
     }
-    // Guest must not signal arbitrary host PIDs.
-    SyscallResult::err(name, EINVAL)
+    let owned = (pid > 0 && crate::process::child_pid_known(pid))
+        || (pid < -1 && crate::process::child_pid_known(pid.saturating_neg()));
+    if !owned {
+        // Guest must not signal arbitrary host processes.
+        return SyscallResult::err(name, EPERM);
+    }
+    match host::kill_pid(pid, host_sig) {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(e) => SyscallResult::err(name, to_errno(e)),
+    }
 }
 
 /// `getuid` — host real user id (must match file owners for git safe.directory).

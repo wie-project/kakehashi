@@ -84,15 +84,19 @@ int main(void) {
     posix_spawn_file_actions_destroy(&fa);
   }
 
-  { /* new process group */
-    char *sl[] = {"sleep", "1", NULL};
+  { /* new process group; the child blocks on an open pipe until killed */
+    int p[2]; pipe(p);
+    char *cat[] = {"cat", NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, p[0], 0);
     posix_spawnattr_t at; posix_spawnattr_init(&at);
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);
     posix_spawnattr_setpgroup(&at, 0);
-    pid_t pid; int rc = posix_spawn(&pid, "/bin/sleep", NULL, &at, sl, environ);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/cat", &fa, &at, cat, environ);
     emit_begin("setpgroup_new_group"); printf(", \"rc\": %d, \"child_pgid_is_child_pid\": %s",
                                               rc, getpgid(pid) == pid ? "true" : "false");
-    kill(pid, SIGKILL); wait_report(pid); emit_end(); posix_spawnattr_destroy(&at);
+    kill(pid, SIGKILL); wait_report(pid); emit_end();
+    close(p[0]); close(p[1]); posix_spawnattr_destroy(&at); posix_spawn_file_actions_destroy(&fa);
   }
 
   { /* inherited blocked signal vs SETSIGMASK + SETSIGDEF */

@@ -239,6 +239,61 @@ pub unsafe fn posix_spawn_host_with(
     if rc != 0 { Err(rc) } else { Ok(pid) }
 }
 
+/// Applies `how` (`libc::SIG_BLOCK` / `SIG_UNBLOCK` / `SIG_SETMASK`) to the
+/// calling thread's signal mask. Pending unblocked signals are delivered before
+/// this returns.
+pub fn thread_sigmask(how: i32, signals: &[i32]) -> Result<(), i32> {
+    // SAFETY: `set` is a local, filled before use; the old mask is not requested.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        let rc = libc::pthread_sigmask(how, &raw const set, core::ptr::null_mut());
+        if rc == 0 { Ok(()) } else { Err(rc) }
+    }
+}
+
+/// Sets a host signal disposition to ignore (`true`) or default (`false`).
+pub fn set_signal_ignored(sig: i32, ignore: bool) {
+    let handler = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };
+    // SAFETY: SIG_IGN/SIG_DFL are always valid handlers; callers never pass the
+    // translator's fault signals (see `signum::is_fault_signal`).
+    unsafe {
+        libc::signal(sig, handler);
+    }
+}
+
+/// Disables core dumps for this process (Darwin writes none by default; a Linux
+/// host would otherwise litter `core` files when a guest aborts).
+pub fn disable_core_dumps() {
+    let zero = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: valid rlimit; lowering the limit is always permitted.
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_CORE, &raw const zero);
+    }
+}
+
+/// Sends `sig` to the calling process (blocked → pending, ignored → dropped,
+/// default action applied by the kernel).
+pub fn raise_signal(sig: i32) -> Result<(), i32> {
+    // SAFETY: plain libc call.
+    let rc = unsafe { libc::raise(sig) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// `kill(2)` on a host pid / process group (negative pid). Caller has checked
+/// that the target belongs to this guest.
+pub fn kill_pid(pid: i32, sig: i32) -> Result<(), i32> {
+    // SAFETY: plain libc call; target authorised by the caller.
+    let rc = unsafe { libc::kill(pid, sig) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
 /// Owned host `posix_spawn` file actions and attributes (destroyed on drop).
 pub struct SpawnPlan {
     fa: libc::posix_spawn_file_actions_t,

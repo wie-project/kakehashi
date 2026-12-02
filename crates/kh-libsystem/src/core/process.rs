@@ -142,12 +142,23 @@ pub unsafe extern "C" fn kh_bottle_mark() -> c_int {
     KH_BOTTLE_MARK_VALUE
 }
 
-/// C `abort` → nlist `_abort` (curl G1; exit 134 ≈ SIGABRT).
+/// C `abort` → nlist `_abort`: unblock `SIGABRT`, raise it on ourselves so the
+/// parent sees death by signal, and fall back to exit 134 if it was not fatal
+/// (a guest handler is installed, or delivery failed).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn abort() -> ! {
     trace::note(b"[kh-libsystem] abort()\n");
-    // SAFETY: never returns.
+    // Darwin `SIGABRT` is 6; `sigset_t` bit 5.
+    let unblock: u32 = 1 << 5;
+    // SAFETY: valid pointers to a local mask; getpid/kill are plain syscalls.
     unsafe {
+        crate::dylib::libsystem_c::posix::sigprocmask(
+            2, // SIG_UNBLOCK
+            (&raw const unblock).cast(),
+            core::ptr::null_mut(),
+        );
+        let pid = crate::dylib::libsystem_c::posix::getpid();
+        crate::dylib::libsystem_c::posix::kill(pid, 6);
         exit_now(134);
     }
 }

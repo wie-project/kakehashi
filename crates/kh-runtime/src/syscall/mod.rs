@@ -359,6 +359,41 @@ mod tests {
     }
 
     #[test]
+    fn kill_rejects_bad_signal_and_unowned_pids() {
+        let _g = lock_syscalls();
+        reset_syscall_state(256);
+        let bad_sig = dispatch(args(37, 1, 99, 0));
+        assert!(bad_sig.error);
+        assert_eq!(bad_sig.retval, Some(u64::try_from(EINVAL).unwrap_or(0)));
+        // pid 1 is not a child of this guest.
+        let foreign = dispatch(args(37, 1, 30, 0));
+        assert!(foreign.error);
+        assert_eq!(foreign.retval, Some(1)); // EPERM
+        // sig 0 on self is an existence check.
+        let me = u64::from(std::process::id());
+        assert!(!dispatch(args(37, me, 0, 0)).error);
+    }
+
+    #[test]
+    fn kill_signals_an_owned_child_using_darwin_numbers() {
+        use std::os::unix::process::ExitStatusExt;
+        let _g = lock_syscalls();
+        reset_syscall_state(256);
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = i32::try_from(child.id()).expect("pid");
+        proc_state::child_pid_add(pid);
+        // Darwin SIGUSR1 is 30; the host child must die from the host SIGUSR1.
+        let r = dispatch(args(37, u64::try_from(pid).unwrap_or(0), 30, 0));
+        assert!(!r.error, "kill failed: {r:?}");
+        let status = child.wait().expect("wait");
+        assert_eq!(status.signal(), Some(libc::SIGUSR1));
+        proc_state::child_pid_remove(pid);
+    }
+
+    #[test]
     fn max_syscalls_trips() {
         let _g = lock_syscalls();
         reset_syscall_state(2);

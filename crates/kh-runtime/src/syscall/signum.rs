@@ -41,6 +41,44 @@ pub(crate) fn darwin_sig_to_host(n: i32) -> Option<i32> {
     })
 }
 
+/// Host signals named by a Darwin 32-bit `sigset_t` (bit `n-1` = signal `n`).
+///
+/// With `for_mask`, the synchronous fault signals the nested translator relies
+/// on (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`, `SIGTRAP`) are never blocked.
+pub(crate) fn host_signals(bits: u32, for_mask: bool) -> Vec<i32> {
+    let mut out = Vec::new();
+    for bit in 0..31_u32 {
+        if bits.checked_shr(bit).unwrap_or(0) & 1 == 0 {
+            continue;
+        }
+        let Ok(n) = i32::try_from(bit.saturating_add(1)) else {
+            continue;
+        };
+        let Some(host) = darwin_sig_to_host(n) else {
+            continue;
+        };
+        if for_mask
+            && matches!(
+                host,
+                libc::SIGSEGV | libc::SIGBUS | libc::SIGILL | libc::SIGFPE | libc::SIGTRAP
+            )
+        {
+            continue;
+        }
+        out.push(host);
+    }
+    out
+}
+
+/// Signals the translator itself depends on (synchronous faults); guest code
+/// may neither block them nor change their host disposition.
+pub(crate) fn is_fault_signal(host: i32) -> bool {
+    matches!(
+        host,
+        libc::SIGSEGV | libc::SIGBUS | libc::SIGILL | libc::SIGFPE | libc::SIGTRAP
+    )
+}
+
 /// Host signal number → Darwin signal number (`None`: no Darwin equivalent).
 pub(crate) fn host_sig_to_darwin(host: i32) -> Option<i32> {
     (1..=31).find(|&n| darwin_sig_to_host(n) == Some(host))
@@ -81,6 +119,25 @@ mod tests {
         assert_eq!(darwin_sig_to_host(7), None);
         assert_eq!(darwin_sig_to_host(29), None);
         assert_eq!(darwin_sig_to_host(0), None);
+    }
+
+    #[test]
+    fn sigset_bits_become_host_signals() {
+        // Darwin bit (n - 1): SIGUSR1 = 30, SIGINT = 2, SIGEMT = 7 (dropped).
+        let bits = (1_u32 << 29) | (1 << 1) | (1 << 6);
+        let mut got = host_signals(bits, false);
+        got.sort_unstable();
+        let mut want = vec![libc::SIGUSR1, libc::SIGINT];
+        want.sort_unstable();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn mask_never_blocks_fault_signals() {
+        // SEGV(11), BUS(10), ILL(4), FPE(8), TRAP(5), USR1(30).
+        let bits = (1_u32 << 10) | (1 << 9) | (1 << 3) | (1 << 7) | (1 << 4) | (1 << 29);
+        assert_eq!(host_signals(bits, true), vec![libc::SIGUSR1]);
+        assert_eq!(host_signals(bits, false).len(), 6);
     }
 
     #[test]

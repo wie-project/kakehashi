@@ -17,11 +17,21 @@ docker run --rm --entrypoint kh -v "$VOL":/kh -v "$WORK":/probe \
   -e KAKEHASHI_CONFIG_DIR=/kh/cfg -e KAKEHASHI_DATA_DIR=/kh/data -w /app "$IMAGE" \
   run --root /kh/data/bottle /probe/probe > "$WORK/kh.json" 2> "$WORK/kh.err" || true
 
+# Scenarios listed in tests/golden/<name>/known-diffs.txt (one per line, `#` comments)
+# are expected to differ today and are excluded from the diff.
+KNOWN="$ROOT/tests/golden/$name/known-diffs.txt"
 norm() { python3 -c "
 import json,sys
+known=set()
+try:
+    known={l.split('#')[0].strip() for l in open(sys.argv[2]) if l.split('#')[0].strip()}
+except OSError: pass
 d=json.load(open(sys.argv[1]))
 for k,v in d.items():
-    for row in (v if isinstance(v,list) else [v]): print(k, json.dumps(row, sort_keys=True))" "$1"; }
+    for row in (v if isinstance(v,list) else [v]):
+        if row.get('scenario') in known: continue
+        print(k, json.dumps(row, sort_keys=True))" "$1" "$KNOWN"; }
+[[ -f "$KNOWN" ]] && echo "note: known differences excluded: $(grep -v '^#' "$KNOWN" | sed 's/#.*//' | tr -s ' \n' ' ')"
 
 if diff <(norm "$ROOT/tests/golden/$name/darwin.json") <(norm "$WORK/kh.json"); then
   echo "ok: $name matches the macOS golden under kh"

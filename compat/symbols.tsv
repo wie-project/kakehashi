@@ -300,7 +300,7 @@ __simple_string	unreviewed
 __simple_vsprintf	unreviewed		
 __tlv_atexit	soft-stub	no TLS dtor list yet. Rust std registers thread-local destructors at startup. Soft succ	
 __tlv_bootstrap	unreviewed		
-_abort	unreviewed		
+_abort	partial	man:abort(3); oracle:signals. Dies by SIGABRT; falls back to exit 134 if a guest handler is installed	oracle:signals
 _accept	unreviewed		
 _access	unreviewed		
 _add_history	soft-stub	trivial body empty	
@@ -321,7 +321,7 @@ _backtrace_symbols	soft-stub	null = failure
 _backtrace_symbols_fd	soft-stub	trivial body empty	
 _basename	unreviewed		
 _bind	unreviewed		
-_bsd_signal	unreviewed		
+_bsd_signal	partial	same as signal	oracle:signals
 _bsearch	unreviewed		
 _btowc	unreviewed		
 _bzero	unreviewed		
@@ -586,7 +586,7 @@ _kh_open_impl	unreviewed
 _kh_openat_impl	unreviewed		
 _kh_pthread_start	unreviewed		
 _kh_tlv_bootstrap_impl	unreviewed		
-_kill	unreviewed		
+_kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped children; guest handlers not invoked	kh-runtime syscall::tests::kill_*; oracle:signals
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
@@ -748,7 +748,7 @@ _pthread_setcancelstate	unreviewed
 _pthread_setcanceltype	unreviewed		
 _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
 _pthread_setspecific	unreviewed		
-_pthread_sigmask	unreviewed		
+_pthread_sigmask	partial	same as sigprocmask	oracle:signals
 _pthread_threadid_np	unreviewed		
 _putc	unreviewed		
 _putchar	unreviewed		
@@ -760,6 +760,7 @@ _pwrite	unreviewed
 _qsort	unreviewed		
 _qsort_b	unreviewed		
 _qsort_r	unreviewed		
+_raise	partial	man:raise(3); kill(getpid(), sig)	oracle:signals
 _rand	unreviewed		
 _read	unreviewed		
 _readdir	unreviewed		
@@ -816,7 +817,7 @@ _setvbuf	soft-stub	no buffering
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
-_sigaction	unreviewed		
+_sigaction	partial	man:sigaction(2). Mirrors SIG_IGN/SIG_DFL to host; handlers not invoked	oracle:signals
 _sigaddset	unreviewed		
 _sigaltstack	unreviewed		
 _sigdelset	unreviewed		
@@ -824,8 +825,8 @@ _sigemptyset	unreviewed
 _sigfillset	unreviewed		
 _sigismember	unreviewed		
 _siglongjmp	unreviewed		
-_signal	soft-stub	no-op; returns SIG_DFL	
-_sigprocmask	unreviewed		
+_signal	partial	man:signal(3); header:signal.h; oracle:signals. SIG_IGN/SIG_DFL real on host; handlers recorded but never invoked	oracle:signals (replay-docker); kh-runtime syscall::tests::kill_*
+_sigprocmask	partial	man:sigprocmask(2). Mask applied to host thread; fault signals never blocked	oracle:signals
 _sigsetjmp	unreviewed		
 _sleep	unreviewed		
 _snprintf	unreviewed		

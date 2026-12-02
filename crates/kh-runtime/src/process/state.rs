@@ -509,6 +509,7 @@ impl ProcessState {
         MAX_SYSCALLS.store(max, Ordering::Relaxed);
         SYSCALL_COUNT.store(0, Ordering::Relaxed);
         LIVE_CHILDREN.store(0, Ordering::Relaxed);
+        child_pids_clear();
         MAIN_STACK_BASE.store(0, Ordering::Relaxed);
         MAIN_STACK_LEN.store(0, Ordering::Relaxed);
         clear_tlv_templates();
@@ -577,6 +578,37 @@ impl Default for ProcessState {
 #[inline]
 pub fn child_born() {
     LIVE_CHILDREN.fetch_add(1, Ordering::Relaxed);
+}
+
+static CHILD_PIDS: std::sync::Mutex<Vec<i32>> = std::sync::Mutex::new(Vec::new());
+
+/// Records a live host child of this guest (`fork` / `posix_spawn`).
+pub fn child_pid_add(pid: i32) {
+    if let Ok(mut g) = CHILD_PIDS.lock()
+        && !g.contains(&pid)
+    {
+        g.push(pid);
+    }
+}
+
+/// Forgets a reaped child.
+pub fn child_pid_remove(pid: i32) {
+    if let Ok(mut g) = CHILD_PIDS.lock() {
+        g.retain(|&p| p != pid);
+    }
+}
+
+/// Drops all recorded children (fresh run, or the child side of `fork`).
+pub fn child_pids_clear() {
+    if let Ok(mut g) = CHILD_PIDS.lock() {
+        g.clear();
+    }
+}
+
+/// Whether `pid` is a not-yet-reaped child of this guest.
+#[must_use]
+pub fn child_pid_known(pid: i32) -> bool {
+    CHILD_PIDS.lock().is_ok_and(|g| g.contains(&pid))
 }
 
 /// Parent reaped at least one child via `waitpid`/`wait4`.

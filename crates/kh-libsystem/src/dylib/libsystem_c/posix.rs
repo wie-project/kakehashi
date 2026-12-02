@@ -1197,6 +1197,13 @@ pub(crate) unsafe extern "C" fn kill(pid: c_int, sig: c_int) -> c_int {
     })
 }
 
+/// C `raise` → nlist `_raise`: `kill(getpid(), sig)`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn raise(sig: c_int) -> c_int {
+    let pid = unsafe { getpid() };
+    unsafe { kill(pid, sig) }
+}
+
 /// C `dup` → nlist `_dup`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn dup(fd: c_int) -> c_int {
@@ -2134,10 +2141,39 @@ pub(crate) unsafe extern "C" fn uname(name: *mut c_void) -> c_int {
     0
 }
 
-/// C `signal` → nlist `_signal` (no-op; returns SIG_DFL).
+/// Darwin `struct sigaction` as the runtime reads it: handler, mask, flags.
+#[repr(C)]
+struct DarwinSigaction {
+    handler: usize,
+    mask: u32,
+    flags: i32,
+}
+
+/// Darwin `SA_RESTART`.
+const DARWIN_SA_RESTART: i32 = 0x0002;
+/// Darwin `SIG_ERR`.
+const DARWIN_SIG_ERR: usize = usize::MAX;
+
+/// C `signal` → nlist `_signal`: `sigaction` with `SA_RESTART`, returns the
+/// previous handler or `SIG_ERR`. `SIG_IGN` / `SIG_DFL` take effect on the host;
+/// a real handler is recorded but not invoked yet (see `compat/FINDINGS.md`).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn signal(_sig: c_int, _handler: *mut c_void) -> *mut c_void {
-    core::ptr::null_mut()
+pub(crate) unsafe extern "C" fn signal(sig: c_int, handler: *mut c_void) -> *mut c_void {
+    let new = DarwinSigaction {
+        handler: handler.addr(),
+        mask: 0,
+        flags: DARWIN_SA_RESTART,
+    };
+    let mut old = DarwinSigaction {
+        handler: 0,
+        mask: 0,
+        flags: 0,
+    };
+    let rc = unsafe { sigaction(sig, (&raw const new).cast(), (&raw mut old).cast()) };
+    if rc < 0 {
+        return core::ptr::with_exposed_provenance_mut(DARWIN_SIG_ERR);
+    }
+    core::ptr::with_exposed_provenance_mut(old.handler)
 }
 
 /// C `bsd_signal` → nlist `_bsd_signal` (POSIX.1-2001; same no-op as `signal`).

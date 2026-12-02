@@ -60,6 +60,21 @@ pub(crate) fn handle_sigprocmask(args: SyscallArgs) -> SyscallResult {
         Ok(old)
     });
 
+    // Apply to the calling host thread too, so blocking is real (pending
+    // signals, inheritance across `posix_spawn`). Fault signals stay unblocked.
+    if let (Ok(_), Some(bits)) = (&result, new_bits) {
+        let how_host = match how {
+            SIG_BLOCK => libc::SIG_BLOCK,
+            SIG_UNBLOCK => libc::SIG_UNBLOCK,
+            _ => libc::SIG_SETMASK,
+        };
+        if let Err(e) =
+            crate::host::thread_sigmask(how_host, &super::signum::host_signals(bits, true))
+        {
+            tracing::debug!(errno = e, "host sigprocmask failed");
+        }
+    }
+
     match result {
         Ok(old) => {
             if oset != 0 {
@@ -108,10 +123,34 @@ pub(crate) fn handle_sigaction(args: SyscallArgs) -> SyscallResult {
         prev
     });
 
+    if let Some(a) = new_act {
+        apply_host_disposition(sig, a.handler);
+    }
     if oact != 0 {
         write_sigaction(oact, old);
     }
     SyscallResult::ok(name, 0)
+}
+
+/// Darwin `SIG_DFL` / `SIG_IGN` handler values.
+const DARWIN_SIG_DFL: u64 = 0;
+const DARWIN_SIG_IGN: u64 = 1;
+
+/// Mirrors `SIG_IGN` / `SIG_DFL` onto the host so ignoring is real (it is also
+/// inherited across `exec`/spawn). Guest handlers cannot run yet, so the host
+/// disposition is left alone for them. Fault signals are never touched.
+fn apply_host_disposition(darwin_sig: i32, handler: u64) {
+    let Some(host) = super::signum::darwin_sig_to_host(darwin_sig) else {
+        return;
+    };
+    if super::signum::is_fault_signal(host) || host == libc::SIGKILL || host == libc::SIGSTOP {
+        return;
+    }
+    match handler {
+        DARWIN_SIG_IGN => crate::host::set_signal_ignored(host, true),
+        DARWIN_SIG_DFL => crate::host::set_signal_ignored(host, false),
+        _ => {}
+    }
 }
 
 fn read_sigaction(addr: u64) -> SoftSigAct {
