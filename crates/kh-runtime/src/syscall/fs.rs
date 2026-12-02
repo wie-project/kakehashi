@@ -354,18 +354,6 @@ pub(crate) fn handle_rename(args: SyscallArgs) -> SyscallResult {
     }
 }
 
-/// Map common host `errno` values to Darwin numbers we surface.
-fn map_host_errno(host: i32) -> i64 {
-    match host {
-        e if e == libc::ENOENT => ENOENT,
-        e if e == libc::EINVAL => EINVAL,
-        e if e == libc::EEXIST => EEXIST,
-        e if e == libc::EFAULT => EFAULT,
-        e if e == libc::EPERM || e == libc::EACCES => EPERM,
-        _ => EPERM,
-    }
-}
-
 /// `readlink` — path `x0`, buf `x1`, count `x2` (no trailing NUL).
 pub(crate) fn handle_readlink(args: SyscallArgs) -> SyscallResult {
     let name = "readlink";
@@ -402,7 +390,7 @@ pub(crate) fn handle_readlink(args: SyscallArgs) -> SyscallResult {
                 errno = e,
                 "readlink err"
             );
-            SyscallResult::err(name, map_host_errno(e))
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
         }
     }
 }
@@ -441,7 +429,7 @@ pub(crate) fn handle_symlink(args: SyscallArgs) -> SyscallResult {
     };
     match host::symlink_path(&c_target, &c_link) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -472,7 +460,7 @@ pub(crate) fn handle_link(args: SyscallArgs) -> SyscallResult {
     };
     match host::link_path(&c_existing, &c_new) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 

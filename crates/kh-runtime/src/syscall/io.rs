@@ -2,41 +2,11 @@
 
 use crate::mem::registry_check_range;
 
-use super::common::{
-    EBADF, EFAULT, EPERM, SyscallArgs, SyscallResult, guest_slice, guest_slice_mut,
-};
+use super::common::{EBADF, EFAULT, SyscallArgs, SyscallResult, guest_slice, guest_slice_mut};
 use super::fd::{guest_to_host_fd, read_host_fd, write_host_fd};
 
 /// Darwin `EAGAIN`.
 const DARWIN_EAGAIN: i64 = 35;
-/// Darwin `EINTR`.
-const DARWIN_EINTR: i64 = 4;
-/// Darwin `EPIPE`.
-const DARWIN_EPIPE: i64 = 32;
-/// Darwin `ENOSPC`.
-const DARWIN_ENOSPC: i64 = 28;
-/// Darwin `ECONNRESET`.
-const DARWIN_ECONNRESET: i64 = 54;
-
-/// Host `write`/`read` errno → Darwin (do not collapse `EPIPE` to `EPERM`).
-fn host_io_errno(os: i32) -> i64 {
-    if os == libc::EAGAIN || os == libc::EWOULDBLOCK {
-        return DARWIN_EAGAIN;
-    }
-    if os == libc::EINTR {
-        return DARWIN_EINTR;
-    }
-    if os == libc::EPIPE {
-        return DARWIN_EPIPE;
-    }
-    if os == libc::ENOSPC {
-        return DARWIN_ENOSPC;
-    }
-    if os == libc::ECONNRESET {
-        return DARWIN_ECONNRESET;
-    }
-    EPERM
-}
 
 /// `write`.
 pub(crate) fn handle_write(args: SyscallArgs) -> SyscallResult {
@@ -158,7 +128,7 @@ fn write_slice(
                 } else {
                     tracing::warn!(gfd, error = %e, "tls write fail");
                 }
-                SyscallResult::err(name, host_io_errno(os))
+                SyscallResult::err(name, crate::errno::host_to_darwin(os))
             }
         };
     }
@@ -185,7 +155,7 @@ fn write_slice(
                 } else {
                     tracing::warn!(gfd, error = %e, "write fail");
                 }
-                return SyscallResult::err(name, host_io_errno(os));
+                return SyscallResult::err(name, crate::errno::host_to_darwin(os));
             }
         }
     }
@@ -217,7 +187,7 @@ pub(crate) fn handle_pread(args: SyscallArgs) -> SyscallResult {
             return SyscallResult::err(name, DARWIN_EAGAIN);
         }
         tracing::warn!(os, "pread fail");
-        return SyscallResult::err(name, host_io_errno(os));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(os));
     }
     SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
 }
@@ -244,7 +214,7 @@ pub(crate) fn handle_pwrite(args: SyscallArgs) -> SyscallResult {
     if n < 0 {
         let os = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
         tracing::warn!(os, "pwrite fail");
-        return SyscallResult::err(name, host_io_errno(os));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(os));
     }
     SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
 }
@@ -363,7 +333,7 @@ fn read_into(
                     return SyscallResult::err(name, DARWIN_EAGAIN);
                 }
                 tracing::warn!(gfd, error = %e, "tls read fail");
-                SyscallResult::err(name, host_io_errno(os))
+                SyscallResult::err(name, crate::errno::host_to_darwin(os))
             }
         };
     }
@@ -395,7 +365,7 @@ fn read_into(
                 } else {
                     tracing::warn!(gfd, os, "read fail");
                 }
-                return SyscallResult::err(name, host_io_errno(os));
+                return SyscallResult::err(name, crate::errno::host_to_darwin(os));
             }
         }
     }

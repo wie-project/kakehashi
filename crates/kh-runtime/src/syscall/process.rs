@@ -33,7 +33,7 @@ pub(crate) fn handle_fork(_args: SyscallArgs) -> SyscallResult {
             tracing::debug!(pid, "fork");
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
             }
             SyscallResult::ok(name, u64::try_from(wpid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
     {
         tracing::debug!(guest = %path, host = %host_ssh.display(), "execve: host OpenSSH bridge");
         let err = reexec_direct(&host_ssh, &argv, &envp);
-        return SyscallResult::err(name, host_errno_to_darwin(err));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(err));
     }
     let err = if is_macho(&host_path) {
         reexec_kh_macho(&host_path, &argv, &envp)
@@ -117,23 +117,7 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
         // Last resort: direct host exec (native Linux binary in the bottle/bridge).
         reexec_direct(&host_path, &argv, &envp)
     };
-    SyscallResult::err(name, host_errno_to_darwin(err))
-}
-
-fn host_errno_to_darwin(e: i32) -> i64 {
-    // Common overlap for ENOENT/EACCES/ENOMEM/EINVAL; map a few Linux-only.
-    match e {
-        e if e == libc::ENOENT => ENOENT,
-        e if e == libc::EINVAL => EINVAL,
-        e if e == libc::EFAULT => EFAULT,
-        e if e == libc::ENOMEM => 12,
-        e if e == libc::EACCES => 13,
-        e if e == libc::EPERM => 1,
-        e if e == libc::EAGAIN || e == libc::EWOULDBLOCK => 35,
-        e if e == libc::ENOEXEC => 8,
-        e if e == libc::ECHILD => 10,
-        other => i64::from(other.unsigned_abs().min(u32::from(u16::MAX))),
-    }
+    SyscallResult::err(name, crate::errno::host_to_darwin(err))
 }
 
 fn read_cstr_array(ptr: u64, max: usize) -> Option<Vec<String>> {
@@ -450,7 +434,7 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     }
     match spawn_kh_macho(&host_path, &argv, &envp) {
         Ok(pid) => SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0)),
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -485,7 +469,7 @@ fn spawn_host_path(
             }
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -601,7 +585,9 @@ pub(crate) fn handle_setsid() -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0))
@@ -618,7 +604,9 @@ pub(crate) fn handle_setpgid(args: SyscallArgs) -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, 0)
@@ -633,7 +621,9 @@ pub(crate) fn handle_getpgrp() -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0))

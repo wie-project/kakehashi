@@ -9,8 +9,8 @@ use crate::mem::registry_check_range;
 use crate::process;
 
 use super::common::{
-    EBADF, EEXIST, EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, guest_write,
-    reg_as_i32, reg_as_i64,
+    EBADF, EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, guest_write, reg_as_i32,
+    reg_as_i64,
 };
 
 /// Darwin `AT_FDCWD` for `openat`.
@@ -116,30 +116,11 @@ fn open_path(path_ptr: u64, flags: u64, mode: u32, name: &'static str) -> Syscal
     open_translated(&path, flags, mode, name)
 }
 
-/// Map host `errno` after a failed `open`/`openat` to Darwin errno.
-///
-/// Important for curl `--no-clobber` (`O_CREAT|O_EXCL`): must surface `EEXIST`,
-/// not a blanket `ENOENT` (that made curl report write error 23).
-fn map_open_errno(host_err: i32) -> i64 {
-    if host_err == libc::ENOENT {
-        ENOENT
-    } else if host_err == libc::EEXIST {
-        EEXIST
-    } else if host_err == libc::EACCES || host_err == libc::EPERM {
-        EPERM
-    } else if host_err == libc::EINVAL || host_err == libc::EISDIR || host_err == libc::ENOTDIR {
-        EINVAL
-    } else {
-        // Preserve positive host errno when it overlaps Darwin; else ENOENT.
-        i64::from(host_err).abs().max(1)
-    }
-}
-
 fn open_fail(name: &'static str, path: &str, why: &str) -> SyscallResult {
     let host_err = std::io::Error::last_os_error()
         .raw_os_error()
         .unwrap_or(libc::ENOENT);
-    let darwin = map_open_errno(host_err);
+    let darwin = crate::errno::host_to_darwin(host_err);
     log_open_fail(
         path,
         host_err,
@@ -206,10 +187,10 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
                 first_err,
                 &format!(
                     "openat host_errno={first_err} darwin={}",
-                    map_open_errno(first_err)
+                    crate::errno::host_to_darwin(first_err)
                 ),
             );
-            return SyscallResult::err(name, map_open_errno(first_err));
+            return SyscallResult::err(name, crate::errno::host_to_darwin(first_err));
         }
         return open_fail(name, path, "openat");
     }
@@ -246,10 +227,10 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
             first_err,
             &format!(
                 "open host_errno={first_err} darwin={}",
-                map_open_errno(first_err)
+                crate::errno::host_to_darwin(first_err)
             ),
         );
-        return SyscallResult::err(name, map_open_errno(first_err));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(first_err));
     }
     open_fail(name, path, "open")
 }

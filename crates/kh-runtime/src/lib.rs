@@ -17,6 +17,7 @@
 
 pub mod bottle;
 pub mod cpu;
+pub mod errno;
 pub mod host;
 pub mod mem;
 pub mod process;
