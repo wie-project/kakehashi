@@ -46,6 +46,23 @@ exception), generic libc routines (FreeBSD / musl), curl, ncurses. Darwin-specif
 glue (dyld APIs, Mach, pthread/TLS boundary, sysctl names, `posix_spawn` quirks)
 stays rung B/C. Not yet verified: that upstream libc++ can be built against the
 freestanding libSystem with acceptable ABI fidelity. Spike it before committing.
+Measured on a Mac with Command Line Tools (undefined C++ symbols per binary that
+the staged `libSystem.B.dylib` does not export; template instantiations included):
+
+| Binary | C++ imports | Missing in `kh-libsystem` |
+| --- | ---: | ---: |
+| `clang` | 207 | 67 |
+| `libLTO.dylib` | 189 | 51 |
+| `ld` | 81 | 21 |
+| `clangd` | 150 | 30 |
+| `swift-frontend` | 193 | 63 |
+| `lldb` | 148 | 98 |
+
+`clang` works today only because the missing imports are bound to per-name
+`hard-stub` trampolines that are never reached on the tested paths. Every new
+C++-heavy guest widens this gap, which is the scaling argument for rung A.
+Measure with `nm -u <binary>` against `nm -gU crates/kh-runtime/resources/libSystem.B.dylib`.
+
 Licence note: LGPL/GPL code (for example GNU libiconv) cannot be vendored into an
 Apache-2.0 tree.
 
