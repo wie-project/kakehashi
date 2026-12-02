@@ -31,7 +31,7 @@ mod mem_sys;
 mod net;
 mod process;
 mod signal;
-mod signum;
+pub(crate) mod signum;
 mod spawn_args;
 mod sysctl;
 mod table;

@@ -701,11 +701,10 @@ pub(crate) fn handle_kill(args: SyscallArgs) -> SyscallResult {
             p.sigaction(usize::try_from(sig).unwrap_or(0))
                 .map_or(0, |a| a.handler)
         });
-        if handler > 1 {
-            tracing::warn!(sig, "kill(self): guest handler not invoked (unsupported)");
-            return SyscallResult::ok(name, 0);
+        // A caught signal reaches the guest handler on return from this call.
+        if handler <= 1 {
+            host::disable_core_dumps();
         }
-        host::disable_core_dumps();
         return match host::raise_signal(host_sig) {
             Ok(()) => SyscallResult::ok(name, 0),
             Err(e) => SyscallResult::err(name, to_errno(e)),

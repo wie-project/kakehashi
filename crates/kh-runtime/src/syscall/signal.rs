@@ -116,7 +116,12 @@ pub(crate) fn handle_sigaction(args: SyscallArgs) -> SyscallResult {
     };
 
     let old = process::with_mut(|p| {
-        let prev = p.sigaction(idx).unwrap_or_else(SoftSigAct::zero);
+        let mut prev = p.sigaction(idx).unwrap_or_else(SoftSigAct::zero);
+        // `SA_RESETHAND` reset the handler at delivery time, outside this table.
+        if prev.handler > DARWIN_SIG_IGN && !crate::cpu::guest_signals::is_active(sig) {
+            prev = SoftSigAct::zero();
+            let _ = p.set_sigaction(idx, prev);
+        }
         if let Some(a) = new_act {
             let _ = p.set_sigaction(idx, a);
         }
@@ -125,6 +130,15 @@ pub(crate) fn handle_sigaction(args: SyscallArgs) -> SyscallResult {
 
     if let Some(a) = new_act {
         apply_host_disposition(sig, a.handler);
+        if a.handler > DARWIN_SIG_IGN
+            && let Err(e) = install_guest_handler(sig, a)
+        {
+            // Roll back so `sigaction(oact)` does not report a handler we never installed.
+            process::with_mut(|p| {
+                let _ = p.set_sigaction(idx, old);
+            });
+            return SyscallResult::err(name, crate::errno::host_to_darwin(e));
+        }
     }
     if oact != 0 {
         write_sigaction(oact, old);
@@ -137,8 +151,8 @@ const DARWIN_SIG_DFL: u64 = 0;
 const DARWIN_SIG_IGN: u64 = 1;
 
 /// Mirrors `SIG_IGN` / `SIG_DFL` onto the host so ignoring is real (it is also
-/// inherited across `exec`/spawn). Guest handlers cannot run yet, so the host
-/// disposition is left alone for them. Fault signals are never touched.
+/// inherited across `exec`/spawn). Guest handlers are installed separately
+/// (`install_guest_handler`). Fault signals are never touched.
 fn apply_host_disposition(darwin_sig: i32, handler: u64) {
     let Some(host) = super::signum::darwin_sig_to_host(darwin_sig) else {
         return;
@@ -147,10 +161,30 @@ fn apply_host_disposition(darwin_sig: i32, handler: u64) {
         return;
     }
     match handler {
-        DARWIN_SIG_IGN => crate::host::set_signal_ignored(host, true),
-        DARWIN_SIG_DFL => crate::host::set_signal_ignored(host, false),
+        DARWIN_SIG_IGN => {
+            crate::cpu::guest_signals::clear(darwin_sig);
+            crate::host::set_signal_ignored(host, true);
+        }
+        DARWIN_SIG_DFL => {
+            crate::cpu::guest_signals::clear(darwin_sig);
+            crate::host::set_signal_ignored(host, false);
+        }
         _ => {}
     }
+}
+
+/// Installs the host side of a guest handler. Fault signals the translator
+/// depends on cannot be caught by the guest yet (`EINVAL`).
+fn install_guest_handler(darwin_sig: i32, act: SoftSigAct) -> Result<(), i32> {
+    let host = super::signum::darwin_sig_to_host(darwin_sig).ok_or(libc::EINVAL)?;
+    if super::signum::is_fault_signal(host) || host == libc::SIGKILL || host == libc::SIGSTOP {
+        tracing::warn!(
+            darwin_sig,
+            "guest handler for fault/uncatchable signal refused"
+        );
+        return Err(libc::EINVAL);
+    }
+    crate::cpu::guest_signals::install(darwin_sig, host, act.handler, act.mask, act.flags)
 }
 
 fn read_sigaction(addr: u64) -> SoftSigAct {

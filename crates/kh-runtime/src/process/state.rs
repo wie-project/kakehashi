@@ -504,6 +504,7 @@ impl ProcessState {
         self.fds.reset();
         self.sig_mask = 0;
         self.sigactions = [SoftSigAct::zero(); 32];
+        crate::cpu::guest_signals::reset();
         clear_bsdthread_reg();
         let max = u64::try_from(max_syscalls).unwrap_or(256);
         MAX_SYSCALLS.store(max, Ordering::Relaxed);

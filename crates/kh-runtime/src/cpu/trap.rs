@@ -528,7 +528,7 @@ kh_hypercall_entry:
     msr fpsr, x10
     ldr x29, [sp, #0]
     add sp, sp, #640
-    ret
+    b kh_sig_check_ret
 1:
     // No alt stack: dispatch on the guest stack (ST / fallback only).
     // Already on host TLS from the enter above; guest_va at [sp, #80].
@@ -567,7 +567,7 @@ kh_hypercall_entry:
     msr fpsr, x10
     ldp x29, x30, [sp, #0]
     add sp, sp, #640
-    ret
+    b kh_sig_check_ret
     .size kh_hypercall_entry, .-kh_hypercall_entry
     "#
 );
