@@ -586,7 +586,7 @@ _kh_open_impl	unreviewed
 _kh_openat_impl	unreviewed		
 _kh_pthread_start	unreviewed		
 _kh_tlv_bootstrap_impl	unreviewed		
-_kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped children; guest handlers not invoked	kh-runtime syscall::tests::kill_*; oracle:signals
+_kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped children (others EPERM); handlers run via cpu/guest_signals	kh-runtime syscall::tests::kill_*; oracle:signals
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
@@ -817,7 +817,7 @@ _setvbuf	soft-stub	no buffering
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
-_sigaction	partial	man:sigaction(2). Mirrors SIG_IGN/SIG_DFL to host; handlers not invoked	oracle:signals
+_sigaction	partial	man:sigaction(2); oracle:signals. Handlers run (no SA_ONSTACK, zeroed ucontext, no handlers for SEGV/BUS/ILL/FPE)	oracle:signals
 _sigaddset	unreviewed		
 _sigaltstack	unreviewed		
 _sigdelset	unreviewed		
@@ -825,7 +825,7 @@ _sigemptyset	unreviewed
 _sigfillset	unreviewed		
 _sigismember	unreviewed		
 _siglongjmp	unreviewed		
-_signal	partial	man:signal(3); header:signal.h; oracle:signals. SIG_IGN/SIG_DFL real on host; handlers recorded but never invoked	oracle:signals (replay-docker); kh-runtime syscall::tests::kill_*
+_signal	partial	man:signal(3); header:signal.h; oracle:signals. Via sigaction; same limits as sigaction	oracle:signals (replay-docker); kh-runtime syscall::tests::kill_*
 _sigprocmask	partial	man:sigprocmask(2). Mask applied to host thread; fault signals never blocked	oracle:signals
 _sigsetjmp	unreviewed		
 _sleep	unreviewed		
