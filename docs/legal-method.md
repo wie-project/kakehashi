@@ -1,6 +1,6 @@
 # Clean-room method
 
-Status: **proposal, needs maintainer sign-off** (items marked `DECISION`).
+Status: **accepted in principle** (headers + docs primary; disassembly of guests only for call-site facts); open items listed at the end.
 Referenced from [`NOTICE`](../NOTICE), [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [`AGENTS.md`](../AGENTS.md).
 
 This is engineering process, not legal advice. Its purpose is to make two things
@@ -22,19 +22,30 @@ Every implementation picks the highest applicable rung and records it.
 
 | Rung | Source | Notes |
 | --- | --- | --- |
-| A | **Permissively licensed upstream**: FreeBSD libc, LLVM libc++ / libc++abi, musl, zlib, curl, ncurses (BSD / MIT / Apache-2.0 / zlib licences) | Not reverse engineering at all. Vendor or build it, keep attribution in `NOTICE`. `DECISION`: adopt this as the default for generic userland (see below). |
+| A | **Permissively licensed upstream**: FreeBSD libc, LLVM libc++ / libc++abi, musl, zlib, curl, ncurses (BSD / MIT / Apache-2.0 / zlib licences) | Not reverse engineering at all. Vendor or build it, keep attribution in `NOTICE`. Optional, per component: the maintainer prefers own code and avoids pulling in many projects, so use it only where hand-writing is clearly worse (candidate: libc++ template instantiations). |
 | B | **Public specifications**: POSIX, ISO C/C++, Itanium C++ ABI, IETF RFCs, Mach-O format docs, man pages, Apple Developer documentation, public SDK header *signatures and constants* | No comments or prose copied from headers. |
 | C | **Black-box oracle**: behaviour recorded from real macOS (see below) | Facts about behaviour; the project owner's own Mac is the oracle. |
 | D | **Guest interface observation**: `nm -u` imports of a guest binary, `kh trace` of which function is called with which arguments | Interface only: names, argument values, observable results. |
 | X | **Forbidden**: Darling (any form), XNU/dyld/Libc sources as code, disassembly or decompilation of Apple *system libraries*, pseudo-C from Apple machine code | Hard ban. If you already know such code, do not use that knowledge: derive from rungs A–D only. |
 
-`DECISION` (assembly inspection): today `AGENTS.md` allows `otool` / `llvm-objdump`
-for "assembly structure". Proposed boundary: disassembly of a **guest application**
-is allowed for call-site facts (which register carries which argument at an import
-call). Disassembling Apple **system libraries** (libSystem, libc++, dyld, private
-frameworks) is not, since those are exactly what the project replaces.
-Undocumented private interfaces (for example `libxcselect`) are recorded as
-*caller-side observation only*: symbol, arguments as passed, observable effect.
+Maintainer decision (primary source): **public headers and documentation are the
+main basis for implementing libraries** (all public frameworks ship `.h` files;
+only private frameworks lack them). Headers give signatures, constants, struct
+layouts and, for C++ templates, the code itself. Do not copy comments, legal
+notices or prose from them. Headers define shape, not behaviour: edge cases come
+from man pages or the oracle (rung C).
+
+Disassembly boundary (`otool`, `llvm-objdump`):
+
+- **Allowed**: guest applications that `kh` runs (`git`, `clang`, `7zz`, ...), for
+  call-site facts only: which imports exist, which arguments a call site passes,
+  how the result is checked. Nothing is ported from them.
+- **Not allowed**: Apple system libraries and frameworks (libSystem, libc++,
+  libobjc, dyld, private frameworks), because they are what the project replaces.
+  Reading their bodies "just for edge cases" transfers their logic; use the oracle.
+- **Not allowed**: reconstructing a guest application's own logic to reuse it.
+- Undocumented private interfaces (for example `libxcselect`) are recorded as
+  *caller-side observation only*: symbol, arguments as passed, observable effect.
 
 ### Why rung A matters most
 
@@ -128,9 +139,8 @@ contained. So:
 
 ## Open decisions
 
-1. Adopt rung A (vendor/build permissive upstream) as the default for generic
-   userland, starting with a libc++ spike?
-2. Accept the disassembly boundary above (apps yes, Apple system libraries no)?
-3. Clause in `CONTRIBUTING.md` allowing Apple Open Source mirrors "as specification"
+1. Rung A (vendor/build permissive upstream) per component, if at all. Default:
+   own code. Revisit for libc++ once the registry shows the cost.
+2. Clause in `CONTRIBUTING.md` allowing Apple Open Source mirrors "as specification"
    is risky for independence (reading is the contamination). Replace by rung B/C?
-4. Create `tools/oracle/` and `compat/symbols.toml` as the next work item?
+3. Create `tools/oracle/` and `compat/symbols.toml` as the next work item?
