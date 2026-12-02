@@ -11,19 +11,19 @@ _CCRandomGenerateBytes	unreviewed
 _CFArrayAppendValue	unreviewed		
 _CFArrayCreateMutable	unreviewed		
 _CFDataCreate	unreviewed		
-_CFErrorCopyDescription	unreviewed		
-_CFErrorGetCode	unreviewed		
+_CFErrorCopyDescription	soft-stub	trivial body const	
+_CFErrorGetCode	soft-stub	trivial body const	
 _CFRelease	unreviewed		
 _CFStringCreateWithCString	unreviewed		
 _CFStringGetCString	unreviewed		
 _CFStringGetLength	unreviewed		
 _CFStringGetMaximumSizeForEncoding	unreviewed		
-_FSEventStreamCreate	unreviewed		
-_FSEventStreamInvalidate	unreviewed		
-_FSEventStreamRelease	unreviewed		
-_FSEventStreamSetDispatchQueue	unreviewed		
-_FSEventStreamStart	unreviewed		
-_FSEventStreamStop	unreviewed		
+_FSEventStreamCreate	soft-stub	FSEventStreamCreate → null stream watcher unavailable	
+_FSEventStreamInvalidate	soft-stub	FSEventStreamInvalidate	
+_FSEventStreamRelease	soft-stub	FSEventStreamRelease	
+_FSEventStreamSetDispatchQueue	soft-stub	FSEventStreamSetDispatchQueue	
+_FSEventStreamStart	soft-stub	FSEventStreamStart → false Boolean	
+_FSEventStreamStop	soft-stub	FSEventStreamStop	
 _OBJC_CLASS_$_NSArray	unreviewed		
 _OBJC_CLASS_$_NSData	unreviewed		
 _OBJC_CLASS_$_NSDictionary	unreviewed		
@@ -63,11 +63,11 @@ _SecPolicyCreateRevocation	unreviewed
 _SecPolicyCreateSSL	unreviewed		
 _SecTrustCreateWithCertificates	unreviewed		
 _SecTrustEvaluateWithError	unreviewed		
-_SecTrustSetOCSPResponse	unreviewed		
+_SecTrustSetOCSPResponse	soft-stub	trivial body const	
 __Block_copy	unreviewed		
-__Block_object_assign	unreviewed		
-__Block_object_dispose	unreviewed		
-__Block_release	unreviewed		
+__Block_object_assign	soft-stub	_Block_object_assign — soft no-op	
+__Block_object_dispose	soft-stub	_Block_object_dispose — soft no-op	
+__Block_release	soft-stub	_Block_release — soft no-op	
 __DefaultRuneLocale	unreviewed		
 __NSConcreteGlobalBlock	unreviewed		
 __NSConcreteStackBlock	unreviewed		
@@ -84,12 +84,12 @@ __ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	unreviewed
 __ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	unreviewed		
 __ZNKSt3__114error_category23default_error_conditionEi	unreviewed		
 __ZNKSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE3strEv	unreviewed		
-__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	unreviewed		
+__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	soft-stub	std::__1::__shared_weak_count::__get_deletertype_info const& soft null	
 __ZNKSt3__14__fs10filesystem4path10__filenameEv	unreviewed		
 __ZNKSt3__14__fs10filesystem4path13__parent_pathEv	unreviewed		
 __ZNKSt3__14__fs10filesystem4path16__root_directoryEv	unreviewed		
 __ZNKSt3__16locale4nameEv	unreviewed		
-__ZNKSt3__16locale9has_facetERKNS0_2idE	unreviewed		
+__ZNKSt3__16locale9has_facetERKNS0_2idE	soft-stub	locale::has_facetid const& const → true pairs with soft use_facet	
 __ZNKSt3__16locale9use_facetERNS0_2idE	unreviewed		
 __ZNKSt3__18ios_base6getlocEv	unreviewed		
 __ZNSt3__111__call_onceERVmPvPFvS2_E	unreviewed		
@@ -189,7 +189,7 @@ __ZNSt3__16localeC1ERKS0_	unreviewed
 __ZNSt3__16localeC1Ev	unreviewed		
 __ZNSt3__16localeC2ERKS0_	unreviewed		
 __ZNSt3__16localeD1Ev	unreviewed		
-__ZNSt3__16thread20hardware_concurrencyEv	unreviewed		
+__ZNSt3__16thread20hardware_concurrencyEv	soft-stub	std::thread::hardware_concurrency → __ZNSt3__16thread20hardware_concurrencyEv	
 __ZNSt3__16thread4joinEv	unreviewed		
 __ZNSt3__16thread6detachEv	unreviewed		
 __ZNSt3__16threadD1Ev	unreviewed		
@@ -284,13 +284,13 @@ ___toupper	unreviewed
 ___vsnprintf_chk	unreviewed		
 ___vsprintf_chk	unreviewed		
 __dispatch_queue_attr_concurrent	unreviewed		
-__dyld_get_image_header	unreviewed		
-__dyld_get_image_name	unreviewed		
-__dyld_image_count	unreviewed		
+__dyld_get_image_header	soft-stub	Soft: null header	
+__dyld_get_image_name	soft-stub	Soft: null name	
+__dyld_image_count	soft-stub	Soft: report 0 images no dyld shared-cache walk under kh	
 __exit	unreviewed		
 __longjmp	unreviewed		
 __os_lock_type_unfair	unreviewed		
-__os_signpost_emit_with_name_impl	unreviewed		
+__os_signpost_emit_with_name_impl	soft-stub	_os_signpost_emit_with_name_impl — soft no-op	
 __setjmp	unreviewed		
 __simple_getenv	unreviewed		
 __simple_salloc	unreviewed		
@@ -298,27 +298,27 @@ __simple_sfree	unreviewed
 __simple_sresize	unreviewed		
 __simple_string	unreviewed		
 __simple_vsprintf	unreviewed		
-__tlv_atexit	unreviewed		
+__tlv_atexit	soft-stub	no TLS dtor list yet. Rust std registers thread-local destructors at startup. Soft succ	
 __tlv_bootstrap	unreviewed		
 _abort	unreviewed		
 _accept	unreviewed		
 _access	unreviewed		
-_add_history	unreviewed		
+_add_history	soft-stub	trivial body empty	
 _adler32	unreviewed		
-_alarm	unreviewed		
-_analytics_send_event_lazy	unreviewed		
+_alarm	soft-stub	no real SIGALRM; remaining time always 0	
+_analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success	
 _arc4random	unreviewed		
 _arc4random_buf	unreviewed		
 _arc4random_uniform	unreviewed		
 _asctime	unreviewed		
 _asctime_r	unreviewed		
 _asprintf	unreviewed		
-_atexit	unreviewed		
+_atexit	soft-stub	register ignored; handlers not run on exit. Apple git init calls this once; a hard missing tra	
 _atof	unreviewed		
 _atoi	unreviewed		
-_backtrace	unreviewed		
-_backtrace_symbols	unreviewed		
-_backtrace_symbols_fd	unreviewed		
+_backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
+_backtrace_symbols	soft-stub	null = failure	
+_backtrace_symbols_fd	soft-stub	trivial body empty	
 _basename	unreviewed		
 _bind	unreviewed		
 _bsd_signal	unreviewed		
@@ -326,12 +326,12 @@ _bsearch	unreviewed
 _btowc	unreviewed		
 _bzero	unreviewed		
 _calloc	unreviewed		
-_catclose	unreviewed		
+_catclose	soft-stub	trivial body const	
 _catgets	unreviewed		
 _catopen	unreviewed		
 _ccdigest_final	unreviewed		
 _ccdigest_init	unreviewed		
-_ccdigest_update	unreviewed		
+_ccdigest_update	soft-stub	ccdigest_update soft no-op; UUID under kh is non-cryptographic	
 _ccsha1_di	unreviewed		
 _ccsha256_di	unreviewed		
 _cfgetispeed	unreviewed		
@@ -341,7 +341,7 @@ _cfsetispeed	unreviewed
 _cfsetospeed	unreviewed		
 _cfsetspeed	unreviewed		
 _chdir	unreviewed		
-_chmod	unreviewed		
+_chmod	soft-stub	soft success for path mode; prefer fchmod for +x	
 _chown	unreviewed		
 _class_getName	unreviewed		
 _clearerr	unreviewed		
@@ -351,7 +351,7 @@ _clonefile	unreviewed
 _clonefileat	unreviewed		
 _close	unreviewed		
 _closedir	unreviewed		
-_compat_mode	unreviewed		
+_compat_mode	soft-stub	Apple shells query this to pick legacy vs modern behavior. 0 = current Darwin sem	
 _compress	unreviewed		
 _compress2	unreviewed		
 _compressBound	unreviewed		
@@ -401,26 +401,26 @@ _dispatch_apply	unreviewed
 _dispatch_get_global_queue	unreviewed		
 _dispatch_group_async	unreviewed		
 _dispatch_group_create	unreviewed		
-_dispatch_group_wait	unreviewed		
+_dispatch_group_wait	soft-stub	dispatch_group_wait → 0 done	
 _dispatch_once	unreviewed		
 _dispatch_queue_create	unreviewed		
-_dispatch_release	unreviewed		
+_dispatch_release	soft-stub	dispatch_release — soft no-op	
 _dispatch_semaphore_create	unreviewed		
 _dispatch_semaphore_signal	unreviewed		
 _dispatch_semaphore_wait	unreviewed		
 _dispatch_sync	unreviewed		
-_dladdr	unreviewed		
-_dlclose	unreviewed		
+_dladdr	soft-stub	C dladdr → 0 not found	
+_dlclose	soft-stub	C dlclose → 0 images stay mapped for the process	
 _dlerror	unreviewed		
 _dlopen	unreviewed		
 _dlsym	unreviewed		
 _dup	unreviewed		
 _dup2	unreviewed		
-_dyld_get_image_name	unreviewed		
-_dyld_image_count	unreviewed		
+_dyld_get_image_name	soft-stub	trivial body const	
+_dyld_image_count	soft-stub	trivial body const	
 _dyld_stub_binder	unreviewed		
 _endpwent	unreviewed		
-_endutxent	unreviewed		
+_endutxent	soft-stub	trivial body empty	
 _environ	unreviewed		
 _err	unreviewed		
 _errx	unreviewed		
@@ -438,13 +438,13 @@ _fcntl	unreviewed
 _fdopen	unreviewed		
 _feof	unreviewed		
 _ferror	unreviewed		
-_fflush	unreviewed		
+_fflush	soft-stub	no buffering	
 _fgetc	unreviewed		
 _fgets	unreviewed		
 _fgetwc	unreviewed		
 _fileno	unreviewed		
 _flock	unreviewed		
-_flockfile	unreviewed		
+_flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
 _fmtcheck	unreviewed		
 _fnmatch	unreviewed		
 _fopen	unreviewed		
@@ -462,14 +462,14 @@ _freeifaddrs	unreviewed
 _freopen	unreviewed		
 _fseek	unreviewed		
 _fseeko	unreviewed		
-_fsetxattr	unreviewed		
+_fsetxattr	soft-stub	soft success; curl --xattr	
 _fstat	unreviewed		
 _fstatat	unreviewed		
 _fsync	unreviewed		
 _ftell	unreviewed		
 _ftello	unreviewed		
 _ftruncate	unreviewed		
-_ftrylockfile	unreviewed		
+_ftrylockfile	soft-stub	0 = locked	
 _fts_children	unreviewed		
 _fts_children$INODE64	unreviewed		
 _fts_close	unreviewed		
@@ -480,8 +480,8 @@ _fts_read	unreviewed
 _fts_read$INODE64	unreviewed		
 _fts_set	unreviewed		
 _fts_set$INODE64	unreviewed		
-_funlockfile	unreviewed		
-_futimes	unreviewed		
+_funlockfile	soft-stub	trivial body empty	
+_futimes	soft-stub	soft success	
 _fwrite	unreviewed		
 _gai_strerror	unreviewed		
 _getaddrinfo	unreviewed		
@@ -496,9 +496,9 @@ _getentropy	unreviewed
 _getenv	unreviewed		
 _geteuid	unreviewed		
 _getgid	unreviewed		
-_getgrgid	unreviewed		
+_getgrgid	soft-stub	trivial body const	
 _getgroups	unreviewed		
-_gethostbyname	unreviewed		
+_gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
 _gethostname	unreviewed		
 _getifaddrs	unreviewed		
 _getitimer	unreviewed		
@@ -529,7 +529,7 @@ _getsockname	unreviewed
 _getsockopt	unreviewed		
 _gettimeofday	unreviewed		
 _getuid	unreviewed		
-_getutxent	unreviewed		
+_getutxent	soft-stub	trivial body const	
 _getwc	unreviewed		
 _getwchar	unreviewed		
 _gmtime	unreviewed		
@@ -568,9 +568,9 @@ _iswspace	unreviewed
 _iswupper	unreviewed		
 _iswxdigit	unreviewed		
 _kCFTypeArrayCallBacks	unreviewed		
-_kdebug_is_enabled	unreviewed		
-_kdebug_trace	unreviewed		
-_kdebug_trace_string	unreviewed		
+_kdebug_is_enabled	soft-stub	always off	
+_kdebug_trace	soft-stub	soft success	
+_kdebug_trace_string	soft-stub	Soft: accept and return 0 no kernel trace facility under kh	
 _kevent	unreviewed		
 _kh_bottle_mark	unreviewed		
 _kh_bsd_hypercall	unreviewed		
@@ -597,14 +597,14 @@ _log2	unreviewed
 _longjmp	unreviewed		
 _lseek	unreviewed		
 _lstat	unreviewed		
-_lutimes	unreviewed		
+_lutimes	soft-stub	soft success	
 _mach_absolute_time	unreviewed		
 _mach_continuous_time	unreviewed		
-_mach_host_self	unreviewed		
+_mach_host_self	soft-stub	mach_host_self → soft port 1	
 _mach_task_self	unreviewed		
 _mach_task_self_	unreviewed		
 _mach_timebase_info	unreviewed		
-_makecontext	unreviewed		
+_makecontext	soft-stub	C makecontext → no-op	
 _malloc	unreviewed		
 _malloc_size	unreviewed		
 _malloc_type_aligned_alloc	unreviewed		
@@ -640,7 +640,7 @@ _mkdtemp	unreviewed
 _mkpath_np	unreviewed		
 _mkstemp	unreviewed		
 _mktime	unreviewed		
-_mlock	unreviewed		
+_mlock	soft-stub	soft success; pages stay resident on host	
 _mmap	unreviewed		
 _modf	unreviewed		
 _mprotect	unreviewed		
@@ -649,22 +649,22 @@ _nanosleep	unreviewed
 _nextwctype	unreviewed		
 _nl_langinfo	unreviewed		
 _nl_langinfo_l	unreviewed		
-_notify_cancel	unreviewed		
+_notify_cancel	soft-stub	Darwin notify_cancel → 0	
 _notify_register_file_descriptor	unreviewed		
-_objc_autorelease	unreviewed		
+_objc_autorelease	soft-stub	objc_autorelease — soft: identity no pool	
 _objc_autoreleasePoolPop	unreviewed		
 _objc_autoreleasePoolPush	unreviewed		
-_objc_autoreleaseReturnValue	unreviewed		
-_objc_getClass	unreviewed		
-_objc_msgSend	unreviewed		
-_objc_msgSendSuper2	unreviewed		
-_objc_opt_class	unreviewed		
-_objc_opt_isKindOfClass	unreviewed		
-_objc_opt_respondsToSelector	unreviewed		
-_objc_release	unreviewed		
-_objc_retain	unreviewed		
-_objc_retainAutorelease	unreviewed		
-_objc_retainAutoreleasedReturnValue	unreviewed		
+_objc_autoreleaseReturnValue	soft-stub	objc_autoreleaseReturnValue — soft: identity	
+_objc_getClass	soft-stub	objc_getClass — soft: null no class registry	
+_objc_msgSend	soft-stub	objc_msgSend — soft: return nil. Real selector dispatch is out of scope; modern ld early paths that only need 	
+_objc_msgSendSuper2	soft-stub	objc_msgSendSuper2 — soft nil	
+_objc_opt_class	soft-stub	objc_opt_class — soft: return receiver treat as Class or null	
+_objc_opt_isKindOfClass	soft-stub	objc_opt_isKindOfClass — soft: always false 0	
+_objc_opt_respondsToSelector	soft-stub	objc_opt_respondsToSelector — soft: always false	
+_objc_release	soft-stub	objc_release — soft no-op	
+_objc_retain	soft-stub	objc_retain — soft: return the same pointer	
+_objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration	
+_objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
 _objc_storeStrong	unreviewed		
 _open	unreviewed		
 _openat	unreviewed		
@@ -674,10 +674,10 @@ _opterr	unreviewed
 _optind	unreviewed		
 _optopt	unreviewed		
 _optreset	unreviewed		
-_os_lock_lock	unreviewed		
-_os_lock_unlock	unreviewed		
+_os_lock_lock	soft-stub	os_lock_lock — soft no-op single-threaded linker path	
+_os_lock_unlock	soft-stub	os_lock_unlock — soft no-op	
 _os_log_create	unreviewed		
-_os_signpost_enabled	unreviewed		
+_os_signpost_enabled	soft-stub	os_signpost_enabled → false	
 _os_signpost_id_make_with_pointer	unreviewed		
 _os_unfair_lock_lock	unreviewed		
 _os_unfair_lock_lock_with_options	unreviewed		
@@ -687,31 +687,31 @@ _pathconf	unreviewed
 _perror	unreviewed		
 _pipe	unreviewed		
 _poll	unreviewed		
-_posix_madvise	unreviewed		
+_posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
 _posix_memalign	unreviewed		
 _posix_spawn	unreviewed		
-_posix_spawn_file_actions_addclose	unreviewed		
-_posix_spawn_file_actions_adddup2	unreviewed		
-_posix_spawn_file_actions_addopen	unreviewed		
+_posix_spawn_file_actions_addclose	soft-stub	trivial body const	
+_posix_spawn_file_actions_adddup2	soft-stub	trivial body const	
+_posix_spawn_file_actions_addopen	soft-stub	trivial body const	
 _posix_spawn_file_actions_destroy	unreviewed		
 _posix_spawn_file_actions_init	unreviewed		
 _posix_spawnattr_destroy	unreviewed		
 _posix_spawnattr_getflags	unreviewed		
 _posix_spawnattr_init	unreviewed		
-_posix_spawnattr_setflags	unreviewed		
-_posix_spawnattr_setpgroup	unreviewed		
-_posix_spawnattr_setsigdefault	unreviewed		
-_posix_spawnattr_setsigmask	unreviewed		
+_posix_spawnattr_setflags	soft-stub	trivial body const	
+_posix_spawnattr_setpgroup	soft-stub	trivial body const	
+_posix_spawnattr_setsigdefault	soft-stub	trivial body const	
+_posix_spawnattr_setsigmask	soft-stub	trivial body const	
 _posix_spawnp	unreviewed		
 _pread	unreviewed		
 _printf	unreviewed		
 _proc_name	unreviewed		
 _proc_pidinfo	unreviewed		
 _proc_pidpath	unreviewed		
-_pthread_attr_destroy	unreviewed		
-_pthread_attr_init	unreviewed		
-_pthread_attr_setdetachstate	unreviewed		
-_pthread_attr_setstacksize	unreviewed		
+_pthread_attr_destroy	soft-stub	trivial body const	
+_pthread_attr_init	soft-stub	trivial body const	
+_pthread_attr_setdetachstate	soft-stub	trivial body const	
+_pthread_attr_setstacksize	soft-stub	pthread_attr_setstacksize soft success	
 _pthread_cond_broadcast	unreviewed		
 _pthread_cond_destroy	unreviewed		
 _pthread_cond_init	unreviewed		
@@ -746,7 +746,7 @@ _pthread_rwlock_wrlock	unreviewed
 _pthread_self	unreviewed		
 _pthread_setcancelstate	unreviewed		
 _pthread_setcanceltype	unreviewed		
-_pthread_setname_np	unreviewed		
+_pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
 _pthread_setspecific	unreviewed		
 _pthread_sigmask	unreviewed		
 _pthread_threadid_np	unreviewed		
@@ -784,7 +784,7 @@ _rewind	unreviewed
 _rindex	unreviewed		
 _rl_readline_name	unreviewed		
 _rmdir	unreviewed		
-_rust_eh_personality	unreviewed		
+_rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
 _sched_yield	unreviewed		
 _sel_registerName	unreviewed		
 _select	unreviewed		
@@ -800,20 +800,20 @@ _sendmsg	unreviewed
 _sendto	unreviewed		
 _setcontext	unreviewed		
 _setenv	unreviewed		
-_setitimer	unreviewed		
+_setitimer	soft-stub	C setitimer → soft success no real interval timers. Apple git clone uses this for the progress ticker; missi	
 _setjmp	unreviewed		
 _setlocale	unreviewed		
 _setmode	unreviewed		
 _setpgid	unreviewed		
-_setpriority	unreviewed		
+_setpriority	soft-stub	soft success	
 _setprogname	unreviewed		
 _setpwent	unreviewed		
-_setrlimit	unreviewed		
+_setrlimit	soft-stub	trivial body const	
 _setsid	unreviewed		
 _setsockopt	unreviewed		
-_setutxent	unreviewed		
-_setvbuf	unreviewed		
-_setxattr	unreviewed		
+_setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database	
+_setvbuf	soft-stub	no buffering	
+_setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
 _sigaction	unreviewed		
@@ -824,7 +824,7 @@ _sigemptyset	unreviewed
 _sigfillset	unreviewed		
 _sigismember	unreviewed		
 _siglongjmp	unreviewed		
-_signal	unreviewed		
+_signal	soft-stub	no-op; returns SIG_DFL	
 _sigprocmask	unreviewed		
 _sigsetjmp	unreviewed		
 _sleep	unreviewed		
@@ -901,11 +901,11 @@ _ungetc	unreviewed
 _ungetwc	unreviewed		
 _unlink	unreviewed		
 _unsetenv	unreviewed		
-_uselocale	unreviewed		
+_uselocale	soft-stub	no thread locales; return null	
 _usleep	unreviewed		
-_utime	unreviewed		
-_utimensat	unreviewed		
-_utimes	unreviewed		
+_utime	soft-stub	soft success; Apple git add index refresh. Older libc API struct utimbuf *; siblings utimes	
+_utimensat	soft-stub	soft success; mtime not applied	
+_utimes	soft-stub	soft success; curl -R / --remote-time	
 _uuid_generate_random	unreviewed		
 _uuid_unparse	unreviewed		
 _uuid_unparse_upper	unreviewed		
@@ -956,29 +956,29 @@ _wmemmove	unreviewed
 _write	unreviewed		
 _writev	unreviewed		
 _xar_add_frombuffer	unreviewed		
-_xar_close	unreviewed		
+_xar_close	soft-stub	trivial body macro-stub	
 _xar_extract_tobuffersz	unreviewed		
-_xar_file_first	unreviewed		
-_xar_file_next	unreviewed		
-_xar_iter_free	unreviewed		
-_xar_iter_new	unreviewed		
-_xar_open	unreviewed		
-_xar_opt_set	unreviewed		
-_xar_prop_create	unreviewed		
-_xar_prop_first	unreviewed		
-_xar_prop_get	unreviewed		
-_xar_prop_next	unreviewed		
-_xar_prop_set	unreviewed		
-_xar_prop_unset	unreviewed		
-_xar_subdoc_first	unreviewed		
-_xar_subdoc_name	unreviewed		
-_xar_subdoc_new	unreviewed		
-_xar_subdoc_next	unreviewed		
+_xar_file_first	soft-stub	trivial body macro-stub	
+_xar_file_next	soft-stub	trivial body macro-stub	
+_xar_iter_free	soft-stub	trivial body macro-stub	
+_xar_iter_new	soft-stub	trivial body macro-stub	
+_xar_open	soft-stub	trivial body macro-stub	
+_xar_opt_set	soft-stub	trivial body macro-stub	
+_xar_prop_create	soft-stub	trivial body macro-stub	
+_xar_prop_first	soft-stub	trivial body macro-stub	
+_xar_prop_get	soft-stub	trivial body macro-stub	
+_xar_prop_next	soft-stub	trivial body macro-stub	
+_xar_prop_set	soft-stub	trivial body macro-stub	
+_xar_prop_unset	soft-stub	trivial body macro-stub	
+_xar_subdoc_first	soft-stub	trivial body macro-stub	
+_xar_subdoc_name	soft-stub	xar_subdoc_name → null	
+_xar_subdoc_new	soft-stub	trivial body macro-stub	
+_xar_subdoc_next	soft-stub	trivial body macro-stub	
 _xcselect_host_sdk_path	unreviewed		
 _xcselect_invoke_xcrun	unreviewed		
-_xpc_dictionary_create	unreviewed		
-_xpc_dictionary_set_bool	unreviewed		
-_xpc_dictionary_set_int64	unreviewed		
-_xpc_dictionary_set_string	unreviewed		
+_xpc_dictionary_create	soft-stub	trivial body macro-stub	
+_xpc_dictionary_set_bool	soft-stub	xpc_dictionary_set_bool — soft no-op	
+_xpc_dictionary_set_int64	soft-stub	xpc_dictionary_set_int64 — soft no-op	
+_xpc_dictionary_set_string	soft-stub	xpc_dictionary_set_string — soft no-op	
 _zError	unreviewed		
 _zlibVersion	unreviewed		
