@@ -834,7 +834,7 @@ _socket	unreviewed
 _socketpair	unreviewed		
 _sprintf	unreviewed		
 _srand	unreviewed		
-_sscanf	unreviewed		
+_sscanf	partial	man:sscanf(3); oracle:sscanf. No wide chars, no %a hex floats, no locale	oracle:sscanf
 _stat	unreviewed		
 _stpcpy	unreviewed		
 _strcasecmp	unreviewed		
@@ -923,7 +923,7 @@ _vm_remap	unreviewed
 _vprintf	unreviewed		
 _vsnprintf	unreviewed		
 _vsprintf	unreviewed		
-_vsscanf	unreviewed		
+_vsscanf	partial	man:sscanf(3); oracle:sscanf. Same as sscanf	oracle:sscanf
 _vwarn	unreviewed		
 _vwarnx	unreviewed		
 _wait	unreviewed		

@@ -650,179 +650,277 @@ static int is_space_c(unsigned char c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
 }
 
-static int parse_uint(const char *s, unsigned *out, unsigned base) {
-  int i = 0;
-  unsigned acc = 0;
-  int n = 0;
-  if (!s || !out)
-    return 0;
-  if (s[0] == '+' || s[0] == '-')
-    return 0; /* unsigned path: no sign for version fields */
-  for (;;) {
-    unsigned char c = (unsigned char)s[i];
-    unsigned d;
-    if (c >= '0' && c <= '9')
-      d = (unsigned)(c - '0');
-    else if (base == 16 && c >= 'a' && c <= 'f')
-      d = (unsigned)(c - 'a' + 10);
-    else if (base == 16 && c >= 'A' && c <= 'F')
-      d = (unsigned)(c - 'A' + 10);
-    else
-      break;
-    if (d >= base)
-      break;
-    acc = acc * base + d;
-    i++;
-    n++;
-    if (n > 10)
-      break;
-  }
-  if (n == 0)
-    return 0;
-  *out = acc;
-  return i;
+extern double strtod(const char *, char **);
+
+static int digit_val(int c) {
+  if (c >= '0' && c <= '9')
+    return c - '0';
+  if (c >= 'a' && c <= 'f')
+    return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F')
+    return c - 'A' + 10;
+  return 99;
 }
 
-static int parse_int_signed(const char *s, int *out) {
-  int i = 0;
-  int sign = 1;
-  unsigned u = 0;
-  int n;
-  if (!s || !out)
-    return 0;
-  if (s[0] == '+' || s[0] == '-') {
-    if (s[0] == '-')
-      sign = -1;
-    i = 1;
+static int lower_c(int c) { return (c >= 'A' && c <= 'Z') ? c + 32 : c; }
+
+enum { LEN_HH, LEN_H, LEN_NONE, LEN_L, LEN_LL, LEN_BIGL };
+
+/* Does scanset `set` (the text after '[', up to the closing ']') contain c? */
+static int in_scanset(const char *set, int neg, int c) {
+  int hit = 0;
+  size_t k = 0;
+  if (set[k] == ']')
+    k++; /* leading ']' is literal; handled by caller advancing past it */
+  (void)k;
+  for (size_t p = 0; set[p] && !(set[p] == ']' && p > 0); p++) {
+    if (set[p + 1] == '-' && set[p + 2] && set[p + 2] != ']') {
+      if ((unsigned char)c >= (unsigned char)set[p] && (unsigned char)c <= (unsigned char)set[p + 2])
+        hit = 1;
+      p += 2;
+    } else if ((unsigned char)set[p] == (unsigned char)c) {
+      hit = 1;
+    }
   }
-  n = parse_uint(s + i, &u, 10);
-  if (n == 0)
-    return 0;
-  *out = sign < 0 ? -(int)u : (int)u;
-  return i + n;
+  return neg ? !hit : hit;
+}
+
+static void store_int(void *p, int len, unsigned long long v) {
+  switch (len) {
+  case LEN_HH: *(unsigned char *)p = (unsigned char)v; break;
+  case LEN_H: *(unsigned short *)p = (unsigned short)v; break;
+  case LEN_NONE: *(unsigned *)p = (unsigned)v; break;
+  default: *(unsigned long long *)p = v; break;
+  }
 }
 
 static int vsscanf_impl(const char *s, const char *fmt, va_list ap) {
   size_t si = 0;
-  size_t fi = 0;
   int assigned = 0;
   if (!s || !fmt)
     return -1;
   for (;;) {
-    unsigned char f = (unsigned char)fmt[fi];
+    unsigned char f = (unsigned char)*fmt;
+    int suppress = 0, len = LEN_NONE;
+    size_t width = 0, rem;
+    unsigned char spec;
     if (f == 0)
       break;
-    if (f == '%') {
-      unsigned char spec;
-      int suppress = 0;
-      fi++;
-      if (fmt[fi] == '*') {
-        suppress = 1;
-        fi++;
-      }
-      /* skip width */
-      while (fmt[fi] >= '0' && fmt[fi] <= '9')
-        fi++;
-      /* length modifiers */
-      if (fmt[fi] == 'h') {
-        fi++;
-        if (fmt[fi] == 'h')
-          fi++;
-      } else if (fmt[fi] == 'l') {
-        fi++;
-        if (fmt[fi] == 'l')
-          fi++;
-      } else if (fmt[fi] == 'z' || fmt[fi] == 't' || fmt[fi] == 'j') {
-        fi++;
-      }
-      spec = (unsigned char)fmt[fi];
-      if (spec == 0)
-        break;
-      fi++;
-      while (is_space_c((unsigned char)s[si]))
-        si++;
-      if (spec == '%') {
-        if ((unsigned char)s[si] != '%')
-          break;
-        si++;
-        continue;
-      }
-      if (spec == 'd' || spec == 'i') {
-        int v = 0;
-        int n = parse_int_signed(s + si, &v);
-        if (n == 0)
-          break;
-        si += (size_t)n;
-        if (!suppress) {
-          int *p = va_arg(ap, int *);
-          if (p)
-            *p = v;
-          assigned++;
-        }
-        continue;
-      }
-      if (spec == 'u' || spec == 'x' || spec == 'X' || spec == 'o') {
-        unsigned base = spec == 'u' ? 10 : (spec == 'o' ? 8 : 16);
-        unsigned v = 0;
-        int n = parse_uint(s + si, &v, base);
-        if (n == 0)
-          break;
-        si += (size_t)n;
-        if (!suppress) {
-          unsigned *p = va_arg(ap, unsigned *);
-          if (p)
-            *p = v;
-          assigned++;
-        }
-        continue;
-      }
-      if (spec == 's') {
-        char *dst = suppress ? 0 : va_arg(ap, char *);
-        size_t n = 0;
-        if ((unsigned char)s[si] == 0)
-          break;
-        while (s[si] && !is_space_c((unsigned char)s[si])) {
-          if (dst && n < 255)
-            dst[n] = s[si];
-          n++;
-          si++;
-        }
-        if (n == 0)
-          break;
-        if (dst)
-          dst[n < 255 ? n : 255] = 0;
-        if (!suppress)
-          assigned++;
-        continue;
-      }
-      if (spec == 'c') {
-        if ((unsigned char)s[si] == 0)
-          break;
-        if (!suppress) {
-          char *p = va_arg(ap, char *);
-          if (p)
-            *p = s[si];
-          assigned++;
-        }
-        si++;
-        continue;
-      }
-      /* unsupported conversion */
-      break;
-    }
     if (is_space_c(f)) {
-      while (is_space_c((unsigned char)fmt[fi]))
-        fi++;
+      while (is_space_c((unsigned char)*fmt))
+        fmt++;
       while (is_space_c((unsigned char)s[si]))
         si++;
       continue;
     }
-    if ((unsigned char)s[si] != f)
+    if (f != '%') {
+      if (s[si] == 0)
+        goto input_fail;
+      if ((unsigned char)s[si] != f)
+        break;
+      si++;
+      fmt++;
+      continue;
+    }
+    fmt++;
+    if (*fmt == '*') {
+      suppress = 1;
+      fmt++;
+    }
+    while (*fmt >= '0' && *fmt <= '9')
+      width = width * 10 + (size_t)(*fmt++ - '0');
+    if (*fmt == 'h') {
+      fmt++;
+      len = LEN_H;
+      if (*fmt == 'h') { fmt++; len = LEN_HH; }
+    } else if (*fmt == 'l') {
+      fmt++;
+      len = LEN_L;
+      if (*fmt == 'l') { fmt++; len = LEN_LL; }
+    } else if (*fmt == 'L') {
+      fmt++;
+      len = LEN_BIGL;
+    } else if (*fmt == 'z' || *fmt == 't' || *fmt == 'j' || *fmt == 'q') {
+      fmt++;
+      len = LEN_LL;
+    }
+    spec = (unsigned char)*fmt;
+    if (spec == 0)
       break;
-    si++;
-    fi++;
+    fmt++;
+    rem = width ? width : (size_t)-1;
+
+    if (spec == '%') {
+      while (is_space_c((unsigned char)s[si]))
+        si++;
+      if (s[si] == 0)
+        goto input_fail;
+      if (s[si] != '%')
+        break;
+      si++;
+      continue;
+    }
+    if (spec == 'n') {
+      if (!suppress)
+        store_int(va_arg(ap, void *), len, (unsigned long long)si);
+      continue;
+    }
+    if (spec == '[') {
+      int neg = 0;
+      const char *set;
+      size_t n = 0;
+      char *dst;
+      if (*fmt == '^') { neg = 1; fmt++; }
+      set = fmt;
+      if (*fmt == ']') fmt++;
+      while (*fmt && *fmt != ']')
+        fmt++;
+      if (*fmt == ']')
+        fmt++;
+      dst = suppress ? 0 : va_arg(ap, char *);
+      if (s[si] == 0)
+        goto input_fail;
+      while (s[si] && n < rem && in_scanset(set, neg, (unsigned char)s[si])) {
+        if (dst) dst[n] = s[si];
+        n++;
+        si++;
+      }
+      if (n == 0)
+        break;
+      if (dst) { dst[n] = 0; assigned++; }
+      continue;
+    }
+    if (spec == 'c') {
+      char *dst = suppress ? 0 : va_arg(ap, char *);
+      size_t want = width ? width : 1, n;
+      for (n = 0; n < want; n++)
+        if (s[si + n] == 0)
+          break;
+      if (n == 0)
+        goto input_fail;
+      if (n < want)
+        break;
+      if (dst) {
+        for (n = 0; n < want; n++)
+          dst[n] = s[si + n];
+        assigned++;
+      }
+      si += want;
+      continue;
+    }
+
+    while (is_space_c((unsigned char)s[si]))
+      si++;
+    if (s[si] == 0)
+      goto input_fail;
+
+    if (spec == 's') {
+      char *dst = suppress ? 0 : va_arg(ap, char *);
+      size_t n = 0;
+      while (s[si] && !is_space_c((unsigned char)s[si]) && n < rem) {
+        if (dst) dst[n] = s[si];
+        n++;
+        si++;
+      }
+      if (dst) { dst[n] = 0; assigned++; }
+      continue;
+    }
+
+    if (spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' || spec == 'x' || spec == 'X' ||
+        spec == 'p') {
+      int base = spec == 'o' ? 8 : (spec == 'x' || spec == 'X' || spec == 'p') ? 16 : spec == 'i' ? 0 : 10;
+      int neg = 0, any = 0;
+      unsigned long long acc = 0;
+      size_t used = 0;
+      if (rem && (s[si] == '-' || s[si] == '+')) {
+        neg = s[si] == '-';
+        si++;
+        used++;
+      }
+      if (used < rem && s[si] == '0' && (base == 0 || base == 16) && lower_c(s[si + 1]) == 'x' &&
+          digit_val((unsigned char)s[si + 2]) < 16 && used + 2 < rem + 0) {
+        si += 2;
+        used += 2;
+        base = 16;
+      } else if (base == 0) {
+        base = (s[si] == '0') ? 8 : 10;
+      }
+      while (used < rem && s[si] && digit_val((unsigned char)s[si]) < base) {
+        acc = acc * (unsigned)base + (unsigned)digit_val((unsigned char)s[si]);
+        si++;
+        used++;
+        any = 1;
+      }
+      if (!any)
+        break;
+      if (neg)
+        acc = (unsigned long long)(-(long long)acc);
+      if (!suppress) {
+        void *p = va_arg(ap, void *);
+        if (spec == 'p')
+          *(unsigned long long *)p = acc;
+        else
+          store_int(p, len, acc);
+        assigned++;
+      }
+      continue;
+    }
+
+    if (spec == 'e' || spec == 'E' || spec == 'f' || spec == 'F' || spec == 'g' || spec == 'G' ||
+        spec == 'a' || spec == 'A') {
+      char tmp[128];
+      size_t n = 0, used = 0;
+      int digits = 0;
+      char *end;
+      double v;
+#define TAKE() (tmp[n++] = s[si++], used++)
+#define MORE() (used < rem && s[si] && n < sizeof tmp - 1)
+      if (MORE() && (s[si] == '-' || s[si] == '+'))
+        TAKE();
+      if (MORE() && lower_c(s[si]) == 'i' && lower_c(s[si + 1]) == 'n' && lower_c(s[si + 2]) == 'f') {
+        TAKE(); TAKE(); TAKE();
+        digits = 1;
+      } else if (MORE() && lower_c(s[si]) == 'n' && lower_c(s[si + 1]) == 'a' && lower_c(s[si + 2]) == 'n') {
+        TAKE(); TAKE(); TAKE();
+        digits = 1;
+      } else {
+        while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); digits = 1; }
+        if (MORE() && s[si] == '.') {
+          TAKE();
+          while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); digits = 1; }
+        }
+        if (digits && MORE() && lower_c(s[si]) == 'e') {
+          size_t save_n = n, save_si = si, save_used = used;
+          int edig = 0;
+          TAKE();
+          if (MORE() && (s[si] == '-' || s[si] == '+'))
+            TAKE();
+          while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); edig = 1; }
+          if (!edig) { n = save_n; si = save_si; used = save_used; }
+        }
+      }
+#undef TAKE
+#undef MORE
+      if (!digits)
+        break;
+      tmp[n] = 0;
+      v = strtod(tmp, &end);
+      if (!suppress) {
+        void *p = va_arg(ap, void *);
+        if (len == LEN_L || len == LEN_BIGL || len == LEN_LL)
+          *(double *)p = v;
+        else
+          *(float *)p = (float)v;
+        assigned++;
+      }
+      continue;
+    }
+    /* unsupported conversion */
+    break;
   }
   return assigned;
+input_fail:
+  return assigned ? assigned : -1;
 }
 
 int vsscanf(const char *s, const char *fmt, va_list ap) {

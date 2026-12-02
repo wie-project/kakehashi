@@ -1,0 +1,20 @@
+{
+  "scenarios": [
+    {"scenario": "lf_then_char_at_end", "rc": 1, "detail": "f1000=1000 c=120"},
+    {"scenario": "lf_then_char_unit", "rc": 2, "detail": "f1000=1500 c=m"},
+    {"scenario": "lf_fraction", "rc": 1, "detail": "f1000=100"},
+    {"scenario": "lf_no_digits", "rc": 0, "detail": "f1000=-1000"},
+    {"scenario": "lf_exponent", "rc": 1, "detail": "f1000=1000000"},
+    {"scenario": "lf_leading_space_negative", "rc": 1, "detail": "f1000=-2500"},
+    {"scenario": "d_simple", "rc": 1, "detail": "i=42"},
+    {"scenario": "d_stops_at_garbage", "rc": 1, "detail": "i=-17"},
+    {"scenario": "x_hex", "rc": 1, "detail": "u=255"},
+    {"scenario": "ld_long", "rc": 1, "detail": "l=123456789012"},
+    {"scenario": "s_word", "rc": 1, "detail": "s=hello"},
+    {"scenario": "d_space_s", "rc": 2, "detail": "i=7 s=apples"},
+    {"scenario": "empty_input_is_eof", "rc": -1, "detail": ""},
+    {"scenario": "d_width_one", "rc": 1, "detail": "i=1"},
+    {"scenario": "percent_literal", "rc": 1, "detail": "i=5"},
+    {"scenario": "assignment_suppression", "rc": -1, "detail": "i=-1"}
+  ]
+}
