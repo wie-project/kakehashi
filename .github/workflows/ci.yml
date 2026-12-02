@@ -78,6 +78,8 @@ jobs:
         run: cargo clippy -p kh-libsystem --target aarch64-apple-darwin -- -D warnings
       - name: Staged libSystem.B.dylib matches sources
         run: ./scripts/check-libsystem-staged.sh
+      - name: Symbol registry covers every export
+        run: ./scripts/check-compat-registry.sh
 
   # End-to-end: bottle lifecycle, clang probes, dry-load inside Linux aarch64.
   smoke:

@@ -129,6 +129,7 @@ pub fn host_to_darwin(host: i32) -> i64 {
 }
 
 #[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 mod tests {
     use super::*;
 
@@ -171,5 +172,123 @@ mod tests {
         assert_eq!(host_to_darwin(11), 35); // EAGAIN
         assert_eq!(host_to_darwin(35), 11); // EDEADLK
         assert_eq!(host_to_darwin(512), DARWIN_EIO); // ERESTARTSYS-class
+    }
+
+    /// Host errno for a name from the oracle file (`None` if the host libc lacks it).
+    fn host_const(name: &str) -> Option<i32> {
+        Some(match name {
+            "EPERM" => libc::EPERM,
+            "ENOENT" => libc::ENOENT,
+            "ESRCH" => libc::ESRCH,
+            "EINTR" => libc::EINTR,
+            "EIO" => libc::EIO,
+            "ENXIO" => libc::ENXIO,
+            "E2BIG" => libc::E2BIG,
+            "ENOEXEC" => libc::ENOEXEC,
+            "EBADF" => libc::EBADF,
+            "ECHILD" => libc::ECHILD,
+            "EDEADLK" => libc::EDEADLK,
+            "ENOMEM" => libc::ENOMEM,
+            "EACCES" => libc::EACCES,
+            "EFAULT" => libc::EFAULT,
+            "ENOTBLK" => libc::ENOTBLK,
+            "EBUSY" => libc::EBUSY,
+            "EEXIST" => libc::EEXIST,
+            "EXDEV" => libc::EXDEV,
+            "ENODEV" => libc::ENODEV,
+            "ENOTDIR" => libc::ENOTDIR,
+            "EISDIR" => libc::EISDIR,
+            "EINVAL" => libc::EINVAL,
+            "ENFILE" => libc::ENFILE,
+            "EMFILE" => libc::EMFILE,
+            "ENOTTY" => libc::ENOTTY,
+            "ETXTBSY" => libc::ETXTBSY,
+            "EFBIG" => libc::EFBIG,
+            "ENOSPC" => libc::ENOSPC,
+            "ESPIPE" => libc::ESPIPE,
+            "EROFS" => libc::EROFS,
+            "EMLINK" => libc::EMLINK,
+            "EPIPE" => libc::EPIPE,
+            "EDOM" => libc::EDOM,
+            "ERANGE" => libc::ERANGE,
+            "EAGAIN" => libc::EAGAIN,
+            "EINPROGRESS" => libc::EINPROGRESS,
+            "EALREADY" => libc::EALREADY,
+            "ENOTSOCK" => libc::ENOTSOCK,
+            "EDESTADDRREQ" => libc::EDESTADDRREQ,
+            "EMSGSIZE" => libc::EMSGSIZE,
+            "EPROTOTYPE" => libc::EPROTOTYPE,
+            "ENOPROTOOPT" => libc::ENOPROTOOPT,
+            "EPROTONOSUPPORT" => libc::EPROTONOSUPPORT,
+            "ESOCKTNOSUPPORT" => libc::ESOCKTNOSUPPORT,
+            "EOPNOTSUPP" => libc::EOPNOTSUPP,
+            "ENOTSUP" => libc::ENOTSUP,
+            "EPFNOSUPPORT" => libc::EPFNOSUPPORT,
+            "EAFNOSUPPORT" => libc::EAFNOSUPPORT,
+            "EADDRINUSE" => libc::EADDRINUSE,
+            "EADDRNOTAVAIL" => libc::EADDRNOTAVAIL,
+            "ENETDOWN" => libc::ENETDOWN,
+            "ENETUNREACH" => libc::ENETUNREACH,
+            "ENETRESET" => libc::ENETRESET,
+            "ECONNABORTED" => libc::ECONNABORTED,
+            "ECONNRESET" => libc::ECONNRESET,
+            "ENOBUFS" => libc::ENOBUFS,
+            "EISCONN" => libc::EISCONN,
+            "ENOTCONN" => libc::ENOTCONN,
+            "ESHUTDOWN" => libc::ESHUTDOWN,
+            "ETOOMANYREFS" => libc::ETOOMANYREFS,
+            "ETIMEDOUT" => libc::ETIMEDOUT,
+            "ECONNREFUSED" => libc::ECONNREFUSED,
+            "ELOOP" => libc::ELOOP,
+            "ENAMETOOLONG" => libc::ENAMETOOLONG,
+            "EHOSTDOWN" => libc::EHOSTDOWN,
+            "EHOSTUNREACH" => libc::EHOSTUNREACH,
+            "ENOTEMPTY" => libc::ENOTEMPTY,
+            "EUSERS" => libc::EUSERS,
+            "EDQUOT" => libc::EDQUOT,
+            "ESTALE" => libc::ESTALE,
+            "EREMOTE" => libc::EREMOTE,
+            "ENOLCK" => libc::ENOLCK,
+            "ENOSYS" => libc::ENOSYS,
+            "EOVERFLOW" => libc::EOVERFLOW,
+            "ECANCELED" => libc::ECANCELED,
+            "EIDRM" => libc::EIDRM,
+            "ENOMSG" => libc::ENOMSG,
+            "EILSEQ" => libc::EILSEQ,
+            "EBADMSG" => libc::EBADMSG,
+            "EMULTIHOP" => libc::EMULTIHOP,
+            "ENODATA" => libc::ENODATA,
+            "ENOLINK" => libc::ENOLINK,
+            "ENOSR" => libc::ENOSR,
+            "ENOSTR" => libc::ENOSTR,
+            "EPROTO" => libc::EPROTO,
+            "ETIME" => libc::ETIME,
+            "ENOTRECOVERABLE" => libc::ENOTRECOVERABLE,
+            "EOWNERDEAD" => libc::EOWNERDEAD,
+            _ => return None,
+        })
+    }
+
+    /// Every Darwin constant recorded on a real Mac (`tools/oracle/errno.c`)
+    /// must be what `host_to_darwin` returns for the host constant of that name.
+    #[test]
+    fn table_matches_recorded_darwin_constants() {
+        let golden: serde_json::Value =
+            serde_json::from_str(include_str!("../../../tests/golden/errno/darwin.json"))
+                .expect("golden errno json");
+        let constants = golden
+            .get("constants")
+            .and_then(serde_json::Value::as_object)
+            .expect("constants object");
+        assert!(constants.len() > 80);
+        for (name, darwin) in constants {
+            let want = darwin.as_i64().expect("integer");
+            let host = host_const(name).unwrap_or_else(|| panic!("no host const for {name}"));
+            // Linux aliases ENOTSUP to EOPNOTSUPP; the table picks the socket meaning.
+            if name == "ENOTSUP" && libc::ENOTSUP == libc::EOPNOTSUPP {
+                continue;
+            }
+            assert_eq!(host_to_darwin(host), want, "{name}");
+        }
     }
 }

@@ -97,7 +97,7 @@ behaviour for its scenarios, not one that merely satisfies a single guest binary
 ## Honesty levels
 
 Every exported guest symbol has exactly one status, kept in a machine-checked
-registry (`compat/symbols.toml`, to be created):
+registry (`compat/symbols.tsv`, to be created):
 
 | Status | Meaning | Allowed |
 | --- | --- | --- |
@@ -141,6 +141,3 @@ contained. So:
 
 1. Rung A (vendor/build permissive upstream) per component, if at all. Default:
    own code. Revisit for libc++ once the registry shows the cost.
-2. Clause in `CONTRIBUTING.md` allowing Apple Open Source mirrors "as specification"
-   is risky for independence (reading is the contamination). Replace by rung B/C?
-3. Create `tools/oracle/` and `compat/symbols.toml` as the next work item?

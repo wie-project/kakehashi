@@ -49,5 +49,6 @@ We strictly enforce a clean-room development process. The following boundaries a
 
 - **Hard Bans:** Absolutely no code from `darlinghq/darling` (or its forks) may be read, referenced, or used. Porting proprietary Apple sources, translating Apple binary assembly into pseudo-C, using decompiled bodies, or vendoring Apple SDKs/CLT blobs in-tree is strictly prohibited.
 - **No Comment Scraping:** When analyzing public Apple header files (`.h`), never copy comments, legal notices, or non-functional text into the codebase.
-- **Permitted Method:** Use **trace-first**, black-box observation of legally obtained guests (via tools like `otool`, `llvm-objdump`, `kh run --dry-load`) combined with public specifications (POSIX, man pages).
-- **Specification Only:** Apple Open Source mirrors may be analyzed **exclusively as a specification** to understand behaviors, never for direct code copying.
+- **Permitted Method:** Public headers (signatures, constants, struct layouts; never their comments), man pages and official documentation are the primary source. Edge-case behaviour comes from the macOS oracle (`tools/oracle/`, results in `tests/golden/`). Guest applications may be inspected with `otool` / `llvm-objdump` for call-site facts only.
+- **Not Permitted:** Disassembling Apple system libraries or frameworks, and reading Apple Open Source mirrors (APSL) as a "specification": reading is the contamination. Use headers, docs and the oracle instead.
+- **Process:** Follow [docs/legal-method.md](docs/legal-method.md): record the source for each new function in `compat/symbols.tsv`, with `Spec:` / `Oracle:` lines in the commit message.
