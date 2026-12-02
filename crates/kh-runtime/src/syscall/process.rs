@@ -428,13 +428,21 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
         return SyscallResult::err(name, ENOENT);
     }
     // x3 = file actions object, x4 = attribute object (0 = none).
-    let plan = match super::spawn_args::read_actions(args.x3).and_then(|actions| {
+    let setup = match super::spawn_args::read_actions(args.x3).and_then(|actions| {
         let attr = super::spawn_args::read_attr(args.x4)?;
         super::spawn_args::build_plan(&actions, attr.as_ref())
     }) {
-        Ok(p) => p,
+        Ok(s) => s,
         Err(errno) => return SyscallResult::err(name, errno),
     };
+    let plan = setup.plan;
+    // Tell a nested `kh` which stdio the guest closed (replaces any inherited value).
+    let mut envp = envp;
+    envp.retain(|e| !e.starts_with("KAKEHASHI_CLOSED_STDIO="));
+    if !setup.closed_stdio.is_empty() {
+        let list: Vec<String> = setup.closed_stdio.iter().map(i32::to_string).collect();
+        envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", list.join(",")));
+    }
     tracing::debug!(
         guest = %path,
         host = %host_path.display(),

@@ -230,7 +230,7 @@ fn stdio_is_closed(gfd: i32) -> bool {
 }
 
 #[inline]
-fn stdio_mark_closed(gfd: i32) {
+pub(crate) fn stdio_mark_closed(gfd: i32) {
     let Some(bit) = stdio_closed_bit(gfd) else {
         return;
     };
@@ -632,6 +632,31 @@ pub fn reset_run(max_syscalls: usize) {
     // After re-exec of a Mach-O helper, host 0/1/2 may be O_NONBLOCK pipes
     // created for curl multi in the parent — restore Darwin blocking stdio.
     normalize_stdio_pipes_blocking();
+    apply_closed_stdio_env();
+}
+
+/// Env var a parent `kh` sets when a spawn closed some of the child's stdio
+/// (`posix_spawn_file_actions_addclose(0..=2)`). Comma-separated fd numbers.
+pub const CLOSED_STDIO_ENV: &str = "KAKEHASHI_CLOSED_STDIO";
+
+/// Parses [`CLOSED_STDIO_ENV`]; only `0`, `1`, `2` are accepted.
+#[must_use]
+pub fn parse_closed_stdio(value: &str) -> Vec<i32> {
+    value
+        .split(',')
+        .filter_map(|t| t.trim().parse::<i32>().ok())
+        .filter(|fd| (0..=2).contains(fd))
+        .collect()
+}
+
+/// A spawned child must see the stdio its parent closed as closed (`EBADF`),
+/// even though the host descriptor stays open for the translator itself.
+fn apply_closed_stdio_env() {
+    if let Ok(v) = std::env::var(CLOSED_STDIO_ENV) {
+        for fd in parse_closed_stdio(&v) {
+            stdio_mark_closed(fd);
+        }
+    }
 }
 
 /// Configures the bottle root used by path-taking syscalls.
@@ -789,4 +814,16 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod closed_stdio_tests {
+    use super::parse_closed_stdio;
+
+    #[test]
+    fn parse_closed_stdio_accepts_only_stdio_numbers() {
+        assert_eq!(parse_closed_stdio("0,2"), vec![0, 2]);
+        assert_eq!(parse_closed_stdio(" 1 , 7,x,-1,2"), vec![1, 2]);
+        assert_eq!(parse_closed_stdio(""), Vec::<i32>::new());
+    }
 }

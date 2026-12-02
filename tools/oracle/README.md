@@ -21,16 +21,18 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 
 ## Replaying a scenario under `kh` (end to end)
 
-The scenario programs are ordinary Mach-O executables, so the same binary can be
-run in the Linux guest and its output diffed against the golden file. This needs
-a bottle with the macOS prefix (`/bin/echo`, `/bin/sh`, `/bin/cat`, `/bin/sleep`):
+Scenario programs are ordinary Mach-O executables, so the same binary runs in the
+Linux guest and its JSON is diffed against the golden file. Needs Docker
+(OrbStack/Colima) and this Mac's `/bin`, `/sbin`, `/usr/bin` (read only, copied
+into a Docker volume, never into the repo):
 
 ```bash
-# on the Mac
-clang -o /tmp/spawn_probe tools/oracle/spawn.c
-# on Linux aarch64 (Docker/UTM), with the binary copied over
-kh run /path/to/spawn_probe > spawn.json
-diff <(jq -S . spawn.json) <(jq -S . tests/golden/spawn/darwin.json)
+./scripts/docker-smoke.sh                 # builds the kakehashi:smoke image
+./tools/oracle/docker-bottle.sh           # once: bottle + macOS prefix in a volume
+./tools/oracle/replay-docker.sh spawn     # build, run under kh, diff vs golden
 ```
 
-Not automated yet: CI has no macOS prefix in the bottle.
+Status of `spawn` (5 of 7 scenarios match): `setpgroup_new_group` and
+`setsigmask_setsigdef_usr1` differ because of two separate guest bugs
+(`sleep 1` fails, `kill(self)` does not deliver); see `compat/FINDINGS.md`.
+Not wired into CI: it needs a macOS prefix.

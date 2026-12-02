@@ -221,27 +221,48 @@ fn stdio_target(fd: i32) -> Result<i32, i64> {
     }
 }
 
-/// Builds the host plan; `Ok(None)` when there is nothing to apply.
-pub(crate) fn build_plan(
-    actions: &[Action],
-    attr: Option<&Attr>,
-) -> Result<Option<SpawnPlan>, i64> {
+/// Host plan plus the stdio descriptors the child must see as closed.
+pub(crate) struct SpawnSetup {
+    pub plan: Option<SpawnPlan>,
+    /// Final set of closed stdio fds (applied by the nested `kh` via env).
+    pub closed_stdio: Vec<i32>,
+}
+
+/// Closing the host stdio of a nested `kh` would let the translator itself
+/// reuse fd 0..=2 for its own files. Stdio closes are therefore not applied on
+/// the host; the child is told which ones the guest must treat as closed.
+fn note_stdio(closed: &mut Vec<i32>, fd: i32, is_closed: bool) {
+    closed.retain(|&c| c != fd);
+    if is_closed {
+        closed.push(fd);
+    }
+}
+
+/// Builds the host plan; `plan` is `None` when there is nothing to apply.
+pub(crate) fn build_plan(actions: &[Action], attr: Option<&Attr>) -> Result<SpawnSetup, i64> {
+    let mut closed_stdio: Vec<i32> = Vec::new();
     if actions.is_empty() && attr.is_none() {
-        return Ok(None);
+        return Ok(SpawnSetup {
+            plan: None,
+            closed_stdio,
+        });
     }
     let host_err = crate::errno::host_to_darwin;
     let mut plan = SpawnPlan::new().map_err(host_err)?;
     for a in actions {
         match a {
             Action::Close { fd } => {
-                // Unknown fds have nothing to close in the child.
-                if let Some(h) = process::fd_get(*fd) {
+                if (0..=2).contains(fd) {
+                    note_stdio(&mut closed_stdio, *fd, true);
+                } else if let Some(h) = process::fd_get(*fd) {
+                    // Unknown fds have nothing to close in the child.
                     plan.add_close(h).map_err(host_err)?;
                 }
             }
             Action::Dup2 { src, dst } => {
                 let target = stdio_target(*dst)?;
                 plan.add_dup2(host_fd(*src)?, target).map_err(host_err)?;
+                note_stdio(&mut closed_stdio, target, false);
             }
             Action::Open {
                 fd,
@@ -255,6 +276,7 @@ pub(crate) fn build_plan(
                 let flags = darwin_to_host_open_flags(u64::from(oflag.cast_unsigned()));
                 plan.add_open(target, &c_path, flags, *mode)
                     .map_err(host_err)?;
+                note_stdio(&mut closed_stdio, target, false);
             }
         }
     }
@@ -273,7 +295,10 @@ pub(crate) fn build_plan(
         plan.set_attr(flags, at.pgroup, &mask, &def)
             .map_err(host_err)?;
     }
-    Ok(Some(plan))
+    Ok(SpawnSetup {
+        plan: Some(plan),
+        closed_stdio,
+    })
 }
 
 #[cfg(test)]
@@ -329,10 +354,28 @@ mod tests {
         assert_eq!(stdio_target(3), Err(EINVAL));
         let acts = [Action::Dup2 { src: 1, dst: 5 }];
         assert_eq!(build_plan(&acts, None).err(), Some(EINVAL));
+        let acts = [Action::Dup2 { src: 1, dst: 5 }];
+        assert!(build_plan(&acts, None).is_err());
+    }
+
+    #[test]
+    fn stdio_close_is_tracked_not_applied_and_reopened_by_dup2() {
+        let setup = build_plan(&[Action::Close { fd: 0 }, Action::Close { fd: 2 }], None).unwrap();
+        let mut closed = setup.closed_stdio;
+        closed.sort_unstable();
+        assert_eq!(closed, vec![0, 2]);
+        // close(1) then dup2(2 -> 1): slot 1 is open again; 2 was never closed.
+        let setup = build_plan(
+            &[Action::Close { fd: 1 }, Action::Dup2 { src: 2, dst: 1 }],
+            None,
+        )
+        .unwrap();
+        assert_eq!(setup.closed_stdio, Vec::<i32>::new());
     }
 
     #[test]
     fn empty_request_needs_no_plan() {
-        assert!(build_plan(&[], None).unwrap().is_none());
+        let setup = build_plan(&[], None).unwrap();
+        assert!(setup.plan.is_none() && setup.closed_stdio.is_empty());
     }
 }

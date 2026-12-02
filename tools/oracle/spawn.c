@@ -33,6 +33,12 @@ static void json_str(const char *k, const char *v) {
   putchar('"');
 }
 
+static void read_all(int fd, char *buf, size_t cap) {
+  size_t n = 0; ssize_t r;
+  while (n + 1 < cap && (r = read(fd, buf + n, cap - 1 - n)) > 0) n += (size_t)r;
+  buf[n] = 0;
+}
+
 static void wait_report(pid_t pid) {
   int st = 0;
   waitpid(pid, &st, 0);
@@ -51,7 +57,7 @@ int main(void) {
     posix_spawn_file_actions_addclose(&fa, p[0]);
     pid_t pid; int rc = posix_spawn(&pid, "/bin/echo", &fa, NULL, echo_hi, environ);
     close(p[1]);
-    char buf[64] = {0}; read(p[0], buf, sizeof buf - 1);
+    char buf[64] = {0}; read_all(p[0], buf, sizeof buf);
     emit_begin("dup2_stdout_to_pipe"); printf(", \"rc\": %d", rc); json_str("output", buf);
     wait_report(pid); emit_end();
     close(p[0]); posix_spawn_file_actions_destroy(&fa);
@@ -98,7 +104,7 @@ int main(void) {
     posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
     posix_spawn_file_actions_adddup2(&fa, p[1], 1);
     pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
-    close(p[1]); char buf[64] = {0}; read(p[0], buf, sizeof buf - 1); close(p[0]);
+    close(p[1]); char buf[64] = {0}; read_all(p[0], buf, sizeof buf); close(p[0]);
     emit_begin("inherits_blocked_sigusr1"); printf(", \"rc\": %d", rc); json_str("output", buf);
     wait_report(pid); emit_end();
 
@@ -107,7 +113,9 @@ int main(void) {
     posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
     posix_spawnattr_setsigmask(&at, &none);
     posix_spawnattr_setsigdefault(&at, &blk);
-    rc = posix_spawn(&pid, "/bin/sh", NULL, &at, sh, environ);
+    posix_spawn_file_actions_t nul; posix_spawn_file_actions_init(&nul);
+    posix_spawn_file_actions_addopen(&nul, 1, "/dev/null", O_WRONLY, 0);
+    rc = posix_spawn(&pid, "/bin/sh", &nul, &at, sh, environ);
     emit_begin("setsigmask_setsigdef_usr1"); printf(", \"rc\": %d", rc);
     wait_report(pid); emit_end();
     posix_spawnattr_destroy(&at);
@@ -115,6 +123,7 @@ int main(void) {
 
   { /* failure reporting */
     pid_t pid = -7; char *x[] = {"x", NULL};
+    errno = 0;
     int rc = posix_spawn(&pid, "/nonexistent/kh-oracle", NULL, NULL, x, environ);
     emit_begin("spawn_missing_binary"); printf(", \"rc\": %d, \"errno_unchanged\": %s", rc,
                                                errno == 0 ? "true" : "false");
