@@ -15,6 +15,7 @@ typedef unsigned long size_t;
 typedef long ssize_t;
 typedef int int32_t;
 typedef long long int64_t;
+typedef unsigned int uint32_t;
 typedef unsigned long long uint64_t;
 typedef __builtin_va_list va_list;
 #define va_start __builtin_va_start
@@ -34,44 +35,6 @@ static void push_byte(char *dst, size_t cap, size_t *out_len, unsigned char b) {
   *out_len = *out_len + 1;
 }
 
-static void push_u64(char *dst, size_t cap, size_t *out_len, uint64_t v,
-                     size_t width, int zero_pad, unsigned base, int upper) {
-  char buf[32];
-  size_t n = 0;
-  if (v == 0) {
-    buf[0] = '0';
-    n = 1;
-  } else {
-    while (v > 0 && n < sizeof(buf)) {
-      unsigned d = (unsigned)(v % base);
-      if (d < 10)
-        buf[n++] = (char)('0' + d);
-      else
-        buf[n++] = (char)((upper ? 'A' : 'a') + (d - 10));
-      v /= base;
-    }
-  }
-  size_t pad = width > n ? width - n : 0;
-  unsigned char pad_byte = zero_pad ? '0' : ' ';
-  for (size_t i = 0; i < pad; i++)
-    push_byte(dst, cap, out_len, pad_byte);
-  while (n > 0) {
-    n--;
-    push_byte(dst, cap, out_len, (unsigned char)buf[n]);
-  }
-}
-
-static void push_i64(char *dst, size_t cap, size_t *out_len, int64_t v,
-                     size_t width, int zero_pad) {
-  if (v < 0) {
-    push_byte(dst, cap, out_len, '-');
-    push_u64(dst, cap, out_len, (uint64_t)(-v), width > 0 ? width - 1 : 0,
-             zero_pad, 10, 0);
-  } else {
-    push_u64(dst, cap, out_len, (uint64_t)v, width, zero_pad, 10, 0);
-  }
-}
-
 static size_t c_strlen(const char *s) {
   size_t n = 0;
   if (!s)
@@ -80,6 +43,317 @@ static size_t c_strlen(const char *s) {
     n++;
   return n;
 }
+
+/* ── exact binary64 → decimal digits (base-1e9 bignum) ───────────────────────
+ * |v| = m·2^e. e >= 0: digits of m·2^e. e < 0: digits of m·5^k with the decimal
+ * point k places from the right (m/2^k = m·5^k/10^k). Exact, so %f/%e/%g round
+ * correctly (half-to-even on the true value) for every double, denormals too.
+ */
+#define BN_LIMBS 180
+#define BN_BASE 1000000000u
+typedef struct {
+  uint32_t d[BN_LIMBS]; /* little endian, base 1e9 */
+  int n;
+} bn_t;
+
+static void bn_mul_small(bn_t *a, uint32_t m) {
+  uint64_t carry = 0;
+  for (int i = 0; i < a->n; i++) {
+    uint64_t t = (uint64_t)a->d[i] * m + carry;
+    a->d[i] = (uint32_t)(t % BN_BASE);
+    carry = t / BN_BASE;
+  }
+  while (carry && a->n < BN_LIMBS) {
+    a->d[a->n++] = (uint32_t)(carry % BN_BASE);
+    carry /= BN_BASE;
+  }
+}
+
+/* Digits of |v| (finite, may be 0) into D (>= 800 bytes, no NUL); returns the
+ * digit count, *pt = digits before the decimal point (may be <= 0 or > count). */
+static int dec_digits(double v, char *D, int *pt) {
+  union { double d; uint64_t u; } x;
+  x.d = v;
+  uint64_t frac = x.u & 0xfffffffffffffULL;
+  int ex = (int)((x.u >> 52) & 0x7ff);
+  uint64_t m;
+  int e;
+  bn_t a;
+  int k = 0;
+  if (ex == 0) {
+    m = frac;
+    e = -1074;
+  } else {
+    m = frac | (1ULL << 52);
+    e = ex - 1075;
+  }
+  if (m == 0) {
+    D[0] = '0';
+    *pt = 1;
+    return 1;
+  }
+  a.n = 0;
+  while (m) {
+    a.d[a.n++] = (uint32_t)(m % BN_BASE);
+    m /= BN_BASE;
+  }
+  if (e >= 0) {
+    while (e >= 29) {
+      bn_mul_small(&a, 1u << 29);
+      e -= 29;
+    }
+    if (e)
+      bn_mul_small(&a, 1u << e);
+  } else {
+    int r = -e;
+    k = r;
+    while (r >= 13) {
+      bn_mul_small(&a, 1220703125u); /* 5^13 */
+      r -= 13;
+    }
+    while (r > 0) {
+      bn_mul_small(&a, 5u);
+      r--;
+    }
+  }
+  int len = 0;
+  {
+    uint32_t top = a.d[a.n - 1];
+    char t[10];
+    int tn = 0;
+    while (top) {
+      t[tn++] = (char)('0' + top % 10);
+      top /= 10;
+    }
+    while (tn)
+      D[len++] = t[--tn];
+    for (int i = a.n - 2; i >= 0; i--) {
+      uint32_t limb = a.d[i];
+      for (int p = 8; p >= 0; p--) {
+        D[len + p] = (char)('0' + limb % 10);
+        limb /= 10;
+      }
+      len += 9;
+    }
+  }
+  *pt = len - k;
+  return len;
+}
+
+/* Round digit string b[0..*len) to `keep` leading digits (half to even on the
+ * exact value). Returns 1 if a carry added a new leading digit. */
+static int round_digits(char *b, int *len, int keep) {
+  int up = 0;
+  if (keep >= *len)
+    return 0;
+  if (b[keep] > '5') {
+    up = 1;
+  } else if (b[keep] == '5') {
+    int rest = 0;
+    for (int j = keep + 1; j < *len; j++)
+      if (b[j] != '0') {
+        rest = 1;
+        break;
+      }
+    up = rest ? 1 : (keep > 0 ? ((b[keep - 1] - '0') & 1) : 0);
+  }
+  *len = keep;
+  if (up) {
+    int j = keep - 1;
+    while (j >= 0) {
+      if (b[j] == '9') {
+        b[j] = '0';
+        j--;
+      } else {
+        b[j]++;
+        break;
+      }
+    }
+    if (j < 0) {
+      for (int q = *len; q > 0; q--)
+        b[q] = b[q - 1];
+      b[0] = '1';
+      (*len)++;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+#define FLT_BUF 2400
+#define FLT_PREC_MAX 1100
+
+/* %f body (no sign) into out; returns length. */
+static int fmt_f(char *out, double v, int prec, int alt) {
+  char D[900];
+  static const char zeros[1] = {'0'};
+  (void)zeros;
+  char buf[FLT_BUF];
+  int pt, n = dec_digits(v, D, &pt);
+  int len = 0, ipos, o = 0;
+  if (prec > FLT_PREC_MAX)
+    prec = FLT_PREC_MAX;
+  if (pt <= 0) {
+    buf[len++] = '0';
+    for (int z = 0; z < -pt && len < FLT_BUF - 900; z++)
+      buf[len++] = '0';
+    ipos = 1;
+    for (int q = 0; q < n; q++)
+      buf[len++] = D[q];
+  } else {
+    for (int q = 0; q < n; q++)
+      buf[len++] = D[q];
+    for (int z = n; z < pt; z++)
+      buf[len++] = '0';
+    ipos = pt;
+  }
+  if (len > ipos + prec) {
+    if (round_digits(buf, &len, ipos + prec))
+      ipos++;
+  }
+  while (len < ipos + prec)
+    buf[len++] = '0';
+  for (int q = 0; q < ipos; q++)
+    out[o++] = buf[q];
+  if (prec > 0 || alt)
+    out[o++] = '.';
+  for (int q = ipos; q < ipos + prec; q++)
+    out[o++] = buf[q];
+  return o;
+}
+
+/* %e body; `upper` selects 'E'. Writes sig digits, '.', exponent. */
+static int fmt_e(char *out, double v, int prec, int alt, int upper) {
+  char D[900];
+  int pt, n = dec_digits(v, D, &pt);
+  int e10 = pt - 1, o = 0, keep, zero = (n == 1 && D[0] == '0');
+  if (prec > FLT_PREC_MAX)
+    prec = FLT_PREC_MAX;
+  keep = prec + 1;
+  if (zero)
+    e10 = 0;
+  if (n > keep) {
+    if (round_digits(D, &n, keep)) {
+      e10++;
+      n = keep; /* "1000…": drop the extra digit */
+    }
+  }
+  while (n < keep)
+    D[n++] = '0';
+  out[o++] = D[0];
+  if (prec > 0 || alt)
+    out[o++] = '.';
+  for (int q = 1; q < keep; q++)
+    out[o++] = D[q];
+  out[o++] = upper ? 'E' : 'e';
+  out[o++] = e10 < 0 ? '-' : '+';
+  if (e10 < 0)
+    e10 = -e10;
+  if (e10 >= 100)
+    out[o++] = (char)('0' + e10 / 100);
+  out[o++] = (char)('0' + (e10 / 10) % 10);
+  out[o++] = (char)('0' + e10 % 10);
+  return o;
+}
+
+static int fmt_g(char *out, double v, int prec, int alt, int upper) {
+  char D[900];
+  int pt, n = dec_digits(v, D, &pt), P = prec < 0 ? 6 : (prec == 0 ? 1 : prec);
+  int X = pt - 1, o, zero = (n == 1 && D[0] == '0');
+  if (P > FLT_PREC_MAX)
+    P = FLT_PREC_MAX;
+  if (zero)
+    X = 0;
+  else if (n > P && round_digits(D, &n, P))
+    X++;
+  if (X < -4 || X >= P)
+    o = fmt_e(out, v, P - 1, alt, upper);
+  else
+    o = fmt_f(out, v, P - 1 - X, alt);
+  if (!alt) {
+    int epos = o, dot = -1;
+    for (int q = 0; q < o; q++) {
+      if (out[q] == '.')
+        dot = q;
+      if (out[q] == 'e' || out[q] == 'E') {
+        epos = q;
+        break;
+      }
+    }
+    if (dot >= 0) {
+      int end = epos;
+      while (end > dot + 1 && out[end - 1] == '0')
+        end--;
+      if (end == dot + 1)
+        end = dot; /* drop the point too */
+      for (int q = epos; q < o; q++)
+        out[end + (q - epos)] = out[q];
+      o = end + (o - epos);
+    }
+  }
+  return o;
+}
+
+static int fmt_a(char *out, double v, int upper) {
+  union { double d; uint64_t u; } x;
+  x.d = v;
+  uint64_t frac = x.u & 0xfffffffffffffULL;
+  int ex = (int)((x.u >> 52) & 0x7ff), e, o = 0;
+  const char *hex = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+  out[o++] = '0';
+  out[o++] = upper ? 'X' : 'x';
+  if (ex == 0 && frac == 0) {
+    out[o++] = '0';
+    e = 0;
+  } else {
+    out[o++] = ex == 0 ? '0' : '1';
+    e = ex == 0 ? -1022 : ex - 1023;
+    if (frac) {
+      int last = 12;
+      while (last >= 0 && ((frac >> (4 * (12 - last))) & 0xf) == 0)
+        last--;
+      out[o++] = '.';
+      for (int q = 0; q <= last; q++)
+        out[o++] = hex[(frac >> (4 * (12 - q))) & 0xf];
+    }
+  }
+  out[o++] = upper ? 'P' : 'p';
+  out[o++] = e < 0 ? '-' : '+';
+  if (e < 0)
+    e = -e;
+  if (e >= 1000)
+    out[o++] = (char)('0' + e / 1000);
+  if (e >= 100)
+    out[o++] = (char)('0' + (e / 100) % 10);
+  if (e >= 10)
+    out[o++] = (char)('0' + (e / 10) % 10);
+  out[o++] = (char)('0' + e % 10);
+  return o;
+}
+
+/* Emit `prefix` + `zeros` zeros + body, padded to `width`. */
+static void emit_field(char *dst, size_t cap, size_t *out_len, const char *prefix, size_t plen,
+                       size_t zeros, const char *body, size_t blen, size_t width, int left,
+                       int zero_pad) {
+  size_t total = plen + zeros + blen;
+  size_t pad = width > total ? width - total : 0;
+  if (!left && !zero_pad)
+    for (size_t p = 0; p < pad; p++)
+      push_byte(dst, cap, out_len, ' ');
+  for (size_t p = 0; p < plen; p++)
+    push_byte(dst, cap, out_len, (unsigned char)prefix[p]);
+  if (!left && zero_pad)
+    zeros += pad;
+  for (size_t p = 0; p < zeros; p++)
+    push_byte(dst, cap, out_len, '0');
+  for (size_t p = 0; p < blen; p++)
+    push_byte(dst, cap, out_len, (unsigned char)body[p]);
+  if (left)
+    for (size_t p = 0; p < pad; p++)
+      push_byte(dst, cap, out_len, ' ');
+}
+
+enum { M_HH = -2, M_H = -1, M_NONE = 0, M_L = 1, M_LL = 2, M_BIGL = 3 };
 
 static int vsnprintf_impl(char *dst, size_t cap, const char *fmt, va_list ap) {
   size_t out_len = 0;
@@ -92,33 +366,25 @@ static int vsnprintf_impl(char *dst, size_t cap, const char *fmt, va_list ap) {
       push_byte(dst, cap, &out_len, (unsigned char)ch);
       continue;
     }
-    int zero_pad = 0;
-    int left_just = 0;
+    int zero_pad = 0, left = 0, plus = 0, space = 0, alt = 0;
     size_t width = 0;
     int prec = -1; /* -1 = unspecified */
     for (;;) {
       char f = fmt[i];
-      if (f == '0') {
-        zero_pad = 1;
-        i++;
-        continue;
-      }
-      if (f == '-') {
-        left_just = 1;
-        i++;
-        continue;
-      }
-      if (f == '+' || f == ' ' || f == '#') {
-        i++;
-        continue;
-      }
-      break;
+      if (f == '0') zero_pad = 1;
+      else if (f == '-') left = 1;
+      else if (f == '+') plus = 1;
+      else if (f == ' ') space = 1;
+      else if (f == '#') alt = 1;
+      else break;
+      i++;
     }
     if (fmt[i] == '*') {
-      /* %*s / %*d — width from next int arg */
       int w = va_arg(ap, int);
-      if (w < 0)
-        w = 0;
+      if (w < 0) {
+        left = 1;
+        w = -w;
+      }
       width = (size_t)w;
       i++;
     } else {
@@ -130,7 +396,6 @@ static int vsnprintf_impl(char *dst, size_t cap, const char *fmt, va_list ap) {
     if (fmt[i] == '.') {
       i++;
       if (fmt[i] == '*') {
-        /* %.*s — precision from next int arg (critical for git prefix_path) */
         prec = va_arg(ap, int);
         if (prec < 0)
           prec = -1;
@@ -143,37 +408,30 @@ static int vsnprintf_impl(char *dst, size_t cap, const char *fmt, va_list ap) {
         }
       }
     }
-    int long_mod = 0;
+    int mod = M_NONE;
     for (;;) {
       char m = fmt[i];
-      if (m == 'l') {
-        long_mod = long_mod < 2 ? long_mod + 1 : 2;
-        i++;
-        continue;
-      }
-      /* BSD `q` = quad (long long) — CLT `ar` archive headers use %-10qd. */
-      if (m == 'q') {
-        long_mod = 2;
-        i++;
-        continue;
-      }
-      if (m == 'z' || m == 't' || m == 'h' || m == 'j') {
-        if (m == 'z')
-          long_mod = 3;
-        i++;
-        continue;
-      }
-      break;
+      if (m == 'h') mod = mod == M_H ? M_HH : M_H;
+      else if (m == 'l') mod = mod == M_L ? M_LL : M_L;
+      else if (m == 'q' || m == 'j' || m == 'z' || m == 't') mod = M_LL;
+      else if (m == 'L') mod = M_BIGL;
+      else break;
+      i++;
     }
     char spec = fmt[i];
     if (!spec)
       break;
     i++;
+    /* BSD synonyms: %D %U %O are %ld %lu %lo. */
+    if (spec == 'D') { spec = 'd'; mod = M_L; }
+    else if (spec == 'U') { spec = 'u'; mod = M_L; }
+    else if (spec == 'O') { spec = 'o'; mod = M_L; }
+
     if (spec == '%') {
       push_byte(dst, cap, &out_len, '%');
     } else if (spec == 'c') {
-      int c = va_arg(ap, int);
-      push_byte(dst, cap, &out_len, (unsigned char)(c & 0xff));
+      char c = (char)va_arg(ap, int);
+      emit_field(dst, cap, &out_len, "", 0, 0, &c, 1, width, left, zero_pad);
     } else if (spec == 's') {
       const char *s = va_arg(ap, const char *);
       if (!s)
@@ -181,118 +439,106 @@ static int vsnprintf_impl(char *dst, size_t cap, const char *fmt, va_list ap) {
       size_t n = c_strlen(s);
       if (prec >= 0 && (size_t)prec < n)
         n = (size_t)prec;
-      size_t pad = width > n ? width - n : 0;
-      /* right-justify (default): pad before; left (`%-`): pad after — ar headers */
-      if (!left_just) {
-        for (size_t p = 0; p < pad; p++)
-          push_byte(dst, cap, &out_len, ' ');
-      }
-      for (size_t k = 0; k < n; k++)
-        push_byte(dst, cap, &out_len, (unsigned char)s[k]);
-      if (left_just) {
-        for (size_t p = 0; p < pad; p++)
-          push_byte(dst, cap, &out_len, ' ');
-      }
-    } else if (spec == 'd' || spec == 'i') {
-      int64_t v;
-      if (long_mod >= 2)
-        v = va_arg(ap, long long);
-      else if (long_mod == 1)
-        v = va_arg(ap, long);
-      else
-        v = va_arg(ap, int);
-      /* ar uses %-12ld etc.; left-just with spaces when `-` set */
-      if (left_just && width > 0)
-        zero_pad = 0;
-      push_i64(dst, cap, &out_len, v, left_just ? 0 : width, zero_pad);
-      if (left_just && width > 0) {
-        size_t used = (v < 0) ? 1 : 0;
-        uint64_t t = v < 0 ? (uint64_t)(-(v + 1)) + 1 : (uint64_t)v;
-        if (t == 0)
-          used++;
-        while (t > 0) {
-          used++;
-          t /= 10;
-        }
-        if (width > used) {
-          size_t p = width - used;
-          for (size_t k = 0; k < p; k++)
-            push_byte(dst, cap, &out_len, ' ');
-        }
-      }
-    } else if (spec == 'u') {
-      uint64_t v;
-      if (long_mod >= 2)
-        v = va_arg(ap, unsigned long long);
-      else if (long_mod == 1 || long_mod == 3)
-        v = va_arg(ap, unsigned long);
-      else
-        v = va_arg(ap, unsigned);
-      push_u64(dst, cap, &out_len, v, left_just ? 0 : width, zero_pad, 10, 0);
-      if (left_just && width > 0) {
-        size_t used = 0;
-        uint64_t t = v;
-        if (t == 0)
-          used = 1;
-        while (t > 0) {
-          used++;
-          t /= 10;
-        }
-        if (width > used)
-          for (size_t k = 0; k < width - used; k++)
-            push_byte(dst, cap, &out_len, ' ');
-      }
-    } else if (spec == 'o') {
-      /* Octal — git tree entries: strbuf_addf("%o %s%c", mode, path, 0) */
-      uint64_t v;
-      if (long_mod >= 2)
-        v = va_arg(ap, unsigned long long);
-      else if (long_mod == 1 || long_mod == 3)
-        v = va_arg(ap, unsigned long);
-      else
-        v = va_arg(ap, unsigned);
-      push_u64(dst, cap, &out_len, v, left_just ? 0 : width, zero_pad, 8, 0);
-      if (left_just && width > 0) {
-        size_t used = 0;
-        uint64_t t = v;
-        if (t == 0)
-          used = 1;
-        while (t > 0) {
-          used++;
-          t /= 8;
-        }
-        if (width > used)
-          for (size_t k = 0; k < width - used; k++)
-            push_byte(dst, cap, &out_len, ' ');
-      }
-    } else if (spec == 'x' || spec == 'X') {
-      uint64_t v;
-      if (long_mod >= 2)
-        v = va_arg(ap, unsigned long long);
-      else if (long_mod == 1 || long_mod == 3)
-        v = va_arg(ap, unsigned long);
-      else
-        v = va_arg(ap, unsigned);
-      push_u64(dst, cap, &out_len, v, left_just ? 0 : width, zero_pad, 16,
-               spec == 'X');
-      if (left_just && width > 0) {
-        size_t used = 0;
-        uint64_t t = v;
-        if (t == 0)
-          used = 1;
-        while (t > 0) {
-          used++;
-          t /= 16;
-        }
-        if (width > used)
-          for (size_t k = 0; k < width - used; k++)
-            push_byte(dst, cap, &out_len, ' ');
-      }
-    } else if (spec == 'p') {
+      emit_field(dst, cap, &out_len, "", 0, 0, s, n, width, left, zero_pad);
+    } else if (spec == 'n') {
       void *p = va_arg(ap, void *);
-      push_byte(dst, cap, &out_len, '0');
-      push_byte(dst, cap, &out_len, 'x');
-      push_u64(dst, cap, &out_len, (uint64_t)(size_t)p, 0, 0, 16, 0);
+      if (mod == M_HH) *(signed char *)p = (signed char)out_len;
+      else if (mod == M_H) *(short *)p = (short)out_len;
+      else if (mod >= M_L) *(long long *)p = (long long)out_len;
+      else *(int *)p = (int)out_len;
+    } else if (spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' || spec == 'x' ||
+               spec == 'X' || spec == 'p') {
+      uint64_t mag;
+      int neg = 0;
+      unsigned base = (spec == 'o') ? 8 : (spec == 'x' || spec == 'X' || spec == 'p') ? 16 : 10;
+      char prefix[3];
+      size_t plen = 0, zeros = 0;
+      char digs[72];
+      size_t nd = 0;
+      if (spec == 'd' || spec == 'i') {
+        int64_t v;
+        if (mod >= M_L) v = va_arg(ap, long long);
+        else v = va_arg(ap, int);
+        if (mod == M_HH) v = (signed char)v;
+        else if (mod == M_H) v = (short)v;
+        neg = v < 0;
+        mag = neg ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
+      } else if (spec == 'p') {
+        mag = (uint64_t)(size_t)va_arg(ap, void *);
+        alt = 1;
+      } else {
+        if (mod >= M_L) mag = va_arg(ap, unsigned long long);
+        else mag = va_arg(ap, unsigned);
+        if (mod == M_HH) mag = (unsigned char)mag;
+        else if (mod == M_H) mag = (unsigned short)mag;
+      }
+      if (prec >= 0)
+        zero_pad = 0; /* precision disables the 0 flag for integers */
+      if (!(prec == 0 && mag == 0)) {
+        uint64_t t = mag;
+        const char *hx = spec == 'X' ? "0123456789ABCDEF" : "0123456789abcdef";
+        if (t == 0)
+          digs[nd++] = '0';
+        while (t) {
+          digs[nd++] = hx[t % base];
+          t /= base;
+        }
+      }
+      if (spec == 'd' || spec == 'i') {
+        if (neg) prefix[plen++] = '-';
+        else if (plus) prefix[plen++] = '+';
+        else if (space) prefix[plen++] = ' ';
+      } else if (alt && (spec == 'x' || spec == 'X' || spec == 'p') && (mag != 0 || spec == 'p')) {
+        prefix[plen++] = '0';
+        prefix[plen++] = spec == 'X' ? 'X' : 'x';
+      }
+      if (prec >= 0 && (size_t)prec > nd)
+        zeros = (size_t)prec - nd;
+      if (spec == 'o' && alt && zeros == 0 && (nd == 0 || digs[nd - 1] != '0'))
+        zeros = 1;
+      {
+        char body[72];
+        for (size_t q = 0; q < nd; q++)
+          body[q] = digs[nd - 1 - q];
+        emit_field(dst, cap, &out_len, prefix, plen, zeros, body, nd, width, left, zero_pad);
+      }
+    } else if (spec == 'e' || spec == 'E' || spec == 'f' || spec == 'F' || spec == 'g' ||
+               spec == 'G' || spec == 'a' || spec == 'A') {
+      double v = va_arg(ap, double);
+      union { double d; uint64_t u; } x;
+      char body[FLT_BUF + 8];
+      char sign = 0;
+      int blen, upper = (spec == 'E' || spec == 'F' || spec == 'G' || spec == 'A');
+      int special = 0;
+      x.d = v;
+      if (x.u >> 63)
+        sign = '-';
+      else if (plus)
+        sign = '+';
+      else if (space)
+        sign = ' ';
+      x.u &= ~(1ULL << 63);
+      if ((x.u >> 52) == 0x7ff) {
+        const char *w = (x.u & 0xfffffffffffffULL) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
+        blen = 3;
+        body[0] = w[0]; body[1] = w[1]; body[2] = w[2];
+        special = 1;
+        if (w[0] == 'n' || w[0] == 'N')
+          if (sign == '-')
+            sign = (plus ? '+' : (space ? ' ' : 0)); /* nan sign: printed positive */
+      } else {
+        double av = x.d;
+        if (spec == 'f' || spec == 'F')
+          blen = fmt_f(body, av, prec < 0 ? 6 : prec, alt);
+        else if (spec == 'e' || spec == 'E')
+          blen = fmt_e(body, av, prec < 0 ? 6 : prec, alt, upper);
+        else if (spec == 'g' || spec == 'G')
+          blen = fmt_g(body, av, prec, alt, upper);
+        else
+          blen = fmt_a(body, av, upper);
+      }
+      emit_field(dst, cap, &out_len, &sign, sign ? 1 : 0, 0, body, (size_t)blen, width, left,
+                 special ? 0 : zero_pad);
     } else {
       push_byte(dst, cap, &out_len, '%');
       push_byte(dst, cap, &out_len, (unsigned char)spec);
@@ -353,21 +599,46 @@ int __sprintf_chk(char *dst, int flag, size_t slen, const char *fmt, ...) {
   return n;
 }
 
-int vfprintf(void *stream, const char *fmt, va_list ap) {
-  char buf[4096];
-  int n = vsnprintf_impl(buf, sizeof(buf), fmt, ap);
+extern void *malloc(size_t);
+extern void free(void *);
+
+/* Format and write all of it to `fd` (no length cap; heap fallback for long output). */
+static int emit_fd(int fd, const char *fmt, va_list ap) {
+  char stack[1024];
+  va_list ap2;
+  char *p = stack;
+  int n;
+  size_t done = 0;
+  va_copy(ap2, ap);
+  n = vsnprintf_impl(stack, sizeof(stack), fmt, ap2);
+  va_end(ap2);
   if (n < 0)
     return -1;
-  size_t len = (size_t)n;
-  if (len >= sizeof(buf))
-    len = sizeof(buf) - 1;
+  if ((size_t)n >= sizeof(stack)) {
+    p = (char *)malloc((size_t)n + 1);
+    if (!p)
+      return -1;
+    vsnprintf_impl(p, (size_t)n + 1, fmt, ap);
+  }
+  while (done < (size_t)n) {
+    ssize_t w = write(fd, p + done, (size_t)n - done);
+    if (w <= 0) {
+      if (p != stack)
+        free(p);
+      return -1;
+    }
+    done += (size_t)w;
+  }
+  if (p != stack)
+    free(p);
+  return n;
+}
+
+int vfprintf(void *stream, const char *fmt, va_list ap) {
   int fd = fileno(stream);
   if (fd < 0)
     return -1;
-  ssize_t w = write(fd, buf, len);
-  if (w < 0)
-    return -1;
-  return (int)w;
+  return emit_fd(fd, fmt, ap);
 }
 
 int fprintf(void *stream, const char *fmt, ...) {
@@ -382,38 +653,16 @@ int fprintf(void *stream, const char *fmt, ...) {
 int printf(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  char buf[4096];
-  int n = vsnprintf_impl(buf, sizeof(buf), fmt, ap);
+  int n = emit_fd(1, fmt, ap);
   va_end(ap);
-  if (n < 0)
-    return -1;
-  size_t len = (size_t)n;
-  if (len >= sizeof(buf))
-    len = sizeof(buf) - 1;
-  ssize_t w = write(1, buf, len);
-  if (w < 0)
-    return -1;
-  return (int)w;
+  return n;
 }
 
 int vprintf(const char *fmt, va_list ap) {
-  char buf[4096];
-  int n = vsnprintf_impl(buf, sizeof(buf), fmt, ap);
-  if (n < 0)
-    return -1;
-  size_t len = (size_t)n;
-  if (len >= sizeof(buf))
-    len = sizeof(buf) - 1;
-  ssize_t w = write(1, buf, len);
-  if (w < 0)
-    return -1;
-  return (int)w;
+  return emit_fd(1, fmt, ap);
 }
 
 /* sprintf / asprintf — ld-classic and clang diagnostics (G4). */
-extern void *malloc(size_t);
-extern void free(void *);
-
 int vsprintf(char *dst, const char *fmt, va_list ap) {
   /* Unbounded write; caller must size correctly (classic sprintf contract). */
   return vsnprintf_impl(dst, (size_t)-1 / 2, fmt, ap);

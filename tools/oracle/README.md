@@ -17,6 +17,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | Scenario | Golden | Checked by |
 | --- | --- | --- |
 | `errno` | Darwin errno constants + 15 failing-call scenarios | `kh_runtime::errno` unit test (constants). Scenario replay on Linux: not yet |
+| `printf` | every conversion, flags, width/precision, float rounding, inf/nan, truncation (in-process `snprintf`) | `replay-docker.sh printf` (111 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (16 scenarios) |
 | `atexit` | `atexit` order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (8 scenarios) |
 | `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, 1 known diff, incl. handler delivery) |

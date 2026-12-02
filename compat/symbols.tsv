@@ -265,8 +265,8 @@ ___memcpy_chk	unreviewed
 ___memmove_chk	unreviewed		
 ___memset_chk	unreviewed		
 ___progname	unreviewed		
-___snprintf_chk	unreviewed		
-___sprintf_chk	unreviewed		
+___snprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+___sprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 ___srget	unreviewed		
 ___stack_chk_fail	unreviewed		
 ___stack_chk_guard	unreviewed		
@@ -281,8 +281,8 @@ ___strncpy_chk	unreviewed
 ___swbuf	unreviewed		
 ___tolower	unreviewed		
 ___toupper	unreviewed		
-___vsnprintf_chk	unreviewed		
-___vsprintf_chk	unreviewed		
+___vsnprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+___vsprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 __dispatch_queue_attr_concurrent	unreviewed		
 __dyld_get_image_header	soft-stub	Soft: null header	
 __dyld_get_image_name	soft-stub	Soft: null name	
@@ -312,7 +312,7 @@ _arc4random_buf	unreviewed
 _arc4random_uniform	unreviewed		
 _asctime	unreviewed		
 _asctime_r	unreviewed		
-_asprintf	unreviewed		
+_asprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _atexit	partial	man:atexit(3); oracle:atexit. LIFO list, handlers run on exit()/return from main, not on _exit/abort	oracle:atexit
 _atof	unreviewed		
 _atoi	unreviewed		
@@ -451,7 +451,7 @@ _fopen	unreviewed
 _fopen$DARWIN_EXTSN	unreviewed		
 _fork	unreviewed		
 _fpathconf	unreviewed		
-_fprintf	unreviewed		
+_fprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _fputc	unreviewed		
 _fputs	unreviewed		
 _fputwc	unreviewed		
@@ -704,7 +704,7 @@ _posix_spawnattr_setsigdefault	partial	man:posix_spawn(2); header:spawn.h; oracl
 _posix_spawnattr_setsigmask	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _pread	unreviewed		
-_printf	unreviewed		
+_printf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _proc_name	unreviewed		
 _proc_pidinfo	unreviewed		
 _proc_pidpath	unreviewed		
@@ -829,10 +829,10 @@ _signal	partial	man:signal(3); header:signal.h; oracle:signals. SIG_IGN/SIG_DFL 
 _sigprocmask	partial	man:sigprocmask(2). Mask applied to host thread; fault signals never blocked	oracle:signals
 _sigsetjmp	unreviewed		
 _sleep	unreviewed		
-_snprintf	unreviewed		
+_snprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _socket	unreviewed		
 _socketpair	unreviewed		
-_sprintf	unreviewed		
+_sprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _srand	unreviewed		
 _sscanf	partial	man:sscanf(3); oracle:sscanf. No wide chars, no %a hex floats, no locale	oracle:sscanf
 _stat	unreviewed		
@@ -910,19 +910,19 @@ _utimes	soft-stub	soft success; curl -R / --remote-time
 _uuid_generate_random	unreviewed		
 _uuid_unparse	unreviewed		
 _uuid_unparse_upper	unreviewed		
-_vasprintf	unreviewed		
+_vasprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _verr	unreviewed		
 _verrx	unreviewed		
 _vfork	unreviewed		
-_vfprintf	unreviewed		
+_vfprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _vm_allocate	unreviewed		
 _vm_deallocate	unreviewed		
 _vm_page_mask	unreviewed		
 _vm_page_size	unreviewed		
 _vm_remap	unreviewed		
-_vprintf	unreviewed		
-_vsnprintf	unreviewed		
-_vsprintf	unreviewed		
+_vprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_vsnprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_vsprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
 _vsscanf	partial	man:sscanf(3); oracle:sscanf. Same as sscanf	oracle:sscanf
 _vwarn	unreviewed		
 _vwarnx	unreviewed		
