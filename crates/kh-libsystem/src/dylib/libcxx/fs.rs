@@ -452,5 +452,3 @@ pub(crate) unsafe extern "C" fn fs_remove(p: *const c_void, ec: *mut c_void) -> 
     set_error_code(ec, 0);
     rc == 0
 }
-
-

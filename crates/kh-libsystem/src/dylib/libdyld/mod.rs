@@ -1,7 +1,6 @@
 //! dyld image query soft surface.
 
 #![allow(unused_imports)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -50,4 +49,3 @@ pub(crate) unsafe extern "C" fn dyld_get_image_name_plain(_image_index: u32) -> 
 pub(crate) unsafe extern "C" fn dyld_get_image_header(_image_index: u32) -> *const c_void {
     core::ptr::null()
 }
-

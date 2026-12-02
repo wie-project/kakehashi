@@ -1,7 +1,6 @@
 //! CoreServices FSEvents soft surface.
 
 #![allow(unused_imports)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -65,4 +64,3 @@ pub(crate) unsafe extern "C" fn FSEventStreamSetDispatchQueue(
     _queue: *mut c_void,
 ) {
 }
-

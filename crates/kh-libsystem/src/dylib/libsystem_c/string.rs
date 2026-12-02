@@ -495,11 +495,7 @@ pub(crate) unsafe extern "C" fn wcscmp(s1: *const Wchar, s2: *const Wchar) -> c_
 
 /// C `wcsncmp` → nlist `_wcsncmp` (tcsh/`csh` wide env compare).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn wcsncmp(
-    s1: *const Wchar,
-    s2: *const Wchar,
-    n: usize,
-) -> c_int {
+pub(crate) unsafe extern "C" fn wcsncmp(s1: *const Wchar, s2: *const Wchar, n: usize) -> c_int {
     if n == 0 || s1.is_null() || s2.is_null() {
         return 0;
     }

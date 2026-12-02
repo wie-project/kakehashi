@@ -524,12 +524,19 @@ mod tests {
         let mut space = AddressSpace::new();
         space.register_borrowed(&stack);
         let page = usize::try_from(host.bytes()).unwrap_or(4096);
-        space.register_owned(stack.guest_addr, host_ptr_from_addr(stack.host_addr()), page, 0);
+        space.register_owned(
+            stack.guest_addr,
+            host_ptr_from_addr(stack.host_addr()),
+            page,
+            0,
+        );
         assert!(
             !space.check_range(stack.guest_addr, 8, true),
             "PROT_NONE overlay must not look writable"
         );
-        let above = stack.guest_addr.wrapping_add(u64::try_from(page).unwrap_or(0));
+        let above = stack
+            .guest_addr
+            .wrapping_add(u64::try_from(page).unwrap_or(0));
         assert!(
             space.check_range(above, 8, true),
             "rest of stack stays writable"

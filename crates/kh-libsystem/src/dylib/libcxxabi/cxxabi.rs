@@ -9,12 +9,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
+use crate::dylib::libsystem_pthread;
 use crate::kh_core::heap::{allocate_aligned, free, malloc};
 use crate::kh_core::helpers::KH_HELPER_TLV_COPY;
 use crate::kh_core::process::exit_now;
 use crate::kh_core::sys;
 use crate::kh_core::trace;
-use crate::dylib::libsystem_pthread;
 
 /// Soft `std::exception::what()` function pointer type (Itanium vtable slot).
 type ExceptionWhatFn = unsafe extern "C" fn(*mut c_void) -> *const u8;

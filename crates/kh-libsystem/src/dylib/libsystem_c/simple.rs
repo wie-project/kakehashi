@@ -18,7 +18,6 @@ use core::ffi::{c_char, c_int, c_void};
 
 use crate::kh_core::heap::{free, malloc};
 
-
 /// Ensure `need` bytes of capacity (including trailing NUL room). Soft resize.
 unsafe fn simple_ensure(h: *mut c_void, need: usize) -> bool {
     if h.is_null() {
@@ -114,15 +113,10 @@ pub(crate) unsafe extern "C" fn simple_string(h: *mut c_void) -> *const c_char {
     }
     unsafe {
         let buf = h.cast::<usize>().read() as *const c_char;
-        if buf.is_null() {
-            c"".as_ptr()
-        } else {
-            buf
-        }
+        if buf.is_null() { c"".as_ptr() } else { buf }
     }
 }
 
 // `_simple_vsprintf` is implemented in `printf_fmt.c` so `va_list` matches
 // Apple arm64 ABI (same TU as `vsnprintf`). It calls back into
 // `kh_simple_append` below to grow the soft handle.
-

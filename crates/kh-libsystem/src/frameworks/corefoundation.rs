@@ -115,9 +115,10 @@ pub(crate) unsafe extern "C" fn CFArrayAppendValue(arr: *mut c_void, value: *con
     unsafe {
         slots.add(n).write(value.addr());
         // bump len in header
-        arr.cast::<usize>()
-            .add(1)
-            .write(hdr_kind_len(KIND_ARR, u32::try_from(n.saturating_add(1)).unwrap_or(0)));
+        arr.cast::<usize>().add(1).write(hdr_kind_len(
+            KIND_ARR,
+            u32::try_from(n.saturating_add(1)).unwrap_or(0),
+        ));
     }
 }
 
@@ -194,7 +195,11 @@ pub(crate) unsafe extern "C" fn CFStringCreateWithCString(
     _encoding: u32,
 ) -> *mut c_void {
     if c_str.is_null() {
-        let p = alloc_raw(HDR_WORDS.saturating_mul(core::mem::size_of::<usize>()).saturating_add(1));
+        let p = alloc_raw(
+            HDR_WORDS
+                .saturating_mul(core::mem::size_of::<usize>())
+                .saturating_add(1),
+        );
         if p.is_null() {
             return core::ptr::null_mut();
         }
@@ -270,4 +275,3 @@ pub(crate) unsafe extern "C" fn CFStringGetMaximumSizeForEncoding(
 ) -> isize {
     len.saturating_mul(4).saturating_add(1)
 }
-

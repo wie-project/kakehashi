@@ -1226,7 +1226,10 @@ fn stack_top_size(thread: *mut c_void) -> (*mut c_void, usize) {
         return (unsafe { base.add(size).cast() }, size);
     }
     if let Some((top, size)) = published_main_stack() {
-        return (core::ptr::with_exposed_provenance_mut::<u8>(top).cast(), size);
+        return (
+            core::ptr::with_exposed_provenance_mut::<u8>(top).cast(),
+            size,
+        );
     }
     // SAFETY: static SoftStack fallback; only used when helper is unset.
     let base = unsafe { core::ptr::addr_of_mut!(SOFT_STACK.0).cast::<u8>() };

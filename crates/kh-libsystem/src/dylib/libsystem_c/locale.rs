@@ -798,11 +798,7 @@ pub(crate) unsafe extern "C" fn getwchar() -> Wchar {
             1,
         )
     };
-    if n <= 0 {
-        -1
-    } else {
-        i32::from(b)
-    }
+    if n <= 0 { -1 } else { i32::from(b) }
 }
 
 /// C `putwchar` → nlist `_putwchar`.

@@ -3,9 +3,9 @@
 use core::ffi::{c_char, c_int, c_void};
 
 use crate::kh_core::errno;
+use crate::kh_core::helpers::KH_HELPER_PUTS;
 use crate::kh_core::sys::{self, SYS_READ, SYS_READV, SYS_WRITE, SYS_WRITEV};
 use crate::kh_core::trace;
-use crate::kh_core::helpers::KH_HELPER_PUTS;
 
 /// C `perror` → nlist `_perror` (write `strerror` to fd 2).
 #[unsafe(no_mangle)]
@@ -354,9 +354,7 @@ pub(crate) unsafe extern "C" fn srget(stream: *mut c_void) -> c_int {
     let fd = unsafe { (*f).fd };
     let mut b = 0_u8;
     let ptr = ptr_to_u64(core::ptr::from_mut(&mut b).cast::<c_void>());
-    let ret = unsafe {
-        sys::syscall3(SYS_READ, u64::from(fd.cast_unsigned()), ptr, 1)
-    };
+    let ret = unsafe { sys::syscall3(SYS_READ, u64::from(fd.cast_unsigned()), ptr, 1) };
     if ret <= 0 {
         unsafe {
             (*f).flags |= FILE_EOF;
@@ -381,9 +379,7 @@ pub(crate) unsafe extern "C" fn swbuf(c: c_int, stream: *mut c_void) -> c_int {
     let fd = unsafe { (*f).fd };
     let b = u8::try_from(c & 0xff).unwrap_or(0);
     let ptr = ptr_to_u64(core::ptr::from_ref(&b).cast::<c_void>());
-    let ret = unsafe {
-        sys::syscall3(SYS_WRITE, u64::from(fd.cast_unsigned()), ptr, 1)
-    };
+    let ret = unsafe { sys::syscall3(SYS_WRITE, u64::from(fd.cast_unsigned()), ptr, 1) };
     if ret <= 0 {
         unsafe {
             (*f).flags |= FILE_ERR;
@@ -746,7 +742,8 @@ pub(crate) unsafe extern "C" fn getdelim(
         // Ensure room for byte + NUL.
         if len.saturating_add(2) > cap {
             let new_cap = cap.saturating_mul(2).max(len.saturating_add(2)).max(128);
-            let new_buf = unsafe { crate::kh_core::heap::realloc(buf.cast(), new_cap).cast::<c_char>() };
+            let new_buf =
+                unsafe { crate::kh_core::heap::realloc(buf.cast(), new_cap).cast::<c_char>() };
             if new_buf.is_null() {
                 errno::set_errno(12);
                 return -1;

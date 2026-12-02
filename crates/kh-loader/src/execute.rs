@@ -235,7 +235,10 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     });
     // Darwin `pthread_get_stackaddr_np` must report this mapping so Rust std
     // can MAP_FIXED a PROT_NONE guard at the low end (not a fake BSS slab).
-    proc_state::set_main_stack(stack.guest_addr, u64::try_from(stack.host_len()).unwrap_or(0));
+    proc_state::set_main_stack(
+        stack.guest_addr,
+        u64::try_from(stack.host_len()).unwrap_or(0),
+    );
 
     // Wire freestanding libSystem → `kh_hypercall_entry` (sole production BSD path).
     // Residual Darwin `svc` is always rewritten to `brk` below;
@@ -469,9 +472,8 @@ fn liblto_install_name_for_otool(otool: &Path) -> Option<String> {
     if !lib.is_file() {
         return None;
     }
-    kh_runtime::bottle::host_path_to_guest(&lib).or_else(|| {
-        Some("/Library/Developer/CommandLineTools/usr/lib/libLTO.dylib".to_owned())
-    })
+    kh_runtime::bottle::host_path_to_guest(&lib)
+        .or_else(|| Some("/Library/Developer/CommandLineTools/usr/lib/libLTO.dylib".to_owned()))
 }
 
 /// Late `dlopen` of a dylib that was not in the startup image set.
@@ -515,11 +517,10 @@ fn load_dylib_on_demand_inner(host: &Path, guest: &str) -> Result<u64, LoadError
         }
     }
 
-    let host_pages = kh_runtime::HostPageSize::detect()
-        .map_err(|err| LoadError::PageLayout(err.to_string()))?;
-    let ctor_stack = map_stack(host_pages, 1024 * 1024).map_err(|err| {
-        LoadError::PageLayout(format!("dlopen ctor stack: {err}"))
-    })?;
+    let host_pages =
+        kh_runtime::HostPageSize::detect().map_err(|err| LoadError::PageLayout(err.to_string()))?;
+    let ctor_stack = map_stack(host_pages, 1024 * 1024)
+        .map_err(|err| LoadError::PageLayout(format!("dlopen ctor stack: {err}")))?;
     kh_runtime::register_borrowed(&ctor_stack);
     let sp = ctor_stack
         .guest_addr
@@ -531,8 +532,9 @@ fn load_dylib_on_demand_inner(host: &Path, guest: &str) -> Result<u64, LoadError
 
     register_dyld_images(&session);
     std::mem::forget(session);
-    kh_runtime::dlopen_lookup(Some(host), guest)
-        .ok_or(LoadError::NotImplemented("dlopen: image not in table after map"))
+    kh_runtime::dlopen_lookup(Some(host), guest).ok_or(LoadError::NotImplemented(
+        "dlopen: image not in table after map",
+    ))
 }
 
 /// Guest `HOME=…` for the bootstrap env block.

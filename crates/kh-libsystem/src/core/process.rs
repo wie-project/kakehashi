@@ -36,8 +36,9 @@ static mut PROGNAME_BUF: [u8; PROGNAME_CAP] = {
 #[unsafe(export_name = "__progname")]
 #[used]
 #[allow(non_upper_case_globals, static_mut_refs)]
-pub(crate) static mut __progname: *mut c_char =
-    core::ptr::addr_of!(PROGNAME_BUF).cast_mut().cast::<c_char>();
+pub(crate) static mut __progname: *mut c_char = core::ptr::addr_of!(PROGNAME_BUF)
+    .cast_mut()
+    .cast::<c_char>();
 
 /// C `getprogname` → nlist `_getprogname`.
 #[unsafe(no_mangle)]

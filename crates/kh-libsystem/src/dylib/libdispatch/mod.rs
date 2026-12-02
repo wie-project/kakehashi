@@ -1,7 +1,6 @@
 //! libdispatch (GCD) soft surface — run blocks on the calling thread.
 
 #![allow(unused_imports)]
-
 #![allow(
     static_mut_refs,
     non_snake_case,
@@ -95,7 +94,12 @@ pub(crate) unsafe extern "C" fn dispatch_semaphore_wait(
         let cur = SEM_COUNT.load(Ordering::SeqCst);
         if cur > 0 {
             if SEM_COUNT
-                .compare_exchange(cur, cur.saturating_sub(1), Ordering::SeqCst, Ordering::SeqCst)
+                .compare_exchange(
+                    cur,
+                    cur.saturating_sub(1),
+                    Ordering::SeqCst,
+                    Ordering::SeqCst,
+                )
                 .is_ok()
             {
                 return 0;
@@ -220,4 +224,3 @@ pub(crate) unsafe extern "C" fn dispatch_apply(
         }
     }
 }
-

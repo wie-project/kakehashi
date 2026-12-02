@@ -2,8 +2,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::sys;
 use crate::kh_core::helpers::{KH_HELPER_DLOPEN, KH_HELPER_DLSYM};
+use crate::kh_core::sys;
 
 // ── dl* via host helpers (mapped-image table; see `KH_HELPER_DLOPEN`)
 //
@@ -75,4 +75,3 @@ pub(crate) unsafe extern "C" fn dlerror() -> *mut c_char {
 pub(crate) unsafe extern "C" fn dladdr(_addr: *const c_void, _info: *mut c_void) -> c_int {
     0
 }
-

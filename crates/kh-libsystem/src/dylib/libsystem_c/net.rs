@@ -4,12 +4,12 @@ use core::ffi::{c_char, c_int, c_void};
 
 use crate::kh_core::errno;
 use crate::kh_core::heap::{free, malloc};
+use crate::kh_core::helpers::KH_HELPER_GETADDRINFO;
 use crate::kh_core::sys::{
     self, SYS_ACCEPT, SYS_BIND, SYS_CONNECT, SYS_GETPEERNAME, SYS_GETSOCKNAME, SYS_GETSOCKOPT,
     SYS_LISTEN, SYS_PIPE, SYS_POLL, SYS_RECVFROM, SYS_RECVMSG, SYS_SELECT, SYS_SENDMSG, SYS_SENDTO,
     SYS_SETSOCKOPT, SYS_SHUTDOWN, SYS_SOCKET, SYS_SOCKETPAIR,
 };
-use crate::kh_core::helpers::KH_HELPER_GETADDRINFO;
 
 const EFAULT: i32 = 14;
 const EINVAL: i32 = 22;
@@ -45,13 +45,8 @@ fn ret_c_int(ret: isize) -> c_int {
 #[inline]
 fn ret_ssize(ret: isize) -> isize {
     let r = apply_ret(ret);
-    if r < 0 {
-        -1
-    } else {
-        r
-    }
+    if r < 0 { -1 } else { r }
 }
-
 
 /// Soft PRNG state for `arc4random*` (not crypto-grade; curl init + clang temps).
 static mut ARC4_STATE: u64 = 0x4B48_4152_4334_0001;
@@ -395,11 +390,7 @@ pub(crate) unsafe extern "C" fn send(
 
 /// C `sendmsg` → nlist `_sendmsg` (HTTP/3 / UDP paths).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sendmsg(
-    sockfd: c_int,
-    msg: *const c_void,
-    flags: c_int,
-) -> isize {
+pub(crate) unsafe extern "C" fn sendmsg(sockfd: c_int, msg: *const c_void, flags: c_int) -> isize {
     if msg.is_null() {
         errno::set_errno(EFAULT);
         return -1;

@@ -427,10 +427,7 @@ pub(crate) unsafe extern "C" fn SSLSetPeerDomainName(
 
 /// `SSLSetConnection` — stash rust's stream pointer; TCP fd is last `connect`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn SSLSetConnection(
-    ctx: *mut c_void,
-    connection: *mut c_void,
-) -> i32 {
+pub(crate) unsafe extern "C" fn SSLSetConnection(ctx: *mut c_void, connection: *mut c_void) -> i32 {
     if !ssl_ctx_ok(ctx) {
         return SSL_PARAM;
     }
@@ -580,19 +577,13 @@ pub(crate) unsafe extern "C" fn SSLCopyPeerTrust(
 
 /// `SSLSetProtocolVersionMin` / max — soft.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn SSLSetProtocolVersionMin(
-    _ctx: *mut c_void,
-    _version: i32,
-) -> i32 {
+pub(crate) unsafe extern "C" fn SSLSetProtocolVersionMin(_ctx: *mut c_void, _version: i32) -> i32 {
     SSL_OK
 }
 
 /// `SSLSetProtocolVersionMax`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn SSLSetProtocolVersionMax(
-    _ctx: *mut c_void,
-    _version: i32,
-) -> i32 {
+pub(crate) unsafe extern "C" fn SSLSetProtocolVersionMax(_ctx: *mut c_void, _version: i32) -> i32 {
     SSL_OK
 }
 

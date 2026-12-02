@@ -165,7 +165,10 @@ fn host_openssh_for(guest_path: &str) -> Option<std::path::PathBuf> {
     let base = std::path::Path::new(guest_path)
         .file_name()
         .and_then(|s| s.to_str())?;
-    if !matches!(base, "ssh" | "scp" | "sftp" | "ssh-add" | "ssh-agent" | "ssh-keygen") {
+    if !matches!(
+        base,
+        "ssh" | "scp" | "sftp" | "ssh-add" | "ssh-agent" | "ssh-keygen"
+    ) {
         return None;
     }
     Some(std::path::PathBuf::from(format!("/usr/bin/{base}")))

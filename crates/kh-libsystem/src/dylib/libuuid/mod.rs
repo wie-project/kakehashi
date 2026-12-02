@@ -1,7 +1,6 @@
 //! uuid soft surface.
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     static_mut_refs,
     non_snake_case,
@@ -24,8 +23,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::heap::malloc;
 use crate::dylib::libsystem_c::stdio::{memcpy, strlen};
+use crate::kh_core::heap::malloc;
 
 const EINVAL: i32 = 22;
 
@@ -120,4 +119,3 @@ pub(crate) unsafe extern "C" fn uuid_unparse_upper(uu: *const u8, out: *mut c_ch
         uuid_unparse_impl(uu, out.cast(), true);
     }
 }
-

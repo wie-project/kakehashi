@@ -1,7 +1,6 @@
 //! Soft leftovers that do not map cleanly to a single Darwin dylib name.
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -19,10 +18,10 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::errno;
-use crate::kh_core::heap::{free, malloc};
 use crate::dylib::libsystem_c::stdio::strlen;
 use crate::dylib::libsystem_c::string::{strcmp, strcpy};
+use crate::kh_core::errno;
+use crate::kh_core::heap::{free, malloc};
 use crate::kh_core::process;
 use crate::kh_core::sys::{self, SYS_IOCTL};
 
@@ -31,8 +30,8 @@ const ENOTTY: i32 = 25;
 const ENOSYS: i32 = 78;
 
 pub(crate) mod coreanalytics_xar;
-pub(crate) mod os_lock_ld;
 pub(crate) mod ld_misc;
+pub(crate) mod os_lock_ld;
 pub(crate) use ld_misc::mkpath_np;
 
 /// C `imaxabs` → nlist `_imaxabs` (`intmax_t` = `i64` on Darwin arm64).
@@ -40,7 +39,6 @@ pub(crate) use ld_misc::mkpath_np;
 pub(crate) unsafe extern "C" fn imaxabs(j: i64) -> i64 {
     j.saturating_abs()
 }
-
 
 /// C `backtrace` → nlist `_backtrace`.
 ///
@@ -68,7 +66,6 @@ pub(crate) unsafe extern "C" fn backtrace_symbols_fd(
     _fd: c_int,
 ) {
 }
-
 
 /// C `kdebug_trace_string` → nlist `_kdebug_trace_string`.
 ///
@@ -319,7 +316,6 @@ pub(crate) unsafe extern "C" fn makecontext(
 ) {
 }
 
-
 /// Darwin `TIOCGETA` (`_IOR('t', 19, struct termios)`, arm64 size 72).
 const TIOCGETA: u64 = 0x4048_7413;
 /// Darwin `TIOCSETA`.
@@ -422,9 +418,7 @@ pub(crate) unsafe extern "C" fn tcsetattr(
 /// C `tcdrain` → `ioctl(TIOCDRAIN)`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tcdrain(fd: c_int) -> c_int {
-    ioctl_ret(unsafe {
-        sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), TIOCDRAIN, 0)
-    })
+    ioctl_ret(unsafe { sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), TIOCDRAIN, 0) })
 }
 
 /// C `tcflush` → `ioctl(TIOCFLUSH)` (`TCIFLUSH`/`TCOFLUSH`/`TCIOFLUSH`).
@@ -555,7 +549,6 @@ pub(crate) unsafe extern "C" fn ttyname_r(fd: c_int, buf: *mut c_char, buflen: u
 
 const ERANGE_TTY: i32 = 34;
 
-
 /// C `kqueue` → dummy fd. Interest lives in a process-wide table so a
 /// `dup`'d kqueue (rust std) still sees the same watches. An empty per-fd
 /// table plus `poll([], -1)` hung rustup after "syncing channel updates".
@@ -679,7 +672,11 @@ unsafe fn kevent_local(
                 let filter = read_i16(ev, 8);
                 let fflags = read_u32(ev, 12);
                 let udata = read_u64(ev, 24);
-                let dst = unsafe { eventlist.cast::<u8>().add(receipt_n.saturating_mul(KEV_SIZE)) };
+                let dst = unsafe {
+                    eventlist
+                        .cast::<u8>()
+                        .add(receipt_n.saturating_mul(KEV_SIZE))
+                };
                 write_kevent(dst, ident, filter, EV_ERROR, fflags, 0, udata);
                 receipt_n = receipt_n.saturating_add(1);
             }
@@ -860,7 +857,9 @@ fn timespec_to_ms(timeout: *const c_void) -> c_int {
     let p = timeout.cast::<i64>();
     let sec = unsafe { p.read() };
     let nsec = unsafe { p.add(1).read() };
-    let ms = sec.saturating_mul(1000).saturating_add(nsec.saturating_div(1_000_000));
+    let ms = sec
+        .saturating_mul(1000)
+        .saturating_add(nsec.saturating_div(1_000_000));
     if ms <= 0 {
         0
     } else {
@@ -922,7 +921,6 @@ fn write_i16(p: *mut u8, off: usize, v: i16) {
     write_u16(p, off, v.cast_unsigned());
 }
 
-
 /// C `setitimer` → soft success (no real interval timers).
 ///
 /// Apple `git` clone uses this for the progress ticker; missing export was a
@@ -947,5 +945,3 @@ pub(crate) unsafe extern "C" fn getitimer(_which: c_int, value: *mut c_void) -> 
     }
     0
 }
-
-

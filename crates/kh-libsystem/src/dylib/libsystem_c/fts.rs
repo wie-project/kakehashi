@@ -406,7 +406,12 @@ unsafe fn sort_fn(compar: Compar) -> Compar {
         return None;
     }
     // SAFETY: guest `fts_compar` after PAC strip; same AAPCS64 signature.
-    Some(unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(*const *mut Ftsent, *const *mut Ftsent) -> c_int>(raw) })
+    Some(unsafe {
+        core::mem::transmute::<
+            usize,
+            unsafe extern "C" fn(*const *mut Ftsent, *const *mut Ftsent) -> c_int,
+        >(raw)
+    })
 }
 
 unsafe fn sort_list(mut head: *mut Ftsent, compar: Compar) -> *mut Ftsent {

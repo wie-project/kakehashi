@@ -1,7 +1,6 @@
 //! notify soft stubs.
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -41,4 +40,3 @@ pub(crate) unsafe extern "C" fn notify_register_file_descriptor(
     }
     0
 }
-

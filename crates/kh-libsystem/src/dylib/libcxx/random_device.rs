@@ -70,9 +70,7 @@ pub(crate) unsafe extern "C" fn random_device_call(this: *mut c_void) -> u32 {
     if x == 0 {
         x = 0xDEAD_BEEF;
     }
-    x = x
-        .wrapping_mul(1_664_525)
-        .wrapping_add(1_013_904_223);
+    x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
     unsafe {
         p.write(x);
     }

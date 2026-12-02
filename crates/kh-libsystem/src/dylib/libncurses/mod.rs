@@ -482,8 +482,8 @@ pub(crate) unsafe extern "C" fn tgetent(_bp: *mut c_char, name: *const c_char) -
     // Returning 0 made Apple zsh treat the tty as dumb — Backspace printed
     // spaces and refresh showed WEOF (`?<ffffffff>`).
     let missing = term.is_null() || unsafe { *term } == 0;
-    let dumb = !missing
-        && (cstr_eq_ignore_case(term, b"dumb") || cstr_eq_ignore_case(term, b"unknown"));
+    let dumb =
+        !missing && (cstr_eq_ignore_case(term, b"dumb") || cstr_eq_ignore_case(term, b"unknown"));
     DUMB.store(dumb, Ordering::Relaxed);
     TERMCAP_OK.store(true, Ordering::Relaxed);
     1

@@ -1233,7 +1233,9 @@ pub(crate) unsafe extern "C" fn ios_base_init(this: *mut c_void, sb: *mut c_void
     unsafe {
         let base = this.cast::<u8>();
         // Scalars only — the caller already installed the vptr / VTT.
-        base.add(0x08).cast::<u32>().write(IOS_FMT_SKIPWS | IOS_FMT_DEC);
+        base.add(0x08)
+            .cast::<u32>()
+            .write(IOS_FMT_SKIPWS | IOS_FMT_DEC);
         base.add(0x10).cast::<isize>().write(6); // precision
         base.add(0x18).cast::<isize>().write(0); // width
         let state = if sb.is_null() { IOS_STATE_BADBIT } else { 0 };

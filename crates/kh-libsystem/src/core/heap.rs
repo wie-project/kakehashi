@@ -255,7 +255,9 @@ fn soft_env_seed_heap_flag() {
         return;
     }
     let val = b"1\0";
-    let _ = unsafe { crate::dylib::libsystem_c::posix::setenv(key.as_ptr().cast(), val.as_ptr().cast(), 1) };
+    let _ = unsafe {
+        crate::dylib::libsystem_c::posix::setenv(key.as_ptr().cast(), val.as_ptr().cast(), 1)
+    };
 }
 
 fn soft_env_heap_stats_requested() -> bool {
@@ -786,9 +788,7 @@ fn allocate_mmap_aligned(need: usize, user_align: usize) -> *mut c_void {
     let user_align = user_align.max(ALIGN).next_power_of_two();
     // Worst-case pad to user_align, then round map length to PAGE for host.
     let total = align_up(
-        HDR_SIZE
-            .saturating_add(need)
-            .saturating_add(user_align),
+        HDR_SIZE.saturating_add(need).saturating_add(user_align),
         PAGE,
     );
     let prot = 3_u64; // PROT_READ | PROT_WRITE

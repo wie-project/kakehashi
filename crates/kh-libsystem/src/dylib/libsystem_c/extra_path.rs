@@ -1,7 +1,6 @@
 //! Path/string soft helpers (fnmatch, realpath, …).
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -18,10 +17,10 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::errno;
-use crate::kh_core::heap::{free, malloc};
 use crate::dylib::libsystem_c::stdio::strlen;
 use crate::dylib::libsystem_c::string::{strcmp, strcpy};
+use crate::kh_core::errno;
+use crate::kh_core::heap::{free, malloc};
 
 const EINVAL: i32 = 22;
 const ENOTTY: i32 = 25;
@@ -150,4 +149,3 @@ pub(crate) unsafe extern "C" fn realpath_darwin_extsn(
 // `sscanf` / `vsscanf` live in `printf_fmt.c` (true C `va_list` ABI).
 // The old Rust fixed-arg soft sscanf broke Apple arm64 variadic calls
 // (observed: `ld -flto` version parse → malformed '15.0.…').
-

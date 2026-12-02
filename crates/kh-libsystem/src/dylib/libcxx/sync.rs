@@ -88,10 +88,7 @@ pub(crate) unsafe extern "C" fn std_condition_variable_notify_all(this: *mut c_v
 /// Apple `unique_lock` layout (arm64): first pointer is `mutex*`. We pass that
 /// to `pthread_cond_wait`.
 #[unsafe(export_name = "_ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE")]
-pub(crate) unsafe extern "C" fn std_condition_variable_wait(
-    this: *mut c_void,
-    ulock: *mut c_void,
-) {
+pub(crate) unsafe extern "C" fn std_condition_variable_wait(this: *mut c_void, ulock: *mut c_void) {
     if this.is_null() || ulock.is_null() {
         return;
     }

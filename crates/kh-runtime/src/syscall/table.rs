@@ -402,8 +402,8 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         105 => Some(BsdSyscall::Setsockopt),
         106 => Some(BsdSyscall::Listen),
         116 => Some(BsdSyscall::Gettimeofday),
-        120 | 411 => Some(BsdSyscall::Readv),   // readv / nocancel
-        121 | 412 => Some(BsdSyscall::Writev),  // writev / nocancel
+        120 | 411 => Some(BsdSyscall::Readv), // readv / nocancel
+        121 | 412 => Some(BsdSyscall::Writev), // writev / nocancel
         118 => Some(BsdSyscall::Getsockopt),
         124 => Some(BsdSyscall::Fchmod),
         128 => Some(BsdSyscall::Rename),

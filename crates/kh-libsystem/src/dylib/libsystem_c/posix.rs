@@ -17,15 +17,13 @@ use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use crate::kh_core::errno;
 use crate::kh_core::heap::{free, malloc};
 use crate::kh_core::sys::{
-    self, SYS_ACCESS, SYS_CHDIR, SYS_CLOSE, SYS_DUP, SYS_DUP2, SYS_EXECVE, SYS_FCNTL, SYS_FCHMOD,
-    SYS_IOCTL,
+    self, SYS_ACCESS, SYS_CHDIR, SYS_CLOSE, SYS_DUP, SYS_DUP2, SYS_EXECVE, SYS_FCHMOD, SYS_FCNTL,
     SYS_FORK, SYS_FSTAT64, SYS_FSTATAT, SYS_FSYNC, SYS_FTRUNCATE, SYS_GETCWD, SYS_GETEGID,
     SYS_GETEUID, SYS_GETGID, SYS_GETPGRP, SYS_GETPID, SYS_GETPPID, SYS_GETTIMEOFDAY, SYS_GETUID,
-    SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT, SYS_MUNMAP,
-    SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME, SYS_RMDIR,
-    SYS_WRITE,
-    SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPROCMASK, SYS_STAT64, SYS_SYMLINK, SYS_SYSCTL,
-    SYS_SYSCTLBYNAME, SYS_UNLINK, SYS_VFORK, SYS_WAIT4,
+    SYS_IOCTL, SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT,
+    SYS_MUNMAP, SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME,
+    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPROCMASK, SYS_STAT64, SYS_SYMLINK,
+    SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK, SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
 use crate::kh_core::trace;
 use crate::{
@@ -95,7 +93,6 @@ fn trunc_i64_to_c_int(v: i64) -> c_int {
 }
 
 // ── I/O ─────────────────────────────────────────────────────────────────────
-
 
 /// Impl for C `open` (varargs wrapper in `open_varargs.c` — mode is stack-passed).
 #[unsafe(no_mangle)]
@@ -1171,11 +1168,7 @@ pub(crate) unsafe extern "C" fn tcgetpgrp(fd: c_int) -> c_int {
             ptr_u64(core::ptr::from_mut(&mut pgrp).cast()),
         )
     };
-    if apply_ret(ret) < 0 {
-        -1
-    } else {
-        pgrp
-    }
+    if apply_ret(ret) < 0 { -1 } else { pgrp }
 }
 
 /// C `tcsetpgrp` → `ioctl(TIOCSPGRP)`.
@@ -1720,9 +1713,7 @@ pub(crate) unsafe extern "C" fn isatty(fd: c_int) -> c_int {
 /// Impl for C `ioctl` (varargs wrapper in `ioctl_varargs.c`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn kh_ioctl_impl(fd: c_int, request: u64, arg: u64) -> c_int {
-    ret_c_int(unsafe {
-        sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), request, arg)
-    })
+    ret_c_int(unsafe { sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), request, arg) })
 }
 
 /// C `sched_yield` → nlist `_sched_yield` (rustup download / thread backoff).
@@ -1821,9 +1812,7 @@ pub(crate) unsafe extern "C" fn confstr(name: c_int, buf: *mut c_char, len: usiz
     let val: &[u8] = match name {
         CS_DARWIN_USER_TEMP_DIR => DARWIN_USER_TEMP_DIR,
         // Soft: cache dir next to temp (Darwin uses …/C/ vs …/T/).
-        CS_DARWIN_USER_CACHE_DIR => {
-            b"/var/folders/xx/kakehashi_default_user_temp000/C/\0"
-        }
+        CS_DARWIN_USER_CACHE_DIR => b"/var/folders/xx/kakehashi_default_user_temp000/C/\0",
         CS_DARWIN_USER_DIR => b"/var/folders/xx/kakehashi_default_user_temp000/\0",
         _ => {
             errno::set_errno(EINVAL);
@@ -2256,8 +2245,7 @@ fn soft_env_rebuild_environ() {
 /// Seeding `TMPDIR=/tmp` made those paths 9–20 chars; freestanding LTO
 /// materialize fails for short `-object_path_lto` / `-o` combinations that
 /// never appear on real Apple. Match Darwin length class (not `/tmp`).
-const DARWIN_USER_TEMP_DIR: &[u8] =
-    b"/var/folders/xx/kakehashi_default_user_temp000/T/\0";
+const DARWIN_USER_TEMP_DIR: &[u8] = b"/var/folders/xx/kakehashi_default_user_temp000/T/\0";
 
 /// Seed PATH/HOME/TMPDIR to match the loader stack env (execute.rs), plus
 /// host `GIT_*` (clone nested re-exec: `GIT_DIR` must reach git-remote-http).
@@ -2693,7 +2681,11 @@ pub(crate) unsafe extern "C" fn putenv(string: *mut c_char) -> c_int {
     // Temporarily NUL-terminate the key for setenv, then restore '='.
     unsafe {
         string.add(eq).write(0);
-        let rc = setenv(string.cast_const(), string.add(eq.saturating_add(1)).cast_const(), 1);
+        let rc = setenv(
+            string.cast_const(),
+            string.add(eq.saturating_add(1)).cast_const(),
+            1,
+        );
         string.add(eq).write(b'='.cast_signed());
         rc
     }
@@ -3245,11 +3237,7 @@ pub(crate) unsafe extern "C" fn getpwent() -> *mut c_void {
     passwd_fill_store().cast()
 }
 
-fn passwd_copy_to(
-    dst: *mut Passwd,
-    buf: *mut c_char,
-    buflen: usize,
-) -> Result<(), c_int> {
+fn passwd_copy_to(dst: *mut Passwd, buf: *mut c_char, buflen: usize) -> Result<(), c_int> {
     if dst.is_null() || buf.is_null() {
         return Err(EINVAL);
     }
@@ -3260,7 +3248,10 @@ fn passwd_copy_to(
     let nlen = unsafe { super::stdio::strlen(name) }.saturating_add(1);
     let dlen = unsafe { super::stdio::strlen(dir) }.saturating_add(1);
     let slen = unsafe { super::stdio::strlen(shell) }.saturating_add(1);
-    let need = nlen.saturating_add(dlen).saturating_add(slen).saturating_add(4);
+    let need = nlen
+        .saturating_add(dlen)
+        .saturating_add(slen)
+        .saturating_add(4);
     if buflen < need {
         return Err(34); // ERANGE
     }
@@ -3544,7 +3535,12 @@ pub(crate) unsafe extern "C" fn semaphore_wait(semaphore: u32) -> c_int {
         let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
         if cur > 0
             && MACH_SEM_COUNT[i]
-                .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange(
+                    cur,
+                    cur.saturating_sub(1),
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
                 .is_ok()
         {
             return KERN_SUCCESS;
@@ -3569,7 +3565,12 @@ pub(crate) unsafe extern "C" fn semaphore_timedwait(semaphore: u32, _wait_time: 
     let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
     if cur > 0
         && MACH_SEM_COUNT[i]
-            .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                cur,
+                cur.saturating_sub(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_ok()
     {
         return KERN_SUCCESS;
@@ -3579,7 +3580,12 @@ pub(crate) unsafe extern "C" fn semaphore_timedwait(semaphore: u32, _wait_time: 
     let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
     if cur > 0
         && MACH_SEM_COUNT[i]
-            .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                cur,
+                cur.saturating_sub(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_ok()
     {
         return KERN_SUCCESS;
@@ -4592,7 +4598,9 @@ pub(crate) unsafe extern "C" fn setmode(p: *const c_char) -> *mut c_void {
         let mut acc: u16 = 0;
         unsafe {
             while (*s as u8).is_ascii_digit() {
-                acc = acc.saturating_mul(8).saturating_add(u16::from(*s as u8 - b'0'));
+                acc = acc
+                    .saturating_mul(8)
+                    .saturating_add(u16::from(*s as u8 - b'0'));
                 s = s.add(1);
             }
             (*how).abs = acc;
@@ -4981,11 +4989,7 @@ fn parse_blocksize(s: *const c_char) -> Option<i64> {
             return None;
         }
     }
-    if !seen || n <= 0 {
-        None
-    } else {
-        Some(n)
-    }
+    if !seen || n <= 0 { None } else { Some(n) }
 }
 
 fn write_bsize_hdr(bytes: i64) -> usize {
@@ -5258,7 +5262,8 @@ pub(crate) unsafe extern "C" fn proc_pidinfo(
                 crate::dylib::libsystem_c::stdio::bzero(buffer, cap);
             }
             if cap > 152 {
-                let _ = unsafe { copy_pidpath(buffer.cast::<u8>().add(152), cap.saturating_sub(152)) };
+                let _ =
+                    unsafe { copy_pidpath(buffer.cast::<u8>().add(152), cap.saturating_sub(152)) };
             }
             c_int::try_from(cap.min(1024)).unwrap_or(0)
         }

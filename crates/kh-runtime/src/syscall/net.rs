@@ -1299,7 +1299,14 @@ impl HostKqWatch {
     }
 }
 
-fn new_watch(ident: u64, filter: i16, flags: u16, fflags: u32, udata: u64, triggered: bool) -> HostKqWatch {
+fn new_watch(
+    ident: u64,
+    filter: i16,
+    flags: u16,
+    fflags: u32,
+    udata: u64,
+    triggered: bool,
+) -> HostKqWatch {
     let mut bits = W_LIVE | W_ARMED;
     if triggered {
         bits |= W_TRIGGERED;
@@ -1399,9 +1406,7 @@ fn snapshot_rw_watches() -> Vec<HostKqWatch> {
     host_kq_lock()
         .iter()
         .copied()
-        .filter(|w| {
-            w.live() && w.armed() && (w.filter == EVFILT_READ || w.filter == EVFILT_WRITE)
-        })
+        .filter(|w| w.live() && w.armed() && (w.filter == EVFILT_READ || w.filter == EVFILT_WRITE))
         .collect()
 }
 

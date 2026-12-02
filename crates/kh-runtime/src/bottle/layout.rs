@@ -440,8 +440,7 @@ pub(crate) fn ensure_libiconv_symlink(root: &Path) -> io::Result<()> {
 
 /// Darwin rustup / native-tls load Security.framework. Alias the binary to
 /// freestanding libSystem (SSL* live in the Security surface).
-const GUEST_SECURITY_REL: &str =
-    "System/Library/Frameworks/Security.framework/Versions/A/Security";
+const GUEST_SECURITY_REL: &str = "System/Library/Frameworks/Security.framework/Versions/A/Security";
 const GUEST_SECURITY_TARGET: &str = "../../../../../../usr/lib/libSystem.B.dylib";
 
 pub(crate) fn ensure_security_framework_alias(root: &Path) -> io::Result<()> {

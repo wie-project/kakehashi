@@ -60,4 +60,3 @@ pub(crate) unsafe extern "C" fn xpc_dictionary_set_string(
     _value: *const c_char,
 ) {
 }
-
