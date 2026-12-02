@@ -272,7 +272,7 @@ pub(crate) fn handle_getcwd(args: SyscallArgs) -> SyscallResult {
     };
     tracing::debug!(
         guest = %guest,
-        host = %std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default(),
+        host = %std::env::current_dir().map_or_default(|p| p.display().to_string()),
         "getcwd"
     );
     let bytes = guest.as_bytes();

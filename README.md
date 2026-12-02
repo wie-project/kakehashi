@@ -124,7 +124,7 @@ crates/kh-libsystem/src/
 
 ## Requirements
 
-- **Rust 1.95+**
+- **Rust 1.98+**
 - **Linux aarch64** for live `kh run`
 - **Page sizes:** 4 KiB and 16 KiB (Asahi-class)
 

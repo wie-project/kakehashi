@@ -389,7 +389,7 @@ fn note_live_arena_sub(bytes: usize) {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_LIVE_ARENA.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_LIVE_ARENA.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(bytes))
     });
 }
@@ -412,7 +412,7 @@ fn note_live_mmap_sub(bytes: usize) {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_LIVE_MMAP.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_LIVE_MMAP.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(bytes))
     });
 }
@@ -442,7 +442,7 @@ fn freelist_pop_note() {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_FREELIST_LEN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_FREELIST_LEN.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(1))
     });
 }

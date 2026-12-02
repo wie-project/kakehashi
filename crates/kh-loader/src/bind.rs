@@ -86,8 +86,7 @@ impl BindResolveCache {
             let dep_list = img
                 .image
                 .as_ref()
-                .map(dependent_dylib_names)
-                .unwrap_or_default();
+                .map_or_default(dependent_dylib_names);
             deps.push(dep_list);
 
             match &img.status {
@@ -227,8 +226,7 @@ pub fn bind_process_with_flat(
             let path = session
                 .images
                 .get(idx)
-                .map(|i| i.path.clone())
-                .unwrap_or_default();
+                .map_or_default(|i| i.path.clone());
             if path.as_os_str().is_empty() {
                 continue;
             }

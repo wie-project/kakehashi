@@ -957,8 +957,7 @@ unsafe extern "C" fn guest_fault_sigaction(
 pub fn take_trace_events() -> Vec<TrapEvent> {
     EVENTS
         .lock()
-        .map(|mut g| std::mem::take(&mut *g))
-        .unwrap_or_default()
+        .map_or_default(|mut g| std::mem::take(&mut *g))
 }
 
 /// Whether the guest requested exit.
@@ -1123,7 +1122,7 @@ fn dump_events_before_exit() {
     use std::fmt::Write as _;
 
     let json = TRACE_JSON.load(Ordering::SeqCst);
-    let events = EVENTS.lock().map(|g| g.clone()).unwrap_or_default();
+    let events = EVENTS.lock().map_or_default(|g| g.clone());
     if json {
         let mut out = String::from("{\"events\":[");
         for (i, e) in events.iter().enumerate() {

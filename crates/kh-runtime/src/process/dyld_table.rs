@@ -70,8 +70,7 @@ pub fn register_image(
     let install_name = install_name.into();
     let basename = host_path
         .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|s| s.to_string_lossy().into_owned());
     let mut map = HashMap::new();
     for (name, va) in exports {
         map.insert(name, va);
@@ -130,8 +129,7 @@ fn index_from_handle(handle: u64) -> Option<usize> {
 pub fn dlopen_lookup(host_path: Option<&Path>, guest_path: &str) -> Option<u64> {
     let guest_base = Path::new(guest_path)
         .file_name()
-        .map(|s| s.to_string_lossy())
-        .unwrap_or_default();
+        .map_or_default(|s| s.to_string_lossy());
     let g = TABLE.lock().ok()?;
     for (idx, img) in g.iter().enumerate() {
         if let Some(hp) = host_path {

@@ -6,7 +6,6 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-homepage = "https://github.com/wie-project/kakehashi"
 documentation = "https://docs.rs/kakehashi"
 description = "Kakehashi CLI — run macOS ARM64 Mach-O binaries on Linux aarch64"
 readme = "../../README.md"
