@@ -469,15 +469,18 @@ pub(crate) unsafe extern "C" fn tlv_atexit(
     0
 }
 
-/// `___cxa_atexit` → nlist `___cxa_atexit` (no dtor registration yet).
+/// `__cxa_atexit`: run `func(arg)` at `exit`, in reverse registration order
+/// (shared list with `atexit`). `dso_handle` is ignored: no `dlclose` unloading.
 #[unsafe(export_name = "__cxa_atexit")]
 pub(crate) unsafe extern "C" fn cxa_atexit(
-    _func: Option<unsafe extern "C" fn(*mut c_void)>,
-    _arg: *mut c_void,
+    func: Option<unsafe extern "C" fn(*mut c_void)>,
+    arg: *mut c_void,
     _dso_handle: *mut c_void,
 ) -> c_int {
-    trace::note(b"[kh-libsystem] ___cxa_atexit (no-op)\n");
-    0
+    match func {
+        Some(f) => crate::kh_core::process::register_exit_handler(f, arg),
+        None => -1,
+    }
 }
 
 // ── libc++ chrono (Apple period = micro for system_clock) ────────────────────

@@ -420,6 +420,9 @@ pub fn read_c_string(ptr: u64, max_len: usize) -> Option<String> {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod tests {
+    /// Tests that touch the process-global bottle root must not interleave.
+    static ROOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     use super::*;
 
     #[test]
@@ -533,6 +536,9 @@ mod tests {
 
     #[test]
     fn host_tmp_maps_to_private_tmp_guest() {
+        let _guard = ROOT_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         set_bottle_root(None);
         let guest = host_path_to_guest(Path::new("/tmp/kh-guest-cwd-test")).expect("map");
         assert_eq!(guest, "/private/tmp/kh-guest-cwd-test");
@@ -540,6 +546,9 @@ mod tests {
 
     #[test]
     fn host_path_preserves_multicall_symlink_leaf() {
+        let _guard = ROOT_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = std::env::temp_dir().join(format!("kh-ranlib-leaf-{}", std::process::id()));
         drop(std::fs::remove_dir_all(&tmp));
         let bin = tmp.join("usr/bin");
@@ -573,6 +582,9 @@ mod tests {
 
     #[test]
     fn bottle_openat_rel_uses_dirfd_when_configured() {
+        let _guard = ROOT_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = std::env::temp_dir().join(format!("kh-b1-openat-{}", std::process::id()));
         drop(std::fs::remove_dir_all(&tmp));
         std::fs::create_dir_all(tmp.join("usr/lib")).expect("mkdir");

@@ -61,6 +61,10 @@ enum Command {
         #[arg(long)]
         dry_load: bool,
 
+        /// Exit with the guest's own status (used by nested spawns; ignores --expect-code).
+        #[arg(long, hide = true)]
+        passthrough_exit: bool,
+
         /// Guest argv after the program name.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         guest_args: Vec<String>,
@@ -180,6 +184,7 @@ fn run() -> Result<()> {
             expect_code,
             guest_page_size,
             dry_load,
+            passthrough_exit,
             guest_args,
         } => commands::run::run(&commands::run::RunArgs {
             path: &path,
@@ -192,7 +197,7 @@ fn run() -> Result<()> {
             dry_load,
             guest_args: &guest_args,
             json: cli.json,
-            passthrough_exit: false,
+            passthrough_exit,
         }),
         Command::Env => commands::env::run(cli.json),
         Command::Install { package } => {

@@ -376,8 +376,9 @@ fn kh_run_argv_env(
     let kh_c = CString::new(kh.as_os_str().as_bytes()).ok()?;
     let path_c = CString::new(host_path.as_os_str().as_bytes()).ok()?;
     let run = CString::new("run").ok()?;
+    let pass = CString::new("--passthrough-exit").ok()?;
     let dd = CString::new("--").ok()?;
-    let mut args_c: Vec<CString> = vec![kh_c, run, path_c, dd];
+    let mut args_c: Vec<CString> = vec![kh_c, run, path_c, pass, dd];
     for a in argv.iter().skip(1) {
         args_c.push(CString::new(a.as_str()).ok()?);
     }

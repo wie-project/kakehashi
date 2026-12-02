@@ -243,7 +243,7 @@ ____mb_cur_max_l	unreviewed
 ___assert_rtn	unreviewed		
 ___chkstk_darwin	unreviewed		
 ___cxa_allocate_exception	unreviewed		
-___cxa_atexit	unreviewed		
+___cxa_atexit	partial	Itanium C++ ABI 3.3.5; shares the atexit list, dso_handle ignored (no __cxa_finalize/dlclose)	oracle:atexit
 ___cxa_begin_catch	unreviewed		
 ___cxa_call_unexpected	unreviewed		
 ___cxa_demangle	unreviewed		
@@ -313,7 +313,7 @@ _arc4random_uniform	unreviewed
 _asctime	unreviewed		
 _asctime_r	unreviewed		
 _asprintf	unreviewed		
-_atexit	soft-stub	register ignored; handlers not run on exit. Apple git init calls this once; a hard missing tra	
+_atexit	partial	man:atexit(3); oracle:atexit. LIFO list, handlers run on exit()/return from main, not on _exit/abort	oracle:atexit
 _atof	unreviewed		
 _atoi	unreviewed		
 _backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
@@ -429,7 +429,7 @@ _execlp	unreviewed
 _execv	unreviewed		
 _execve	unreviewed		
 _execvp	unreviewed		
-_exit	unreviewed		
+_exit	partial	man:exit(3); oracle:atexit. Runs atexit list then terminates	oracle:atexit
 _fchmod	unreviewed		
 _fchmodat	unreviewed		
 _fclonefileat	unreviewed		

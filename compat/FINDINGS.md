@@ -12,7 +12,7 @@ message**. Rows marked fixed list what changed; the rest is untouched.
 | High | default `SIGPIPE` | Rust's runtime ignores `SIGPIPE`, so a guest that never touched it gets `EPIPE` instead of dying (Darwin kills it). Known diff in `tests/golden/signals/known-diffs.txt`. Fixing it means restoring the default at guest start and auditing host-side writes. |
 | High | `/bin/sleep 1` under `kh` | Prints `ar: invalid time interval: 1` (note the program name) and exits 1. Seen first in oracle scenario `setpgroup_new_group` (now reworked to use `cat`, so it no longer depends on `sleep`). Reproduce: `kh run /bin/sleep -- 1`. Suspect number parsing or `getprogname` in the freestanding libSystem; not investigated. |
 | Fixed | `wait4` signal numbers | Status word is now translated Linux→Darwin (`syscall/signum.rs`). |
-| High | `atexit`, `__tlv_atexit` | Handlers and TLS destructors never run. Anything relying on exit-time cleanup or flushing is lost. |
+| High (partly fixed) | `__tlv_atexit` | `atexit`/`__cxa_atexit` now run at exit (oracle:atexit); TLS destructors still never run. Anything relying on exit-time cleanup or flushing is lost. |
 | High | `chmod`, `utime`, `utimes`, `utimensat`, `futimes`, `lutimes`, `setxattr`, `fsetxattr` | Report success, change nothing (modes, mtimes, xattrs). Affects `git`, `curl -R`, archive extraction. |
 | High | `objc_msgSend`, `objc_msgSendSuper2`, `objc_getClass`, `objc_opt_*`, `OBJC_CLASS_$_NS*` | Every message returns nil; any Objective-C code silently does nothing. |
 | Medium | `flockfile`, `ftrylockfile`, `funlockfile`, `os_lock_lock/unlock` | No locking; races under multiple guest threads. |

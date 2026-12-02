@@ -1,6 +1,7 @@
 //! Process control: `exit` / `_exit` / bottle probe / progname.
 
-use core::ffi::{c_char, c_int};
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use crate::KH_BOTTLE_MARK_VALUE;
 use crate::kh_core::sys::{self, SYS_EXIT};
@@ -114,25 +115,103 @@ pub unsafe extern "C" fn exit_now(status: c_int) -> ! {
     }
 }
 
-/// C `exit` → nlist `_exit` (no atexit handlers yet).
+/// One registered exit handler (`atexit` or `__cxa_atexit`).
+struct ExitEntry {
+    func: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    next: *mut ExitEntry,
+}
+
+/// Head of the LIFO handler list (most recently registered first).
+static EXIT_HEAD: AtomicPtr<ExitEntry> = AtomicPtr::new(core::ptr::null_mut());
+/// Spin lock guarding [`EXIT_HEAD`] edits (handlers run outside the lock).
+static EXIT_LOCK: AtomicBool = AtomicBool::new(false);
+
+fn exit_lock() {
+    while EXIT_LOCK
+        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+}
+
+/// Registers `func(arg)` to run at `exit`. Returns 0, or -1 when out of memory.
+pub(crate) fn register_exit_handler(
+    func: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+) -> c_int {
+    // SAFETY: plain allocation.
+    let node = unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<ExitEntry>()) }
+        .cast::<ExitEntry>();
+    if node.is_null() {
+        return -1;
+    }
+    exit_lock();
+    // SAFETY: `node` is a fresh allocation of the right size; list edits are locked.
+    unsafe {
+        node.write(ExitEntry {
+            func,
+            arg,
+            next: EXIT_HEAD.load(Ordering::Relaxed),
+        });
+    }
+    EXIT_HEAD.store(node, Ordering::Release);
+    EXIT_LOCK.store(false, Ordering::Release);
+    0
+}
+
+/// Pops and runs handlers until none are left (handlers may register more, or
+/// call `exit` again, which simply continues here with the new status).
+fn run_exit_handlers() {
+    loop {
+        exit_lock();
+        let node = EXIT_HEAD.load(Ordering::Relaxed);
+        if !node.is_null() {
+            // SAFETY: non-null nodes were written by `register_exit_handler`.
+            EXIT_HEAD.store(unsafe { (*node).next }, Ordering::Release);
+        }
+        EXIT_LOCK.store(false, Ordering::Release);
+        if node.is_null() {
+            return;
+        }
+        // SAFETY: node is unlinked and exclusively ours.
+        let (func, arg) = unsafe { ((*node).func, (*node).arg) };
+        // SAFETY: allocated by `register_exit_handler`.
+        unsafe { crate::kh_core::heap::free(node.cast()) };
+        // SAFETY: handler registered by the guest.
+        unsafe { func(arg) };
+    }
+}
+
+/// C `exit`: run registered handlers (LIFO), then `_exit`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exit(status: c_int) -> ! {
-    // Same dump as `_exit` (exit_now also dumps; double-call is cheap / idempotent
-    // enough for dig — second dump sees same counters). Prefer single path:
-    // only `_exit` dumps to avoid duplicate lines when `exit` → `exit_now`.
     trace::note_size(b"exit", usize::try_from(status.max(0)).unwrap_or(0));
+    // `exit` called from a handler re-enters here and continues the drain.
+    run_exit_handlers();
     // SAFETY: forward to Darwin `_exit`.
     unsafe {
         exit_now(status);
     }
 }
 
-/// C `atexit` → nlist `_atexit` (register ignored; handlers not run on exit).
-///
-/// Apple `git init` calls this once; a hard missing trampoline aborts with 127.
+unsafe extern "C" fn call_plain(f: *mut c_void) {
+    // SAFETY: `f` is the `atexit` function pointer stored by `atexit`.
+    let f: unsafe extern "C" fn() = unsafe { core::mem::transmute(f) };
+    // SAFETY: guest-registered handler.
+    unsafe { f() };
+}
+
+/// C `atexit` → nlist `_atexit`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atexit(_func: Option<unsafe extern "C" fn()>) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn atexit(func: Option<unsafe extern "C" fn()>) -> c_int {
+    let Some(f) = func else {
+        return -1;
+    };
+    #[allow(clippy::as_conversions)] // fn pointer -> data pointer, same size on arm64
+    let raw = f as *mut c_void;
+    register_exit_handler(call_plain, raw)
 }
 
 /// Smoke probe → nlist `_kh_bottle_mark` (returns **77**).

@@ -307,6 +307,7 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     // `getprogname()` match the invoked basename. CLT multi-call tools
     // (`ranlib` → `libtool`) branch on progname; freestanding default
     // `"kh-guest"` made `ar`'s internal `ranlib -q` fail with "unknown option -q".
+    let exit_va = freestanding_export_va(&session, "_exit");
     let setprogname_va = freestanding_export_va(&session, "_setprogname")
         .or_else(|| freestanding_export_va(&session, "setprogname"));
 
@@ -353,6 +354,13 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     let guest_ns = u64::try_from(guest_t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
     crate::load_timing::record("guest_main_return", guest_ns);
     crate::load_timing::dump("post-return");
+
+    // dyld: `exit(main(...))` — run the guest's `atexit` handlers via its own
+    // `exit` (which ends the process; control only returns if it is missing).
+    if let Some(va) = exit_va {
+        // SAFETY: freestanding C `exit` (nlist `_exit`), stack still mapped.
+        let _ = unsafe { call_guest(va, sp, status & 0xffff_ffff) };
+    }
 
     // Dump freestanding heap stats (guest stderr) before host process exit.
     if let Some(va) = heap_dump_va {

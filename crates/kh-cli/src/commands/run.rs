@@ -110,7 +110,13 @@ pub(crate) fn execute(args: &RunArgs<'_>) -> Result<i32> {
     }
 
     kh_runtime::clear_trace_on_exit();
-    kh_runtime::set_expect_code(args.expect_code);
+    if args.passthrough_exit {
+        // Wrappers and nested spawns must hand the guest's own exit status to the
+        // parent; the expect-code gate would turn every non-zero code into 1.
+        kh_runtime::clear_expect_code();
+    } else {
+        kh_runtime::set_expect_code(args.expect_code);
+    }
 
     let guest_args = guest_args_for(&program, args.guest_args);
     let opts = RunOptions {

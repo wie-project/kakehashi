@@ -1,0 +1,12 @@
+{
+  "scenarios": [
+    {"scenario": "lifo_on_return", "rc": 0, "output": "c b a ", "exit": 3},
+    {"scenario": "exit_runs_handlers", "rc": 0, "output": "b a ", "exit": 5},
+    {"scenario": "underscore_exit_skips", "rc": 0, "output": "", "exit": 6},
+    {"scenario": "abort_skips", "rc": 0, "output": "", "signal": 6},
+    {"scenario": "handler_registers_handler", "rc": 0, "output": "nested c a ", "exit": 0},
+    {"scenario": "many_registrations", "rc": 0, "output": "registered=100\na a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a ", "exit": 0},
+    {"scenario": "exit_inside_handler", "rc": 0, "output": "quit7 a ", "exit": 7},
+    {"scenario": "destructor_attribute_order", "rc": 0, "output": "a ", "exit": 0}
+  ]
+}
