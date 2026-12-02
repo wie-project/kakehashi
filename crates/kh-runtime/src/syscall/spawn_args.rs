@@ -127,8 +127,9 @@ pub(crate) fn host_spawn_flags(darwin: i32) -> Result<i16, i64> {
 }
 
 #[cfg(target_os = "linux")]
+#[allow(clippy::unnecessary_wraps)] // same signature as the non-Linux stub
 fn host_setsid_flag() -> Option<i32> {
-    Some(libc::POSIX_SPAWN_SETSID)
+    Some(libc::POSIX_SPAWN_SETSID.into())
 }
 
 #[cfg(not(target_os = "linux"))]

@@ -907,15 +907,15 @@ unsafe extern "C" fn guest_fault_sigaction(
     );
     drop(io::stderr().write_all(msg.as_bytes()));
     // Best-effort: dump AArch64 insn at PC via /proc/self/mem (no raw guest deref).
-    if pc != 0 {
-        if let Ok(mut f) = std::fs::File::open("/proc/self/mem") {
-            use std::io::{Read, Seek, SeekFrom};
-            let mut insn = [0_u8; 4];
-            if f.seek(SeekFrom::Start(pc)).is_ok() && f.read_exact(&mut insn).is_ok() {
-                let w = u32::from_le_bytes(insn);
-                let m = format!("  insn@{pc:#x} = {w:#010x} bytes={insn:02x?}\n");
-                drop(io::stderr().write_all(m.as_bytes()));
-            }
+    if pc != 0
+        && let Ok(mut f) = std::fs::File::open("/proc/self/mem")
+    {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut insn = [0_u8; 4];
+        if f.seek(SeekFrom::Start(pc)).is_ok() && f.read_exact(&mut insn).is_ok() {
+            let w = u32::from_le_bytes(insn);
+            let m = format!("  insn@{pc:#x} = {w:#010x} bytes={insn:02x?}\n");
+            drop(io::stderr().write_all(m.as_bytes()));
         }
     }
     // Best-effort: which mapping owns PC / fault address / key regs.
