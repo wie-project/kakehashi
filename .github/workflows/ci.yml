@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Host crates on the platform live `kh run` needs: Linux aarch64.
+  linux:
+    name: Linux aarch64 (build, clippy, test)
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust (MSRV from Cargo.toml)
+        run: |
+          msrv="$(grep -m1 '^rust-version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          rustup toolchain install "$msrv" --profile minimal -c clippy,rustfmt
+          rustup default "$msrv"
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --exclude kh-libsystem --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace --exclude kh-libsystem
+
+  # Same crates on current stable: catches new lints / deprecations early.
+  stable:
+    name: Stable toolchain (clippy, test)
+    runs-on: ubuntu-24.04-arm
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --exclude kh-libsystem --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude kh-libsystem
+
+  # Host crates also build for dry-load on macOS.
+  macos-host:
+    name: macOS (dry-load host crates)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust (MSRV from Cargo.toml)
+        run: |
+          msrv="$(grep -m1 '^rust-version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          rustup toolchain install "$msrv" --profile minimal -c clippy
+          rustup default "$msrv"
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --exclude kh-libsystem --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude kh-libsystem
+
+  # Guest libSystem: only builds for aarch64-apple-darwin, so it needs macOS.
+  libsystem:
+    name: Guest libSystem (clippy, build, staged-binary drift)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust (MSRV from Cargo.toml)
+        run: |
+          msrv="$(grep -m1 '^rust-version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          rustup toolchain install "$msrv" --profile minimal -c clippy -t aarch64-apple-darwin
+          rustup default "$msrv"
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy (freestanding target)
+        run: cargo clippy -p kh-libsystem --target aarch64-apple-darwin -- -D warnings
+      - name: Staged libSystem.B.dylib matches sources
+        run: ./scripts/check-libsystem-staged.sh
+
+  # End-to-end: bottle lifecycle, clang probes, dry-load inside Linux aarch64.
+  smoke:
+    name: Docker smoke
+    runs-on: ubuntu-24.04-arm
+    needs: linux
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./scripts/docker-smoke.sh

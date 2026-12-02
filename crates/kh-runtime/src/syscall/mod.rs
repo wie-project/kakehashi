@@ -179,9 +179,36 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
             // Rate-limited diagnostic so hangs (e.g. 7zz archive) show the
             // missing Darwin number without flooding when guests spin.
             log_unknown_syscall(args);
+            if strict_mode() {
+                eprintln!(
+                    "kh: unimplemented BSD syscall {} ({:#x}) at pc={:#x} (KAKEHASHI_STRICT=1)",
+                    args.number, args.number, args.pc
+                );
+                return SyscallResult {
+                    name: "unknown",
+                    outcome: TrapOutcome::Exit {
+                        code: STRICT_EXIT_CODE,
+                    },
+                    retval: Some(u64::from(args.number)),
+                    error: false,
+                };
+            }
             SyscallResult::err("unknown", ENOSYS)
         }
     }
+}
+
+/// Exit status used when `KAKEHASHI_STRICT=1` stops the guest on a gap in
+/// the translator (`EX_SOFTWARE` from `sysexits.h`).
+pub const STRICT_EXIT_CODE: i32 = 70;
+
+/// `KAKEHASHI_STRICT=1`: an unimplemented syscall stops the guest instead of
+/// returning `ENOSYS`, so a missing feature is a loud failure, not a guest
+/// that quietly takes its fallback path. Read once per process.
+pub(crate) fn strict_mode() -> bool {
+    static STRICT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STRICT
+        .get_or_init(|| std::env::var("KAKEHASHI_STRICT").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
 fn log_unknown_syscall(args: SyscallArgs) {
