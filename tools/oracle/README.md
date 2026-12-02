@@ -17,7 +17,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | Scenario | Golden | Checked by |
 | --- | --- | --- |
 | `errno` | Darwin errno constants + 15 failing-call scenarios | `kh_runtime::errno` unit test (constants). Scenario replay on Linux: not yet |
-| `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (17 scenarios, 1 known diff) |
+| `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, 1 known diff, incl. handler delivery) |
 | `spawn` | `posix_spawn` file actions, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
 
 ## Replaying a scenario under `kh` (end to end)
@@ -33,6 +33,6 @@ into a Docker volume, never into the repo):
 ./tools/oracle/replay-docker.sh spawn     # build, run under kh, diff vs golden
 ```
 
-Status: `spawn` 7/7 scenarios match; `signals` 16/17 (known diff: default `SIGPIPE`,
+Status: `spawn` 7/7 scenarios match; `signals` 23/24 (known diff: default `SIGPIPE`,
 listed in `tests/golden/signals/known-diffs.txt`). Not wired into CI: it needs a
 macOS prefix.
