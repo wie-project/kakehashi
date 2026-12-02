@@ -3,11 +3,12 @@
 Found by classifying exported symbols whose body is a constant, empty or an
 identity (`compat/symbols.tsv`, status `soft-stub`). Each of these makes a guest
 carry on as if the call worked. Ordered by risk of **wrong results without any
-message**. Nothing here has been fixed yet.
+message**. Rows marked fixed list what changed; the rest is untouched.
 
 | Risk | Symbol(s) | What happens today |
 | --- | --- | --- |
-| High | `posix_spawn_file_actions_addclose/adddup2/addopen`, `posix_spawnattr_set{flags,pgroup,sigmask,sigdefault}` | Return 0, record nothing; `posix_spawn` then ignores the actions. A spawned child gets the wrong fds / process group / signal mask. |
+| ~~High~~ fixed (partial) | `posix_spawn_file_actions_*`, `posix_spawnattr_*` | Now recorded and applied by the host (stdio targets 0-2, subset of flags; others fail with `EINVAL`). Oracle: `tests/golden/spawn`. |
+| High | `wait4` status / `kill` / `sigaction` signal numbers | `wait4` status is translated since the spawn work. `kill` and signal sets elsewhere still need the Darwin↔host numbering from `syscall/signum.rs`; unverified. |
 | High | `atexit`, `__tlv_atexit` | Handlers and TLS destructors never run. Anything relying on exit-time cleanup or flushing is lost. |
 | High | `chmod`, `utime`, `utimes`, `utimensat`, `futimes`, `lutimes`, `setxattr`, `fsetxattr` | Report success, change nothing (modes, mtimes, xattrs). Affects `git`, `curl -R`, archive extraction. |
 | High | `objc_msgSend`, `objc_msgSendSuper2`, `objc_getClass`, `objc_opt_*`, `OBJC_CLASS_$_NS*` | Every message returns nil; any Objective-C code silently does nothing. |

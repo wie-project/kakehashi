@@ -689,20 +689,20 @@ _pipe	unreviewed
 _poll	unreviewed		
 _posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
 _posix_memalign	unreviewed		
-_posix_spawn	unreviewed		
-_posix_spawn_file_actions_addclose	soft-stub	trivial body const	
-_posix_spawn_file_actions_adddup2	soft-stub	trivial body const	
-_posix_spawn_file_actions_addopen	soft-stub	trivial body const	
-_posix_spawn_file_actions_destroy	unreviewed		
-_posix_spawn_file_actions_init	unreviewed		
-_posix_spawnattr_destroy	unreviewed		
-_posix_spawnattr_getflags	unreviewed		
-_posix_spawnattr_init	unreviewed		
-_posix_spawnattr_setflags	soft-stub	trivial body const	
-_posix_spawnattr_setpgroup	soft-stub	trivial body const	
-_posix_spawnattr_setsigdefault	soft-stub	trivial body const	
-_posix_spawnattr_setsigmask	soft-stub	trivial body const	
-_posix_spawnp	unreviewed		
+_posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_addclose	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_adddup2	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_addopen	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_destroy	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn_file_actions_init	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_destroy	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_getflags	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_init	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setflags	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setpgroup	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setsigdefault	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnattr_setsigmask	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. Limits: file-action targets 0-2 only; flags SETEXEC/START_SUSPENDED/SETSCHED*/CLOEXEC_DEFAULT -> EINVAL	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _pread	unreviewed		
 _printf	unreviewed		
 _proc_name	unreviewed		

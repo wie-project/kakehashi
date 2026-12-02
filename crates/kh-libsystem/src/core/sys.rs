@@ -449,6 +449,17 @@ pub(crate) unsafe fn helper3(number: u32, a0: u64, a1: u64, a2: u64) -> isize {
     unsafe { syscall3(number, a0, a1, a2) }
 }
 
+/// Host helper with five arguments.
+///
+/// # Safety
+///
+/// Helper id must match `kh-runtime`.
+#[inline]
+pub(crate) unsafe fn helper5(number: u32, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> isize {
+    // SAFETY: forwarded to syscall6.
+    unsafe { syscall6(number, a0, a1, a2, a3, a4, 0) }
+}
+
 /// Host helper with zero arguments.
 ///
 /// # Safety

@@ -15,7 +15,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
 use crate::kh_core::errno;
-use crate::kh_core::heap::{free, malloc};
+use crate::kh_core::heap::{calloc, free, malloc, realloc};
 use crate::kh_core::sys::{
     self, SYS_ACCESS, SYS_CHDIR, SYS_CLOSE, SYS_DUP, SYS_DUP2, SYS_EXECVE, SYS_FCHMOD, SYS_FCNTL,
     SYS_FORK, SYS_FSTAT64, SYS_FSTATAT, SYS_FSYNC, SYS_FTRUNCATE, SYS_GETCWD, SYS_GETEGID,
@@ -1359,7 +1359,8 @@ pub(crate) unsafe extern "C" fn execlp(_file: *const c_char, _arg0: *const c_cha
 
 /// Host-side spawn via `KH_HELPER_SPAWN` (no guest `fork` of large maps).
 ///
-/// Soft: ignore `file_actions` / `attrp` (no chdir/dup2/close list yet).
+/// File actions (`close`, `dup2`, `open`) and attributes (process group, signal
+/// mask / defaults, `RESETIDS`, `SETSID`) are forwarded to the host helper.
 /// Observed: Apple clang G3 compile path hits `_posix_spawn` after G1 works.
 ///
 /// Contract (POSIX / public man): **0** on success, error number on failure
@@ -1381,13 +1382,6 @@ pub(crate) unsafe extern "C" fn posix_spawn(
     if path.is_null() || argv.is_null() {
         return EINVAL;
     }
-    // Soft until a guest fails without redirects / spawn flags.
-    if !file_actions.is_null() {
-        trace::note(b"[kh-libsystem] posix_spawn: file_actions soft-ignored\n");
-    }
-    if !attrp.is_null() {
-        trace::note(b"[kh-libsystem] posix_spawn: attrp soft-ignored\n");
-    }
     let env = if envp.is_null() {
         soft_env_seed_defaults();
         unsafe { environ.cast_const().cast() }
@@ -1395,12 +1389,35 @@ pub(crate) unsafe extern "C" fn posix_spawn(
         envp
     };
     // path / argv / envp are guest VAs (identity map under freestanding).
+    // `file_actions` / `attrp` are `void **` slots; the helper wants the objects
+    // they point at (see `SpawnActions` / `SpawnAttr`). A NULL slot value means
+    // the caller never initialised it: POSIX leaves that undefined, EINVAL here.
+    let actions_obj = if file_actions.is_null() {
+        0
+    } else {
+        let obj = unsafe { *file_actions.cast::<*mut c_void>() };
+        if obj.is_null() {
+            return EINVAL;
+        }
+        u64::try_from(obj.addr()).unwrap_or(0)
+    };
+    let attr_obj = if attrp.is_null() {
+        0
+    } else {
+        let obj = unsafe { *attrp.cast::<*mut c_void>() };
+        if obj.is_null() {
+            return EINVAL;
+        }
+        u64::try_from(obj.addr()).unwrap_or(0)
+    };
     let rc = unsafe {
-        sys::helper3(
+        sys::helper5(
             KH_HELPER_SPAWN,
             u64::try_from(path.addr()).unwrap_or(0),
             u64::try_from(argv.addr()).unwrap_or(0),
             u64::try_from(env.addr()).unwrap_or(0),
+            actions_obj,
+            attr_obj,
         )
     };
     if rc < 0 {
@@ -1529,126 +1546,321 @@ pub(crate) unsafe extern "C" fn posix_spawnp(
     last_err
 }
 
-/// Opaque `posix_spawnattr_t` / `posix_spawn_file_actions_t` are Darwin
-/// pointer typedefs (`void *` style). Soft: zero the caller's slot so destroy
-/// is a no-op; add* helpers no-op. Real apply lives in [`posix_spawn`] later.
+// ── posix_spawn attributes and file actions ─────────────────────────────────
+//
+// Darwin's `posix_spawnattr_t` and `posix_spawn_file_actions_t` are pointer-sized
+// handles. Each handle points at one of the plain structs below. The layouts are
+// a private contract with `kh-runtime` (`syscall/spawn_args.rs`); change both.
+
+/// `SpawnAction::kind` values.
+const SPAWN_ACT_CLOSE: u32 = 1;
+const SPAWN_ACT_DUP2: u32 = 2;
+const SPAWN_ACT_OPEN: u32 = 3;
+
+/// One queued file action (24 bytes).
+#[repr(C)]
+struct SpawnAction {
+    kind: u32,
+    /// `close`: fd. `dup2`: source fd. `open`: target fd.
+    fd: i32,
+    /// `dup2`: target fd. `open`: Darwin `oflag`.
+    arg: i32,
+    /// `open`: mode.
+    mode: u32,
+    /// `open`: owned copy of the path (NUL-terminated), else 0.
+    path: u64,
+}
+
+/// File-action list header (24 bytes): `entries` points at `len` [`SpawnAction`]s.
+#[repr(C)]
+struct SpawnActions {
+    len: u64,
+    cap: u64,
+    entries: u64,
+}
+
+/// Attribute block (16 bytes). Signal sets are Darwin 32-bit `sigset_t`.
+#[repr(C)]
+struct SpawnAttr {
+    flags: i32,
+    pgroup: i32,
+    sigmask: u32,
+    sigdefault: u32,
+}
+
+const ENOMEM_DARWIN: c_int = 12;
+const EBADF_DARWIN: c_int = 9;
+
+unsafe fn spawn_slot(handle: *mut *mut c_void) -> Option<*mut c_void> {
+    if handle.is_null() {
+        return None;
+    }
+    let obj = unsafe { *handle };
+    if obj.is_null() { None } else { Some(obj) }
+}
+
+/// C `posix_spawnattr_init`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_init(attr: *mut *mut c_void) -> c_int {
     if attr.is_null() {
         return EINVAL;
     }
-    unsafe {
-        attr.write(core::ptr::null_mut());
+    let obj = unsafe { calloc(1, core::mem::size_of::<SpawnAttr>()) };
+    if obj.is_null() {
+        return ENOMEM_DARWIN;
     }
+    unsafe { attr.write(obj) };
     0
 }
 
+/// C `posix_spawnattr_destroy`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_destroy(attr: *mut *mut c_void) -> c_int {
-    if attr.is_null() {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
         return EINVAL;
-    }
+    };
     unsafe {
+        free(obj);
         attr.write(core::ptr::null_mut());
     }
     0
 }
 
+/// C `posix_spawnattr_setflags` (`short flags`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setflags(
-    _attr: *mut *mut c_void,
-    _flags: c_int,
+    attr: *mut *mut c_void,
+    flags: i16,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    unsafe { (*obj.cast::<SpawnAttr>()).flags = i32::from(flags) };
     0
 }
 
+/// C `posix_spawnattr_getflags`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_getflags(
-    _attr: *const *mut c_void,
-    flags: *mut c_int,
+    attr: *const *mut c_void,
+    flags: *mut i16,
 ) -> c_int {
-    if !flags.is_null() {
-        unsafe {
-            flags.write(0);
-        }
+    let Some(obj) = (unsafe { spawn_slot(attr.cast_mut()) }) else {
+        return EINVAL;
+    };
+    if flags.is_null() {
+        return EINVAL;
     }
+    let v = unsafe { (*obj.cast::<SpawnAttr>()).flags };
+    unsafe { flags.write(i16::try_from(v).unwrap_or(0)) };
     0
 }
 
+/// C `posix_spawnattr_setpgroup`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setpgroup(
-    _attr: *mut *mut c_void,
-    _pgroup: c_int,
+    attr: *mut *mut c_void,
+    pgroup: c_int,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    unsafe { (*obj.cast::<SpawnAttr>()).pgroup = pgroup };
     0
 }
 
+/// C `posix_spawnattr_setsigmask` (Darwin `sigset_t` = `u32`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setsigmask(
-    _attr: *mut *mut c_void,
-    _mask: *const c_void,
+    attr: *mut *mut c_void,
+    mask: *const c_void,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    if mask.is_null() {
+        return EINVAL;
+    }
+    unsafe { (*obj.cast::<SpawnAttr>()).sigmask = mask.cast::<u32>().read_unaligned() };
     0
 }
 
+/// C `posix_spawnattr_setsigdefault` (Darwin `sigset_t` = `u32`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setsigdefault(
-    _attr: *mut *mut c_void,
-    _mask: *const c_void,
+    attr: *mut *mut c_void,
+    mask: *const c_void,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    if mask.is_null() {
+        return EINVAL;
+    }
+    unsafe { (*obj.cast::<SpawnAttr>()).sigdefault = mask.cast::<u32>().read_unaligned() };
     0
 }
 
+/// C `posix_spawn_file_actions_init`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_init(actions: *mut *mut c_void) -> c_int {
     if actions.is_null() {
         return EINVAL;
     }
-    unsafe {
-        actions.write(core::ptr::null_mut());
+    let obj = unsafe { calloc(1, core::mem::size_of::<SpawnActions>()) };
+    if obj.is_null() {
+        return ENOMEM_DARWIN;
     }
+    unsafe { actions.write(obj) };
     0
 }
 
+/// C `posix_spawn_file_actions_destroy`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_destroy(
     actions: *mut *mut c_void,
 ) -> c_int {
-    if actions.is_null() {
+    let Some(obj) = (unsafe { spawn_slot(actions) }) else {
         return EINVAL;
-    }
+    };
+    let hdr = obj.cast::<SpawnActions>();
     unsafe {
+        let entries = core::ptr::with_exposed_provenance_mut::<SpawnAction>(
+            usize::try_from((*hdr).entries).unwrap_or(0),
+        );
+        if !entries.is_null() {
+            for i in 0..usize::try_from((*hdr).len).unwrap_or(0) {
+                let path = (*entries.add(i)).path;
+                if path != 0 {
+                    free(core::ptr::with_exposed_provenance_mut::<c_void>(
+                        usize::try_from(path).unwrap_or(0),
+                    ));
+                }
+            }
+            free(entries.cast());
+        }
+        free(obj);
         actions.write(core::ptr::null_mut());
     }
     0
 }
 
+/// Appends one action, growing the entry array as needed.
+unsafe fn spawn_actions_push(actions: *mut *mut c_void, action: SpawnAction) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(actions) }) else {
+        return EINVAL;
+    };
+    let hdr = obj.cast::<SpawnActions>();
+    unsafe {
+        let len = usize::try_from((*hdr).len).unwrap_or(0);
+        let cap = usize::try_from((*hdr).cap).unwrap_or(0);
+        let mut entries = core::ptr::with_exposed_provenance_mut::<SpawnAction>(
+            usize::try_from((*hdr).entries).unwrap_or(0),
+        );
+        if len == cap {
+            let new_cap = if cap == 0 { 4 } else { cap.saturating_mul(2) };
+            let bytes = new_cap.saturating_mul(core::mem::size_of::<SpawnAction>());
+            let grown = realloc(entries.cast(), bytes).cast::<SpawnAction>();
+            if grown.is_null() {
+                return ENOMEM_DARWIN;
+            }
+            entries = grown;
+            (*hdr).entries = u64::try_from(entries.addr()).unwrap_or(0);
+            (*hdr).cap = u64::try_from(new_cap).unwrap_or(0);
+        }
+        entries.add(len).write(action);
+        (*hdr).len = u64::try_from(len.saturating_add(1)).unwrap_or(0);
+    }
+    0
+}
+
+/// C `posix_spawn_file_actions_addclose`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_addclose(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
 ) -> c_int {
-    0
+    if fd < 0 {
+        return EBADF_DARWIN;
+    }
+    unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_CLOSE,
+                fd,
+                arg: 0,
+                mode: 0,
+                path: 0,
+            },
+        )
+    }
 }
 
+/// C `posix_spawn_file_actions_adddup2`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_adddup2(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
-    _newfd: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
+    newfd: c_int,
 ) -> c_int {
-    0
+    if fd < 0 || newfd < 0 {
+        return EBADF_DARWIN;
+    }
+    unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_DUP2,
+                fd,
+                arg: newfd,
+                mode: 0,
+                path: 0,
+            },
+        )
+    }
 }
 
+/// C `posix_spawn_file_actions_addopen` (the path is copied).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_addopen(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
-    _path: *const c_char,
-    _oflag: c_int,
-    _mode: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
+    path: *const c_char,
+    oflag: c_int,
+    mode: c_int,
 ) -> c_int {
-    0
+    if fd < 0 {
+        return EBADF_DARWIN;
+    }
+    if path.is_null() {
+        return EINVAL;
+    }
+    let len = soft_env_c_str_len(path);
+    let copy = unsafe { malloc(len.saturating_add(1)) }.cast::<u8>();
+    if copy.is_null() {
+        return ENOMEM_DARWIN;
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(path.cast::<u8>(), copy, len);
+        copy.add(len).write(0);
+    }
+    let rc = unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_OPEN,
+                fd,
+                arg: oflag,
+                mode: u32::try_from(mode).unwrap_or(0),
+                path: u64::try_from(copy.addr()).unwrap_or(0),
+            },
+        )
+    };
+    if rc != 0 {
+        unsafe { free(copy.cast()) };
+    }
+    rc
 }
 
 /// C `getpid` → nlist `_getpid`.

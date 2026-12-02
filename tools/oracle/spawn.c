@@ -1,0 +1,126 @@
+/* Oracle scenario: posix_spawn file actions and attributes.
+ *
+ * Records what a spawned child observes (output, exit status, process group,
+ * signal disposition) so the Linux implementation can be checked against it.
+ * Signal numbers are Darwin numbers.
+ */
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char **environ;
+
+static int first = 1;
+static void emit_begin(const char *name) {
+  printf("%s\n    {\"scenario\": \"%s\"", first ? "" : ",", name);
+  first = 0;
+}
+static void emit_end(void) { printf("}"); }
+
+static void json_str(const char *k, const char *v) {
+  printf(", \"%s\": \"", k);
+  for (; *v; v++) {
+    if (*v == '\n') printf("\\n");
+    else if (*v == '"' || *v == '\\') printf("\\%c", *v);
+    else putchar(*v);
+  }
+  putchar('"');
+}
+
+static void wait_report(pid_t pid) {
+  int st = 0;
+  waitpid(pid, &st, 0);
+  if (WIFEXITED(st)) printf(", \"exit\": %d", WEXITSTATUS(st));
+  else if (WIFSIGNALED(st)) printf(", \"signal\": %d", WTERMSIG(st));
+}
+
+int main(void) {
+  char *echo_hi[] = {"echo", "hi", NULL};
+  printf("{\n  \"scenarios\": [");
+
+  { /* dup2 child stdout onto a pipe */
+    int p[2]; pipe(p);
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, p[1], 1);
+    posix_spawn_file_actions_addclose(&fa, p[0]);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/echo", &fa, NULL, echo_hi, environ);
+    close(p[1]);
+    char buf[64] = {0}; read(p[0], buf, sizeof buf - 1);
+    emit_begin("dup2_stdout_to_pipe"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+    close(p[0]); posix_spawn_file_actions_destroy(&fa);
+  }
+
+  { /* open a file onto stdout */
+    char path[] = "/tmp/kh-oracle-spawn-XXXXXX"; int fd = mkstemp(path); close(fd);
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addopen(&fa, 1, path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/echo", &fa, NULL, echo_hi, environ);
+    int st; waitpid(pid, &st, 0);
+    char buf[64] = {0}; fd = open(path, O_RDONLY); read(fd, buf, sizeof buf - 1); close(fd);
+    emit_begin("addopen_stdout_to_file"); printf(", \"rc\": %d", rc); json_str("file_content", buf);
+    printf(", \"exit\": %d", WEXITSTATUS(st)); emit_end();
+    unlink(path); posix_spawn_file_actions_destroy(&fa);
+  }
+
+  { /* closed stdin */
+    char *cat[] = {"cat", NULL};
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_addclose(&fa, 0);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/cat", &fa, NULL, cat, environ);
+    emit_begin("close_stdin"); printf(", \"rc\": %d", rc); wait_report(pid); emit_end();
+    posix_spawn_file_actions_destroy(&fa);
+  }
+
+  { /* new process group */
+    char *sl[] = {"sleep", "1", NULL};
+    posix_spawnattr_t at; posix_spawnattr_init(&at);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP);
+    posix_spawnattr_setpgroup(&at, 0);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sleep", NULL, &at, sl, environ);
+    emit_begin("setpgroup_new_group"); printf(", \"rc\": %d, \"child_pgid_is_child_pid\": %s",
+                                              rc, getpgid(pid) == pid ? "true" : "false");
+    kill(pid, SIGKILL); wait_report(pid); emit_end(); posix_spawnattr_destroy(&at);
+  }
+
+  { /* inherited blocked signal vs SETSIGMASK + SETSIGDEF */
+    char *sh[] = {"sh", "-c", "kill -USR1 $$; echo alive", NULL};
+    sigset_t blk; sigemptyset(&blk); sigaddset(&blk, SIGUSR1);
+    sigprocmask(SIG_BLOCK, &blk, NULL);
+
+    int p[2]; pipe(p);
+    posix_spawn_file_actions_t fa; posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, p[1], 1);
+    pid_t pid; int rc = posix_spawn(&pid, "/bin/sh", &fa, NULL, sh, environ);
+    close(p[1]); char buf[64] = {0}; read(p[0], buf, sizeof buf - 1); close(p[0]);
+    emit_begin("inherits_blocked_sigusr1"); printf(", \"rc\": %d", rc); json_str("output", buf);
+    wait_report(pid); emit_end();
+
+    sigset_t none; sigemptyset(&none);
+    posix_spawnattr_t at; posix_spawnattr_init(&at);
+    posix_spawnattr_setflags(&at, POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    posix_spawnattr_setsigmask(&at, &none);
+    posix_spawnattr_setsigdefault(&at, &blk);
+    rc = posix_spawn(&pid, "/bin/sh", NULL, &at, sh, environ);
+    emit_begin("setsigmask_setsigdef_usr1"); printf(", \"rc\": %d", rc);
+    wait_report(pid); emit_end();
+    posix_spawnattr_destroy(&at);
+  }
+
+  { /* failure reporting */
+    pid_t pid = -7; char *x[] = {"x", NULL};
+    int rc = posix_spawn(&pid, "/nonexistent/kh-oracle", NULL, NULL, x, environ);
+    emit_begin("spawn_missing_binary"); printf(", \"rc\": %d, \"errno_unchanged\": %s", rc,
+                                               errno == 0 ? "true" : "false");
+    emit_end();
+  }
+
+  printf("\n  ]\n}\n");
+  return 0;
+}

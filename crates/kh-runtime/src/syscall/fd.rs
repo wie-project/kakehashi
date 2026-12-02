@@ -629,7 +629,7 @@ fn darwin_open_flags(raw: u64) -> OpenFlags {
     OpenFlags(bits)
 }
 
-fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
+pub(crate) fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
     let of = darwin_open_flags(raw);
     let mut f = 0;
     if of.has(OpenFlags::READ) && of.has(OpenFlags::WRITE) {

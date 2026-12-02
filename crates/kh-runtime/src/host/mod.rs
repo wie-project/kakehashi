@@ -204,20 +204,140 @@ pub unsafe fn posix_spawn_host(
     argv: &[*const libc::c_char],
     envp: &[*const libc::c_char],
 ) -> Result<i32, i32> {
+    // SAFETY: forwarded contract.
+    unsafe { posix_spawn_host_with(path, argv, envp, None) }
+}
+
+/// [`posix_spawn_host`] with optional file actions / attributes.
+///
+/// # Safety
+///
+/// Same as [`posix_spawn_host`].
+pub unsafe fn posix_spawn_host_with(
+    path: &std::ffi::CStr,
+    argv: &[*const libc::c_char],
+    envp: &[*const libc::c_char],
+    plan: Option<&SpawnPlan>,
+) -> Result<i32, i32> {
     let mut pid: libc::pid_t = 0;
+    let (fa, attr) = plan.map_or((core::ptr::null(), core::ptr::null()), |p| {
+        (&raw const p.fa, &raw const p.attr)
+    });
     // Linux libc wants `*const *mut c_char`; our slices are `*const *const`.
-    // SAFETY: argv/envp are live NUL-terminated arrays for the duration of the call.
+    // SAFETY: argv/envp are live NUL-terminated arrays for the duration of the
+    // call; `fa`/`attr` are null or point into a live `SpawnPlan`.
     let rc = unsafe {
         libc::posix_spawn(
             &raw mut pid,
             path.as_ptr(),
-            core::ptr::null(),
-            core::ptr::null(),
+            fa,
+            attr,
             argv.as_ptr().cast_mut().cast(),
             envp.as_ptr().cast_mut().cast(),
         )
     };
     if rc != 0 { Err(rc) } else { Ok(pid) }
+}
+
+/// Owned host `posix_spawn` file actions and attributes (destroyed on drop).
+pub struct SpawnPlan {
+    fa: libc::posix_spawn_file_actions_t,
+    attr: libc::posix_spawnattr_t,
+}
+
+fn spawn_rc(rc: libc::c_int) -> Result<(), i32> {
+    if rc == 0 { Ok(()) } else { Err(rc) }
+}
+
+impl SpawnPlan {
+    /// Empty plan. `Err(errno)` if the host cannot allocate.
+    pub fn new() -> Result<Self, i32> {
+        // SAFETY: both objects are initialised below before any other use; on
+        // partial failure the initialised one is destroyed.
+        unsafe {
+            let mut fa: libc::posix_spawn_file_actions_t = core::mem::zeroed();
+            spawn_rc(libc::posix_spawn_file_actions_init(&raw mut fa))?;
+            let mut attr: libc::posix_spawnattr_t = core::mem::zeroed();
+            if let Err(e) = spawn_rc(libc::posix_spawnattr_init(&raw mut attr)) {
+                libc::posix_spawn_file_actions_destroy(&raw mut fa);
+                return Err(e);
+            }
+            Ok(Self { fa, attr })
+        }
+    }
+
+    /// Child closes `fd`.
+    pub fn add_close(&mut self, fd: i32) -> Result<(), i32> {
+        // SAFETY: `self.fa` is initialised.
+        spawn_rc(unsafe { libc::posix_spawn_file_actions_addclose(&raw mut self.fa, fd) })
+    }
+
+    /// Child `dup2(src, dst)`.
+    pub fn add_dup2(&mut self, src: i32, dst: i32) -> Result<(), i32> {
+        // SAFETY: `self.fa` is initialised.
+        spawn_rc(unsafe { libc::posix_spawn_file_actions_adddup2(&raw mut self.fa, src, dst) })
+    }
+
+    /// Child opens `path` onto `fd`.
+    #[allow(clippy::unnecessary_fallible_conversions)] // `mode_t` width differs per host
+    pub fn add_open(
+        &mut self,
+        fd: i32,
+        path: &std::ffi::CStr,
+        flags: i32,
+        mode: u32,
+    ) -> Result<(), i32> {
+        let mode = libc::mode_t::try_from(mode).map_err(|_| libc::EINVAL)?;
+        // SAFETY: `self.fa` is initialised; libc copies `path`.
+        spawn_rc(unsafe {
+            libc::posix_spawn_file_actions_addopen(&raw mut self.fa, fd, path.as_ptr(), flags, mode)
+        })
+    }
+
+    /// Host `POSIX_SPAWN_*` flag bits plus the data they refer to.
+    pub fn set_attr(
+        &mut self,
+        host_flags: i16,
+        pgroup: i32,
+        sigmask: &[i32],
+        sigdefault: &[i32],
+    ) -> Result<(), i32> {
+        // SAFETY: `self.attr` is initialised; sigsets are local and filled before use.
+        unsafe {
+            spawn_rc(libc::posix_spawnattr_setflags(
+                &raw mut self.attr,
+                host_flags,
+            ))?;
+            spawn_rc(libc::posix_spawnattr_setpgroup(&raw mut self.attr, pgroup))?;
+            let mut set: libc::sigset_t = core::mem::zeroed();
+            libc::sigemptyset(&raw mut set);
+            for &sig in sigmask {
+                libc::sigaddset(&raw mut set, sig);
+            }
+            spawn_rc(libc::posix_spawnattr_setsigmask(
+                &raw mut self.attr,
+                &raw const set,
+            ))?;
+            libc::sigemptyset(&raw mut set);
+            for &sig in sigdefault {
+                libc::sigaddset(&raw mut set, sig);
+            }
+            spawn_rc(libc::posix_spawnattr_setsigdefault(
+                &raw mut self.attr,
+                &raw const set,
+            ))
+        }
+    }
+}
+
+impl Drop for SpawnPlan {
+    fn drop(&mut self) {
+        // SAFETY: both were initialised in `new` and are destroyed exactly once.
+        unsafe {
+            libc::posix_spawn_file_actions_destroy(&raw mut self.fa);
+            libc::posix_spawnattr_destroy(&raw mut self.attr);
+        }
+    }
 }
 
 fn last_errno() -> i32 {
@@ -1129,4 +1249,62 @@ fn last_errno_i32() -> i32 {
         .unwrap_or(1)
         .unsigned_abs();
     i32::try_from(raw).unwrap_or(1)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod spawn_plan_tests {
+    use super::*;
+    use std::ffi::CString;
+
+    fn spawn_echo(plan: &SpawnPlan) -> libc::pid_t {
+        let path = CString::new("/bin/echo").unwrap();
+        let a0 = CString::new("echo").unwrap();
+        let a1 = CString::new("hi").unwrap();
+        let argv = [a0.as_ptr(), a1.as_ptr(), core::ptr::null()];
+        let envp = [core::ptr::null()];
+        // SAFETY: NUL-terminated arrays backed by live CStrings.
+        unsafe { posix_spawn_host_with(&path, &argv, &envp, Some(plan)) }.expect("spawn")
+    }
+
+    #[test]
+    fn dup2_action_redirects_child_stdout_into_a_pipe() {
+        let mut fds = [0_i32; 2];
+        // SAFETY: `fds` has room for two descriptors.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let (r, w) = (fds[0], fds[1]);
+        let mut plan = SpawnPlan::new().unwrap();
+        plan.add_dup2(w, 1).unwrap();
+        plan.add_close(r).unwrap();
+        let pid = spawn_echo(&plan);
+        // SAFETY: both fds are open and owned by this test.
+        unsafe { libc::close(w) };
+        let mut buf = [0_u8; 16];
+        // SAFETY: `buf` is valid for 16 bytes.
+        let n = unsafe { libc::read(r, buf.as_mut_ptr().cast(), buf.len()) };
+        let mut st = 0;
+        // SAFETY: waiting on our own child; closing our own fd.
+        unsafe {
+            libc::waitpid(pid, &raw mut st, 0);
+            libc::close(r);
+        }
+        assert_eq!(n, 3);
+        assert_eq!(&buf[..3], b"hi\n");
+        assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0);
+    }
+
+    #[test]
+    fn setpgroup_attribute_puts_child_in_its_own_group() {
+        let mut plan = SpawnPlan::new().unwrap();
+        let flags = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).unwrap();
+        plan.set_attr(flags, 0, &[], &[]).unwrap();
+        let pid = spawn_echo(&plan);
+        // SAFETY: querying/reaping our own child.
+        let pgid = unsafe { libc::getpgid(pid) };
+        let mut st = 0;
+        unsafe { libc::waitpid(pid, &raw mut st, 0) };
+        // The child may already be reaped-able (pgid -1) only if it exited and
+        // was collected; getpgid before waitpid sees it as a zombie.
+        assert_eq!(pgid, pid);
+    }
 }

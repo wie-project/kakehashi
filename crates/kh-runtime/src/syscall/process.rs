@@ -54,7 +54,10 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
                 crate::process::child_reaped();
             }
             if status_ptr != 0 {
-                guest_write(status_ptr, &status.to_ne_bytes());
+                guest_write(
+                    status_ptr,
+                    &super::signum::host_wait_status_to_darwin(status).to_ne_bytes(),
+                );
             }
             // Soft-zero rusage if requested (guest may only check the pointer).
             if args.x3 != 0 && registry_check_range(args.x3, 128, true) {
@@ -385,6 +388,7 @@ pub(crate) fn spawn_kh_macho(
     host_path: &Path,
     argv: &[String],
     envp: &[String],
+    plan: Option<&host::SpawnPlan>,
 ) -> Result<i32, i32> {
     let (args_c, env_c) = kh_run_argv_env(host_path, argv, envp).ok_or(libc::EINVAL)?;
     let mut argv_ptrs: Vec<*const libc::c_char> = args_c.iter().map(|c| c.as_ptr()).collect();
@@ -392,7 +396,8 @@ pub(crate) fn spawn_kh_macho(
     let env_ptrs = env_ptrs(&env_c);
     let path0 = args_c.first().ok_or(libc::EINVAL)?;
     // SAFETY: NUL-terminated argv/envp live for the call; owned by `args_c`/`env_c`.
-    let pid = unsafe { host::posix_spawn_host(path0.as_c_str(), &argv_ptrs, &env_ptrs) }?;
+    let pid =
+        unsafe { host::posix_spawn_host_with(path0.as_c_str(), &argv_ptrs, &env_ptrs, plan) }?;
     if pid > 0 {
         crate::process::child_born();
     }
@@ -422,6 +427,14 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     if !host_path.is_file() {
         return SyscallResult::err(name, ENOENT);
     }
+    // x3 = file actions object, x4 = attribute object (0 = none).
+    let plan = match super::spawn_args::read_actions(args.x3).and_then(|actions| {
+        let attr = super::spawn_args::read_attr(args.x4)?;
+        super::spawn_args::build_plan(&actions, attr.as_ref())
+    }) {
+        Ok(p) => p,
+        Err(errno) => return SyscallResult::err(name, errno),
+    };
     tracing::debug!(
         guest = %path,
         host = %host_path.display(),
@@ -431,9 +444,9 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     if !is_macho(&host_path) {
         // Non-Mach-O: fall back to host posix_spawn of the path directly
         // (script / ELF). Nested shell scripts still get HostNative env.
-        return spawn_host_path(&host_path, &argv, &envp, name);
+        return spawn_host_path(&host_path, &argv, &envp, plan.as_ref(), name);
     }
-    match spawn_kh_macho(&host_path, &argv, &envp) {
+    match spawn_kh_macho(&host_path, &argv, &envp, plan.as_ref()) {
         Ok(pid) => SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0)),
         Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
@@ -443,6 +456,7 @@ fn spawn_host_path(
     host_path: &Path,
     argv: &[String],
     envp: &[String],
+    plan: Option<&host::SpawnPlan>,
     name: &'static str,
 ) -> SyscallResult {
     let Ok(path_c) = CString::new(host_path.as_os_str().as_bytes()) else {
@@ -463,7 +477,7 @@ fn spawn_host_path(
     let mut argv_ptrs: Vec<*const libc::c_char> = args_c.iter().map(|c| c.as_ptr()).collect();
     argv_ptrs.push(core::ptr::null());
     let env_ptrs = env_ptrs(&env_c);
-    match unsafe { host::posix_spawn_host(path_c.as_c_str(), &argv_ptrs, &env_ptrs) } {
+    match unsafe { host::posix_spawn_host_with(path_c.as_c_str(), &argv_ptrs, &env_ptrs, plan) } {
         Ok(pid) => {
             if pid > 0 {
                 crate::process::child_born();
