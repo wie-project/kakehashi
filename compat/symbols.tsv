@@ -596,7 +596,7 @@ _kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped childr
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
-_localeconv	partial	man:localeconv(3); oracle:wide. LC_NUMERIC from recorded macOS facts; monetary fields are C-locale	oracle:wide
+_localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
 _localtime	unreviewed		
 _localtime_r	unreviewed		
 _log10	unreviewed		
@@ -627,12 +627,12 @@ _malloc_type_zone_malloc	unreviewed
 _malloc_type_zone_memalign	unreviewed		
 _malloc_type_zone_realloc	unreviewed		
 _malloc_type_zone_valloc	unreviewed		
-_mblen	partial	man:mblen(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
+_mblen	partial	man:mblen(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
 _mbrlen	unreviewed		
-_mbrtowc	partial	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
+_mbrtowc	partial	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
 _mbsinit	unreviewed		
 _mbsrtowcs	unreviewed		
-_mbstowcs	partial	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
+_mbstowcs	partial	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
 _mbtowc	unreviewed		
 _memchr	unreviewed		
 _memcmp	unreviewed		
@@ -655,8 +655,8 @@ _mprotect	unreviewed
 _munmap	unreviewed		
 _nanosleep	real	man:nanosleep(2); oracle:sigrestart. Really sleeps; EINTR with the unslept time in rem	oracle:sigrestart
 _nextwctype	unreviewed		
-_nl_langinfo	unreviewed		
-_nl_langinfo_l	unreviewed		
+_nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
+_nl_langinfo_l	partial	nl_langinfo on the current locale: the locale_t argument is ignored	oracle:localedata
 _notify_cancel	soft-stub	Darwin notify_cancel → 0	
 _notify_register_file_descriptor	unreviewed		
 _objc_autorelease	soft-stub	objc_autorelease — soft: identity no pool	
@@ -815,7 +815,7 @@ _setenv	unreviewed
 _setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PROF on the host (SIGALRM/SIGVTALRM/SIGPROF)	oracle:sigrestart
 _setjmp	unreviewed		
 _setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_setlocale	partial	man:setlocale(3); oracle:wide. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, ISO8859-1, C) and LC_NUMERIC take effect; other charsets (CP1251, KOI8-R, EUC, ...) are refused; LC_COLLATE/MONETARY/TIME/MESSAGES keep their name but use C data	oracle:wide
+_setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, all single-byte sets), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; multi-byte charsets (EUC, Big5, GBK, SJIS) are refused; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
 _setmode	unreviewed		
 _setpgid	unreviewed		
 _setpriority	soft-stub	soft success	
@@ -952,7 +952,7 @@ _waitpid	unreviewed
 _warn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
-_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
+_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
 _wcscat	unreviewed		
 _wcschr	unreviewed		
 _wcscmp	unreviewed		
@@ -963,7 +963,7 @@ _wcsncmp	unreviewed
 _wcsncpy	unreviewed		
 _wcsrchr	unreviewed		
 _wcsstr	unreviewed		
-_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
+_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
 _wcswidth	unreviewed		
 _wctob	unreviewed		
 _wctomb	unreviewed		

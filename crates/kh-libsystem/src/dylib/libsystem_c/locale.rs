@@ -505,7 +505,6 @@ const CRNCYSTR: c_int = 56;
 const D_MD_ORDER: c_int = 57;
 
 const EMPTY: &[u8] = b"\0";
-const CODESET_UTF8: &[u8] = b"UTF-8\0";
 const DT_FMT: &[u8] = b"%a %b %e %H:%M:%S %Y\0";
 const DATE_FMT: &[u8] = b"%m/%d/%y\0";
 const TIME_FMT: &[u8] = b"%H:%M:%S\0";
@@ -554,10 +553,13 @@ const ABMONTHS: [&[u8]; 12] = [
 
 fn c_locale_nl(item: c_int) -> &'static [u8] {
     if item == CODESET {
-        return match super::locale_state::ctype() {
-            super::locale_state::Ctype::Utf8 => CODESET_UTF8,
-            super::locale_state::Ctype::Ascii | super::locale_state::Ctype::Byte => b"US-ASCII\0",
-        };
+        return super::locale_state::codeset();
+    }
+    if item == RADIXCHAR || item == THOUSEP {
+        return super::locale_state::numeric_item(item == THOUSEP);
+    }
+    if let Some(v) = super::locale_state::langinfo(item) {
+        return v;
     }
     if item == D_T_FMT {
         return DT_FMT;

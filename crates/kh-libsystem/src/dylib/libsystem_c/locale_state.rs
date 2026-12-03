@@ -2,12 +2,13 @@
 //! `mbrtowc` / `wcrtomb` / printf / scanf use.
 //!
 //! Names and numeric facts come from [`super::locale_table`] (recorded on macOS).
-//! Supported character sets: UTF-8, US-ASCII, ISO8859-1 and the `C` locale (a
-//! single-byte set where bytes and `wchar_t` values 0..=255 map one to one, as
-//! on macOS). Names with any other charset (CP1251, KOI8-R, EUC, ...) are
-//! refused, so a program falls back to `C` instead of getting wrong conversions.
-//! Only `LC_CTYPE` and `LC_NUMERIC` change behaviour; other categories keep
-//! their name but use `C` data.
+//! Supported character sets: UTF-8, US-ASCII and every single-byte set macOS
+//! lists (ISO8859-x, CP1251, KOI8-R, ...), which all map bytes to `wchar_t`
+//! values 0..=255 one to one, as on macOS. Multi-byte sets (EUC, Big5, GBK,
+//! SJIS, ...) are refused, so a program falls back to `C` instead of getting
+//! wrong conversions. `LC_CTYPE` (conversions, `CODESET`), `LC_NUMERIC`,
+//! `LC_MONETARY` (`localeconv`), `LC_TIME` and `LC_MESSAGES` (`nl_langinfo`)
+//! change behaviour; `LC_COLLATE` keeps its name but compares bytes.
 
 // Fixed-size name/number buffers with bounds checked at the call sites; the
 // checked-index form would triple the size of this module without adding safety.
@@ -18,14 +19,17 @@
 )]
 
 use core::ffi::{c_char, c_int};
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
-use super::locale_table::LOCALES;
+use super::locale_table::{LANGINFO, LOCALES, MONETARY};
 use super::utf8::{self, MB_ILLEGAL, MbState, Wchar};
 
 const LC_ALL: c_int = 0;
 const LC_CTYPE: c_int = 2;
+const LC_MONETARY: c_int = 3;
 const LC_NUMERIC: c_int = 4;
+const LC_TIME: c_int = 5;
+const LC_MESSAGES: c_int = 6;
 const LC_LAST: c_int = 6;
 
 const ENV_NAMES: [&[u8]; 7] = [
@@ -123,6 +127,10 @@ fn cstr_len(b: &[u8]) -> usize {
 /// What a valid name selects.
 struct Resolved {
     ctype: Ctype,
+    /// `nl_langinfo(CODESET)`, NUL-terminated.
+    codeset: &'static [u8],
+    mon: usize,
+    info: usize,
     decimal: &'static [u8],
     thousands: &'static [u8],
     grouping: &'static [u8],
@@ -132,26 +140,93 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
     if name == b"C" || name == b"POSIX" {
         return Some(Resolved {
             ctype: Ctype::Byte,
+            codeset: b"US-ASCII\0",
+            mon: NONE,
+            info: NONE,
             decimal: b".",
             thousands: b"",
             grouping: b"",
         });
     }
-    let (_, dec, thou, grp) = LOCALES.iter().find(|(n, ..)| n.as_bytes() == name)?;
+    let (_, dec, thou, grp, mon, info) = LOCALES.iter().find(|(n, ..)| n.as_bytes() == name)?;
     let charset = name.iter().position(|&c| c == b'.').map(|p| &name[p + 1..]);
-    let ctype = match charset {
-        None | Some(b"UTF-8") => Ctype::Utf8,
-        Some(b"US-ASCII") => Ctype::Ascii,
-        Some(b"ISO8859-1") => Ctype::Byte,
-        Some(_) => return None,
+    let (ctype, codeset): (Ctype, &'static [u8]) = match charset {
+        None | Some(b"UTF-8") => (Ctype::Utf8, b"UTF-8\0"),
+        Some(b"US-ASCII") => (Ctype::Ascii, b"US-ASCII\0"),
+        Some(cs) => (Ctype::Byte, single_byte_codeset(cs)?),
     };
     Some(Resolved {
         ctype,
+        codeset,
+        mon: *mon,
+        info: *info,
         decimal: dec,
         thousands: thou,
         grouping: grp,
     })
 }
+
+/// Single-byte character sets macOS ships locales for; each maps a byte to the
+/// `wchar_t` of the same value.
+fn single_byte_codeset(name: &[u8]) -> Option<&'static [u8]> {
+    const SETS: [&[u8]; 17] = [
+        b"ISO8859-1\0",
+        b"ISO8859-2\0",
+        b"ISO8859-4\0",
+        b"ISO8859-5\0",
+        b"ISO8859-7\0",
+        b"ISO8859-9\0",
+        b"ISO8859-13\0",
+        b"ISO8859-15\0",
+        b"CP866\0",
+        b"CP1131\0",
+        b"CP1251\0",
+        b"KOI8-R\0",
+        b"KOI8-U\0",
+        b"PT154\0",
+        b"ARMSCII-8\0",
+        b"ISCII-DEV\0",
+        b"Big5HKSCS\0",
+    ];
+    SETS.iter()
+        .copied()
+        .find(|s| s.len() == name.len().wrapping_add(1) && s.starts_with(name))
+}
+
+/// "No locale data": the `C` locale.
+const NONE: usize = usize::MAX;
+static MON_IDX: AtomicUsize = AtomicUsize::new(NONE);
+static TIME_IDX: AtomicUsize = AtomicUsize::new(NONE);
+static MSG_IDX: AtomicUsize = AtomicUsize::new(NONE);
+static CODESET: AtomicUsize = AtomicUsize::new(0);
+static CODESET_PTR: core::sync::atomic::AtomicPtr<u8> =
+    core::sync::atomic::AtomicPtr::new(core::ptr::null_mut());
+
+/// `nl_langinfo(CODESET)` of the current `LC_CTYPE`, NUL-terminated.
+pub(crate) fn codeset() -> &'static [u8] {
+    let p = CODESET_PTR.load(Ordering::Relaxed);
+    let n = CODESET.load(Ordering::Relaxed);
+    if p.is_null() {
+        return b"US-ASCII\0";
+    }
+    // SAFETY: pointer and length were stored together from a `'static` slice.
+    unsafe { core::slice::from_raw_parts(p, n) }
+}
+
+/// The locale string for an `nl_langinfo` item outside the numeric/ctype
+/// categories; `None` selects the `C` data.
+pub(crate) fn langinfo(item: c_int) -> Option<&'static [u8]> {
+    // 1..=49 and 57 belong to LC_TIME, 52..=55 to LC_MESSAGES, 56 to LC_MONETARY.
+    let idx = match item {
+        52..=55 => MSG_IDX.load(Ordering::Relaxed),
+        56 => MON_IDX_INFO.load(Ordering::Relaxed),
+        _ => TIME_IDX.load(Ordering::Relaxed),
+    };
+    let row = LANGINFO.get(idx)?;
+    let slot = usize::try_from(item).ok()?.checked_sub(1)?;
+    row.get(slot).copied()
+}
+static MON_IDX_INFO: AtomicUsize = AtomicUsize::new(NONE);
 
 // ── LC_NUMERIC data and localeconv ───────────────────────────────────────────
 
@@ -174,7 +249,6 @@ pub(crate) struct Lconv {
 static mut DECIMAL: [u8; 8] = *b".\0\0\0\0\0\0\0";
 static mut THOUSANDS: [u8; 8] = [0; 8];
 static mut GROUPING: [u8; 8] = [0; 8];
-static mut EMPTY: [u8; 1] = [0];
 static mut LCONV: Lconv = Lconv {
     decimal_point: core::ptr::null_mut(),
     thousands_sep: core::ptr::null_mut(),
@@ -206,23 +280,56 @@ fn set_numeric(r: &Resolved) {
     }
 }
 
+/// `RADIXCHAR` / `THOUSEP` of the current `LC_NUMERIC`, NUL-terminated.
+pub(crate) fn numeric_item(thousands: bool) -> &'static [u8] {
+    // SAFETY: process statics; single-threaded locale state.
+    unsafe {
+        if thousands {
+            &*core::ptr::addr_of!(THOUSANDS)
+        } else {
+            &*core::ptr::addr_of!(DECIMAL)
+        }
+    }
+}
+
+/// Storage for the seven `LC_MONETARY` strings `localeconv` returns.
+const MON_FIELD: usize = 32;
+static mut MON_BUF: [[u8; MON_FIELD]; 7] = [[0; MON_FIELD]; 7];
+
 /// C `localeconv` → nlist `_localeconv`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn localeconv() -> *mut Lconv {
     // SAFETY: process statics; pointers are stable.
     unsafe {
-        let empty = core::ptr::addr_of_mut!(EMPTY).cast::<c_char>();
         let lc = &mut *core::ptr::addr_of_mut!(LCONV);
         lc.decimal_point = core::ptr::addr_of_mut!(DECIMAL).cast();
         lc.thousands_sep = core::ptr::addr_of_mut!(THOUSANDS).cast();
         lc.grouping = core::ptr::addr_of_mut!(GROUPING).cast();
-        lc.int_curr_symbol = empty;
-        lc.currency_symbol = empty;
-        lc.mon_decimal_point = empty;
-        lc.mon_thousands_sep = empty;
-        lc.mon_grouping = empty;
-        lc.positive_sign = empty;
-        lc.negative_sign = empty;
+        let bufs = &mut *core::ptr::addr_of_mut!(MON_BUF);
+        let row = MONETARY.get(MON_IDX.load(Ordering::Relaxed));
+        let fields: [&[u8]; 7] = match row {
+            Some(r) => [r.0, r.1, r.2, r.3, r.4, r.5, r.6],
+            None => [b""; 7],
+        };
+        for (buf, src) in bufs.iter_mut().zip(fields) {
+            buf.fill(0);
+            let n = src.len().min(MON_FIELD - 1);
+            buf.iter_mut()
+                .zip(src.iter().take(n))
+                .for_each(|(d, s)| *d = *s);
+        }
+        let ptrs = bufs.each_mut().map(|b| b.as_mut_ptr().cast::<c_char>());
+        lc.int_curr_symbol = ptrs[0];
+        lc.currency_symbol = ptrs[1];
+        lc.mon_decimal_point = ptrs[2];
+        lc.mon_thousands_sep = ptrs[3];
+        lc.mon_grouping = ptrs[4];
+        lc.positive_sign = ptrs[5];
+        lc.negative_sign = ptrs[6];
+        lc.chars = match row {
+            Some(r) => r.7.map(|v| v as c_char),
+            None => [127; 14],
+        };
         core::ptr::from_mut(lc)
     }
 }
@@ -277,11 +384,23 @@ fn apply(category: usize, name: &[u8], r: &Resolved) {
     slot.iter_mut().zip(name.iter()).for_each(|(d, s)| *d = *s);
     if category == LC_CTYPE as usize {
         CTYPE.store(r.ctype as u8, Ordering::Relaxed);
+        CODESET.store(r.codeset.len(), Ordering::Relaxed);
+        CODESET_PTR.store(r.codeset.as_ptr().cast_mut(), Ordering::Relaxed);
         // SAFETY: plain int the guest reads as `MB_CUR_MAX`.
         unsafe { *core::ptr::addr_of_mut!(super::locale::__mb_cur_max) = mb_cur_max() };
     }
     if category == LC_NUMERIC as usize {
         set_numeric(r);
+    }
+    if category == LC_MONETARY as usize {
+        MON_IDX.store(r.mon, Ordering::Relaxed);
+        MON_IDX_INFO.store(r.info, Ordering::Relaxed);
+    }
+    if category == LC_TIME as usize {
+        TIME_IDX.store(r.info, Ordering::Relaxed);
+    }
+    if category == LC_MESSAGES as usize {
+        MSG_IDX.store(r.info, Ordering::Relaxed);
     }
 }
 
