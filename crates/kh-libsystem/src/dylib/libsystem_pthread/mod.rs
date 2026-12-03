@@ -37,7 +37,7 @@ const TLS_MAGIC: u64 = 0x4B48_544C_5301; // "KHTLS\x01"
 /// dispatch + 7zz LZMA worker frames. 1 MiB was tight under `-mmt>1`.
 const STACK_SIZE: usize = 4 * 1024 * 1024;
 const PAGE: usize = 16_384;
-const TLS_SIZE: usize = 64;
+const TLS_SIZE: usize = 96;
 
 static REGISTERED: AtomicBool = AtomicBool::new(false);
 
@@ -63,6 +63,12 @@ struct GuestTls {
     /// Heap array of [`MAX_KEYS`] `AtomicUsize` TSD values for this thread.
     /// Null until first `pthread_setspecific` / lazy ensure (main thread).
     tsd_vals: *mut AtomicUsize,
+    /// `sigaltstack` base / size / Darwin flags (`@ 48 / 56 / 64`); read by
+    /// host signal delivery.
+    altstack_sp: u64,
+    altstack_size: u64,
+    altstack_flags: u32,
+    pad2: u32,
 }
 
 /// Control block pointed to by guest `pthread_t`.
@@ -1081,6 +1087,33 @@ pub(crate) unsafe extern "C" fn pthread_setspecific(key: c_int, value: *const c_
 /// Stable non-null main-thread token when TLS `pthread_self` is not set.
 static MAIN_SELF: u64 = 0x4B48_5054_5345_4C46; // "KHPSELF"
 
+/// C `pthread_kill` → nlist `_pthread_kill`.
+///
+/// Only the calling thread can be targeted: the signal is sent to this process
+/// and the host delivers it to a thread of its choosing, which for a
+/// single-threaded caller is this one. Other threads get `ENOTSUP`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_kill(thread: *mut c_void, sig: i32) -> i32 {
+    const ENOTSUP: i32 = 45;
+    if !(0..32).contains(&sig) {
+        return EINVAL;
+    }
+    if thread.is_null() {
+        return 3; // ESRCH
+    }
+    if thread != unsafe { pthread_self() } {
+        return ENOTSUP;
+    }
+    if sig == 0 {
+        return 0;
+    }
+    if unsafe { crate::dylib::libsystem_c::posix::raise(sig) } == 0 {
+        0
+    } else {
+        errno::get_errno()
+    }
+}
+
 /// C `pthread_self` → nlist `_pthread_self`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_self() -> *mut c_void {
@@ -1337,6 +1370,10 @@ pub(crate) unsafe extern "C" fn pthread_create(
         (*tsd).host_tpidr = 0;
         (*tsd).alt_top = 0;
         (*tsd).tsd_vals = tsd_vals;
+        (*tsd).altstack_sp = 0;
+        (*tsd).altstack_size = 0;
+        (*tsd).altstack_flags = 4; // SS_DISABLE
+        (*tsd).pad2 = 0;
 
         (*t).magic = MAGIC;
         (*t).done = AtomicU32::new(0);

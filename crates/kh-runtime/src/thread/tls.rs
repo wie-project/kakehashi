@@ -19,8 +19,8 @@ use crate::host_slot;
 
 /// Freestanding guest TLS magic (`"KHTLS\x01"`).
 pub const GUEST_TLS_MAGIC: u64 = 0x4B48_544C_5301;
-/// Size of the guest TLS control block (one page is fine; we use 64 B).
-pub const GUEST_TLS_SIZE: usize = 64;
+/// Size of the guest TLS control block (one page is fine; we use 96 B).
+pub const GUEST_TLS_SIZE: usize = 96;
 /// Offset of the `errno` cell inside the guest TLS block.
 pub const GUEST_TLS_ERRNO_OFF: usize = 8;
 /// Offset of `pthread_self` pointer storage.
@@ -31,6 +31,13 @@ pub const GUEST_TLS_HOST_TPIDR_OFF: usize = 24;
 pub const GUEST_TLS_ALT_TOP_OFF: usize = 32;
 /// Guest-owned per-thread `pthread` TSD array pointer (freestanding).
 pub const GUEST_TLS_TSD_VALS_OFF: usize = 40;
+/// Guest `sigaltstack` base (`ss_sp`), size, and Darwin `ss_flags` (`u32`).
+/// Written by the guest `sigaltstack`, read by signal delivery.
+pub const GUEST_TLS_ALTSTACK_SP_OFF: usize = 48;
+/// See [`GUEST_TLS_ALTSTACK_SP_OFF`].
+pub const GUEST_TLS_ALTSTACK_SIZE_OFF: usize = 56;
+/// See [`GUEST_TLS_ALTSTACK_SP_OFF`].
+pub const GUEST_TLS_ALTSTACK_FLAGS_OFF: usize = 64;
 
 /// Process-wide main guest TLS VA (for diagnostics / tests).
 static MAIN_GUEST_TLS: AtomicU64 = AtomicU64::new(0);
@@ -407,6 +414,19 @@ pub fn init_guest_tls_block(base: *mut u8, pthread_va: u64) {
         // Freestanding lazily allocates the TSD array; start null.
         core::ptr::with_exposed_provenance_mut::<u64>(addr.saturating_add(GUEST_TLS_TSD_VALS_OFF))
             .write(0);
+        // No alternate signal stack yet (Darwin `SS_DISABLE` = 4).
+        core::ptr::with_exposed_provenance_mut::<u64>(
+            addr.saturating_add(GUEST_TLS_ALTSTACK_SP_OFF),
+        )
+        .write(0);
+        core::ptr::with_exposed_provenance_mut::<u64>(
+            addr.saturating_add(GUEST_TLS_ALTSTACK_SIZE_OFF),
+        )
+        .write(0);
+        core::ptr::with_exposed_provenance_mut::<u32>(
+            addr.saturating_add(GUEST_TLS_ALTSTACK_FLAGS_OFF),
+        )
+        .write(4);
     }
 }
 

@@ -255,6 +255,23 @@ pub fn thread_sigmask(how: i32, signals: &[i32]) -> Result<(), i32> {
     }
 }
 
+/// Host signal numbers currently blocked on the calling thread (`None` if the
+/// mask cannot be read).
+pub fn blocked_signals() -> Option<Vec<i32>> {
+    // SAFETY: `cur` is a local; a null `set` only queries the mask.
+    unsafe {
+        let mut cur: libc::sigset_t = core::mem::zeroed();
+        if libc::pthread_sigmask(libc::SIG_BLOCK, core::ptr::null(), &raw mut cur) != 0 {
+            return None;
+        }
+        Some(
+            (1..64)
+                .filter(|&sig| libc::sigismember(&raw const cur, sig) == 1)
+                .collect(),
+        )
+    }
+}
+
 /// Sets a host signal disposition to ignore (`true`) or default (`false`).
 pub fn set_signal_ignored(sig: i32, ignore: bool) {
     let handler = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };

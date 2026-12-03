@@ -1,2 +1,1 @@
 # Scenarios that differ under kh today (excluded by replay-docker.sh).
-sigpipe_default_kills  # host Rust runtime ignores SIGPIPE, so a default-SIGPIPE guest gets EPIPE instead of dying

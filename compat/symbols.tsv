@@ -745,12 +745,13 @@ _pthread_rwlock_init	unreviewed
 _pthread_rwlock_rdlock	unreviewed		
 _pthread_rwlock_unlock	unreviewed		
 _pthread_rwlock_wrlock	unreviewed		
+_pthread_kill	partial	man:pthread_kill(3); oracle:sigfault. Only the calling thread (via raise); other threads return ENOTSUP	oracle:sigfault
 _pthread_self	unreviewed		
 _pthread_setcancelstate	unreviewed		
 _pthread_setcanceltype	unreviewed		
 _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
 _pthread_setspecific	unreviewed		
-_pthread_sigmask	partial	same as sigprocmask	oracle:signals
+_pthread_sigmask	partial	same as sigprocmask	oracle:sigfault
 _pthread_threadid_np	unreviewed		
 _putc	unreviewed		
 _putchar	unreviewed		
@@ -819,17 +820,17 @@ _setvbuf	soft-stub	no buffering
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
-_sigaction	partial	man:sigaction(2); oracle:signals. Handlers run (no SA_ONSTACK, zeroed ucontext, no handlers for SEGV/BUS/ILL/FPE)	oracle:signals
+_sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:signals. Handlers for all catchable signals incl. SEGV/BUS/ILL/FPE (Darwin signal+si_code translated), SA_ONSTACK, real ucontext (edits written back). Gaps: SA_RESTART defers the handler until the interrupted syscall returns; the fault signal is not shown blocked inside its own handler; no NEON state in ucontext; SIGTRAP is reserved for the translator (EPERM)	oracle:sigfault; oracle:signals
 _sigaddset	unreviewed		
-_sigaltstack	unreviewed		
+_sigaltstack	real	man:sigaltstack(2); oracle:sigfault. Per-thread stack in the guest TLS block; ENOMEM/EINVAL/EPERM as on Darwin; SS_ONSTACK reported inside a handler	oracle:sigfault
 _sigdelset	unreviewed		
 _sigemptyset	unreviewed		
 _sigfillset	unreviewed		
 _sigismember	unreviewed		
-_siglongjmp	unreviewed		
-_signal	partial	man:signal(3); header:signal.h; oracle:signals. Via sigaction; same limits as sigaction	oracle:signals (replay-docker); kh-runtime syscall::tests::kill_*
-_sigprocmask	partial	man:sigprocmask(2). Mask applied to host thread; fault signals never blocked	oracle:signals
-_sigsetjmp	unreviewed		
+_siglongjmp	real	man:siglongjmp(3); oracle:sigfault. Restores the mask, also out of fault handlers and alternate stacks	oracle:sigfault
+_signal	partial	man:signal(3); header:signal.h; oracle:sigfault, oracle:signals. Via sigaction; same gaps	oracle:sigfault; oracle:signals
+_sigprocmask	partial	man:sigprocmask(2); oracle:sigfault. Reports the real thread mask (handler masks visible); fault signals are never blocked on the host	oracle:sigfault; oracle:signals
+_sigsetjmp	real	man:sigsetjmp(3); oracle:sigfault. Saves/restores the mask (used across fault handlers)	oracle:sigfault
 _sleep	unreviewed		
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _socket	unreviewed		

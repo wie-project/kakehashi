@@ -734,6 +734,10 @@ pub fn install_trap_handlers(config: &TrapConfig) -> Result<(), TrapError> {
 
     #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
     {
+        // Rust's runtime starts with SIGPIPE ignored; a Darwin process starts with
+        // the default action (death by SIGPIPE), which guests rely on in pipelines.
+        // A guest that wants EPIPE ignores it itself (`signal(SIGPIPE, SIG_IGN)`).
+        crate::host::set_signal_ignored(libc::SIGPIPE, false);
         if HANDLER_INSTALLED.swap(true, Ordering::SeqCst) {
             reset_trap_state();
             syscall::reset_syscall_state(config.max_syscalls);
@@ -769,7 +773,7 @@ pub fn install_trap_handlers(config: &TrapConfig) -> Result<(), TrapError> {
                 fault.sa_sigaction = guest_fault_sigaction as *const () as usize;
             }
             libc::sigemptyset(std::ptr::addr_of_mut!(fault.sa_mask));
-            for sig in [libc::SIGSEGV, libc::SIGBUS] {
+            for sig in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE] {
                 if libc::sigaction(sig, std::ptr::addr_of!(fault), std::ptr::null_mut()) != 0 {
                     HANDLER_INSTALLED.store(false, Ordering::SeqCst);
                     return Err(TrapError::SignalSetup(io::Error::last_os_error()));
@@ -822,6 +826,10 @@ fn disable_core_dumps() {
     }
 }
 
+/// Linux `SEGV_ACCERR` (protection fault); not exported by `libc`.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+const SEGV_ACCERR: i32 = 2;
+
 /// Logs guest `SIGSEGV` / `SIGBUS` (PC, fault address, key regs) then exits.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 unsafe extern "C" fn guest_fault_sigaction(
@@ -829,11 +837,18 @@ unsafe extern "C" fn guest_fault_sigaction(
     info: *mut libc::siginfo_t,
     ctx: *mut libc::c_void,
 ) {
+    // A guest handler (`sigaction(SIGSEGV, ...)`) gets the fault first. This
+    // runs under guest TPIDR and must not touch host TLS, locks or the heap.
+    if crate::cpu::guest_signals::deliver_fault(signo, info, ctx) {
+        return;
+    }
     // May run under guest TPIDR; restore host before formatting / write.
     crate::tls::enter_host_tls();
     let name = match signo {
         libc::SIGSEGV => "SIGSEGV",
         libc::SIGBUS => "SIGBUS",
+        libc::SIGILL => "SIGILL",
+        libc::SIGFPE => "SIGFPE",
         _ => "FAULT",
     };
     let mut pc = 0_u64;
@@ -948,8 +963,26 @@ unsafe extern "C" fn guest_fault_sigaction(
     if TRACE_ON_EXIT.load(Ordering::SeqCst) {
         dump_events_before_exit();
     }
-    // SAFETY: hard-stop after unrecoverable guest fault.
-    unsafe { libc::_exit(128_i32.saturating_add(signo)) };
+    // Die the way the guest would on Darwin: by the signal itself, so a parent's
+    // `waitpid` sees `WIFSIGNALED`. Darwin reports a protection fault as `SIGBUS`.
+    // SAFETY: restoring the default action and re-raising on this thread; falls
+    // back to `_exit` if the signal does not terminate us.
+    unsafe {
+        let mut die = signo;
+        if signo == libc::SIGSEGV
+            && !info.is_null()
+            && (*info).si_code == SEGV_ACCERR
+        {
+            die = libc::SIGBUS;
+        }
+        libc::signal(die, libc::SIG_DFL);
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(std::ptr::addr_of_mut!(set));
+        libc::sigaddset(std::ptr::addr_of_mut!(set), die);
+        libc::pthread_sigmask(libc::SIG_UNBLOCK, std::ptr::addr_of!(set), std::ptr::null_mut());
+        libc::raise(die);
+        libc::_exit(128_i32.saturating_add(die))
+    };
 }
 
 /// Drains recorded trap events.

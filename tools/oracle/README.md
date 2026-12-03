@@ -22,7 +22,8 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
 | `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |
-| `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, 1 known diff, incl. handler delivery) |
+| `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, incl. handler delivery) |
+| `sigfault` | `SIGSEGV`/`SIGBUS`/`SIGILL` handlers (signal and `si_code` as Darwin reports them, `si_addr`, `ucontext` registers and write-back, `siglongjmp` out), `sigaltstack` (limits, errors, `SS_ONSTACK`), `SA_ONSTACK`, stack-overflow recovery, handler masks, `si_code` of `kill`/`raise` | `replay-docker.sh sigfault` (28 scenarios) |
 | `spawn` | `posix_spawn` file actions on any fd, inheritance/CLOEXEC, CLOEXEC_DEFAULT, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
 
 ## Replaying a scenario under `kh` (end to end)

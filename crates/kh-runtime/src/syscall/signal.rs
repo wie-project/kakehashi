@@ -45,7 +45,7 @@ pub(crate) fn handle_sigprocmask(args: SyscallArgs) -> SyscallResult {
     };
 
     let result = process::with_mut(|p| {
-        let old = p.sig_mask();
+        let old = super::signum::current_mask_darwin(p.sig_mask());
         if let Some(bits) = new_bits {
             let updated = match how {
                 SIG_BLOCK => old | bits,
@@ -157,7 +157,14 @@ fn apply_host_disposition(darwin_sig: i32, handler: u64) {
     let Some(host) = super::signum::darwin_sig_to_host(darwin_sig) else {
         return;
     };
-    if super::signum::is_fault_signal(host) || host == libc::SIGKILL || host == libc::SIGSTOP {
+    if super::signum::is_fault_signal(host) {
+        // The host disposition stays ours; only forget the guest handler.
+        if handler <= DARWIN_SIG_IGN {
+            crate::cpu::guest_signals::clear(darwin_sig);
+        }
+        return;
+    }
+    if host == libc::SIGKILL || host == libc::SIGSTOP {
         return;
     }
     match handler {
@@ -173,15 +180,12 @@ fn apply_host_disposition(darwin_sig: i32, handler: u64) {
     }
 }
 
-/// Installs the host side of a guest handler. Fault signals the translator
-/// depends on cannot be caught by the guest yet (`EINVAL`).
+/// Installs the host side of a guest handler. Fault signals keep the
+/// translator's own host handler, which hands guest faults to the guest
+/// handler first; `SIGKILL` / `SIGSTOP` cannot be caught.
 fn install_guest_handler(darwin_sig: i32, act: SoftSigAct) -> Result<(), i32> {
     let host = super::signum::darwin_sig_to_host(darwin_sig).ok_or(libc::EINVAL)?;
-    if super::signum::is_fault_signal(host) || host == libc::SIGKILL || host == libc::SIGSTOP {
-        tracing::warn!(
-            darwin_sig,
-            "guest handler for fault/uncatchable signal refused"
-        );
+    if host == libc::SIGKILL || host == libc::SIGSTOP {
         return Err(libc::EINVAL);
     }
     crate::cpu::guest_signals::install(darwin_sig, host, act.handler, act.mask, act.flags)

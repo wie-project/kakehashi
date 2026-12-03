@@ -1,0 +1,33 @@
+{
+  "scenarios": [
+    {"scenario": "segv_basic", "rc": 0, "output": "sig=11 signo=11 code=2 addr=10\nrecovered hits=1\n", "exit": 0},
+    {"scenario": "segv_read_high", "rc": 0, "output": "sig=11 signo=11 code=2 addr=1234568\nrecovered\n", "exit": 0},
+    {"scenario": "segv_three_times", "rc": 0, "output": "sig=11 signo=11 code=2 addr=100\nsig=11 signo=11 code=2 addr=200\nsig=11 signo=11 code=2 addr=300\nrecovered hits=3\n", "exit": 0},
+    {"scenario": "segv_accerr", "rc": 0, "output": "sig=10 signo=10 code=1 addr=5\nrecovered base_ok=1\n", "exit": 0},
+    {"scenario": "segv_write_readonly", "rc": 0, "output": "sig=10 signo=10 code=1 addr=9\nrecovered\n", "exit": 0},
+    {"scenario": "segv_skip_insn", "rc": 0, "output": "out=42 x12=77 hits=1 x9=1234 far=0 pc_ok=1\n", "exit": 0},
+    {"scenario": "sigill_skip", "rc": 0, "output": "sig=4 code=2 pc_is_addr=1\nout=9\n", "exit": 0},
+    {"scenario": "sigbus_truncated", "rc": 0, "output": "sig=10 signo=10 code=1 addr=3\nrecovered\n", "exit": 0},
+    {"scenario": "segv_raise", "rc": 0, "output": "sig=11 signo=11 code=2 addr=0\nrecovered\n", "exit": 0},
+    {"scenario": "segv_kill_self", "rc": 0, "output": "sig=11 signo=11 code=2 addr=0\nrecovered\n", "exit": 0},
+    {"scenario": "segv_default_kills", "rc": 0, "output": "", "signal": 11},
+    {"scenario": "segv_after_reset_to_default", "rc": 0, "output": "sig=11 signo=11 code=2 addr=10\n", "signal": 11},
+    {"scenario": "segv_resethand", "rc": 0, "output": "sig=11 signo=11 code=2 addr=10\nreset_to_dfl=1\n", "signal": 11},
+    {"scenario": "altstack_default", "rc": 0, "output": "rc=0 flags=4 sp_null=1 size=0\n", "exit": 0},
+    {"scenario": "altstack_constants", "rc": 0, "output": "MINSIGSTKSZ=32768 SIGSTKSZ=131072 SS_ONSTACK=1 SS_DISABLE=4 SA_ONSTACK=1\n", "exit": 0},
+    {"scenario": "altstack_set_query", "rc": 0, "output": "rc=0 flags=0 sp_ok=1 size=65536\n", "exit": 0},
+    {"scenario": "altstack_old_returned", "rc": 0, "output": "rc=0 old_sp_ok=1 old_size=65536 old_flags=0\n", "exit": 0},
+    {"scenario": "altstack_errors", "rc": 0, "output": "small=-1/12 min-1=-1/12 min=0/0 badflag=-1/22 onstack_flag=-1/22 disable_big=0/0 disable_zero=-1/12\n", "exit": 0},
+    {"scenario": "altstack_disable", "rc": 0, "output": "rc=0 flags_after=4 sp_null=0 size=65536\n", "exit": 0},
+    {"scenario": "altstack_handler_uses_it", "rc": 0, "output": "sig=30 code=0 on_alt=1 ss_flags=1\nafter flags=0\n", "exit": 0},
+    {"scenario": "altstack_ignored_without_flag", "rc": 0, "output": "sig=30 code=0 on_alt=0 ss_flags=0\ndone\n", "exit": 0},
+    {"scenario": "altstack_segv_handler", "rc": 0, "output": "sig=11 code=2 on_alt=1 ss_flags=1\nrecovered\n", "exit": 0},
+    {"scenario": "stack_overflow_recovery", "rc": 0, "output": "sig=11 code=2 on_alt=1 ss_flags=1\nrecovered after overflow\n", "exit": 0},
+    {"scenario": "altstack_change_while_on_it", "rc": 0, "output": "change=-1/1 disable=-1/12\ndone\n", "exit": 0},
+    {"scenario": "mask_in_handler", "rc": 0, "output": "in_handler usr1=1 usr2=1 int=0\nafter usr1=0 usr2=0\n", "exit": 0},
+    {"scenario": "mask_in_handler_nodefer", "rc": 0, "output": "in_handler usr1=0 usr2=0 int=0\n", "exit": 0},
+    {"scenario": "ucontext_has_pc", "rc": 0, "output": "pc_nonzero=1 sp_nonzero=1 mcontext_ok=1\n", "exit": 0},
+    {"scenario": "code_kill_self", "rc": 0, "output": "sig=30 code=0 pid_ok=1\n", "exit": 0},
+    {"scenario": "code_pthread_kill", "rc": 0, "output": "sig=30 code=0 pid_ok=1\n", "exit": 0}
+  ]
+}

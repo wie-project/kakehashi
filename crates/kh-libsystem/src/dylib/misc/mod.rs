@@ -270,26 +270,120 @@ pub(crate) unsafe extern "C" fn siglongjmp(env: *mut u64, val: c_int) -> ! {
     }
 }
 
-/// Darwin `SS_DISABLE` (`<signal.h>` / `<sys/signal.h>`).
-const SS_DISABLE: i32 = 0x0004;
+/// Darwin `sigaltstack` flags and limits (`<sys/signal.h>`, arm64).
+const SS_ONSTACK: u32 = 0x0001;
+const SS_DISABLE: u32 = 0x0004;
+const MINSIGSTKSZ: u64 = 32768;
+/// Guest TLS slots written here and read by host signal delivery
+/// (`kh-runtime::thread::tls`).
+const TLS_MAGIC: u64 = 0x4B48_544C_5301;
+const TLS_ALTSTACK_SP_OFF: usize = 48;
+const TLS_ALTSTACK_SIZE_OFF: usize = 56;
+const TLS_ALTSTACK_FLAGS_OFF: usize = 64;
+
+/// Guest TLS block of the calling thread (`None` without one).
+#[cfg(target_arch = "aarch64")]
+fn guest_tls_base() -> Option<usize> {
+    let tp: u64;
+    // SAFETY: pure register read.
+    unsafe { core::arch::asm!("mrs {}, tpidr_el0", out(reg) tp, options(nomem, nostack)) };
+    let base = usize::try_from(tp).ok().filter(|b| *b != 0)?;
+    // SAFETY: TPIDR is either a guest TLS block or the host TCB; both are
+    // mapped and at least 8 bytes long (the same probe `errno` does).
+    let magic = unsafe { core::ptr::with_exposed_provenance::<u64>(base).read_volatile() };
+    (magic == TLS_MAGIC).then_some(base)
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn guest_tls_base() -> Option<usize> {
+    None
+}
 
 /// C `sigaltstack` → nlist `_sigaltstack`.
 ///
-/// Soft success: Rust std installs an alternate signal stack after the main
-/// guard page. We accept the request so init continues; overflow still faults
-/// on the thread stack.
+/// The alternate stack is per thread (guest TLS block); host signal delivery
+/// switches to it for handlers installed with `SA_ONSTACK`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sigaltstack(ss: *const c_void, oss: *mut c_void) -> c_int {
-    if !oss.is_null() {
-        // Darwin `stack_t` on arm64: ss_sp, ss_size, ss_flags (+ pad).
-        let mut buf = [0_u8; 24];
-        buf[16..20].copy_from_slice(&SS_DISABLE.to_ne_bytes());
+    const EPERM: c_int = 1;
+    const ENOMEM: c_int = 12;
+    const EINVAL: c_int = 22;
+    let tls = guest_tls_base();
+    let (mut sp, mut size, mut flags) = (0_u64, 0_u64, SS_DISABLE);
+    if let Some(base) = tls {
+        // SAFETY: slots inside the guest TLS block (see layout above).
         unsafe {
-            core::ptr::copy_nonoverlapping(buf.as_ptr(), oss.cast::<u8>(), buf.len());
+            sp = core::ptr::with_exposed_provenance::<u64>(base + TLS_ALTSTACK_SP_OFF)
+                .read_volatile();
+            size = core::ptr::with_exposed_provenance::<u64>(base + TLS_ALTSTACK_SIZE_OFF)
+                .read_volatile();
+            flags = core::ptr::with_exposed_provenance::<u32>(base + TLS_ALTSTACK_FLAGS_OFF)
+                .read_volatile();
         }
     }
-    let _ = ss;
+    let here: u64;
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: pure register read.
+    unsafe {
+        core::arch::asm!("mov {}, sp", out(reg) here, options(nomem, nostack));
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        here = 0;
+    }
+    let on_stack = flags & SS_DISABLE == 0 && here >= sp && here < sp.saturating_add(size);
+
+    if !ss.is_null() {
+        // Darwin `stack_t` on arm64: ss_sp (8), ss_size (8), ss_flags (4).
+        let (new_sp, new_size, new_flags) = unsafe {
+            (
+                ss.cast::<u64>().read_unaligned(),
+                ss.cast::<u64>().add(1).read_unaligned(),
+                ss.cast::<u8>().add(16).cast::<u32>().read_unaligned(),
+            )
+        };
+        if new_flags & !SS_DISABLE != 0 {
+            errno::set_errno(EINVAL);
+            return -1;
+        }
+        if new_size < MINSIGSTKSZ {
+            errno::set_errno(ENOMEM);
+            return -1;
+        }
+        if on_stack {
+            errno::set_errno(EPERM);
+            return -1;
+        }
+        if !oss.is_null() {
+            unsafe { write_stack_t(oss, sp, size, flags) };
+        }
+        if let Some(base) = tls {
+            // SAFETY: slots inside the guest TLS block.
+            unsafe {
+                core::ptr::with_exposed_provenance_mut::<u64>(base + TLS_ALTSTACK_SP_OFF)
+                    .write_volatile(new_sp);
+                core::ptr::with_exposed_provenance_mut::<u64>(base + TLS_ALTSTACK_SIZE_OFF)
+                    .write_volatile(new_size);
+                core::ptr::with_exposed_provenance_mut::<u32>(base + TLS_ALTSTACK_FLAGS_OFF)
+                    .write_volatile(new_flags);
+            }
+        }
+        return 0;
+    }
+    if !oss.is_null() {
+        let shown = if on_stack { SS_ONSTACK } else { flags };
+        unsafe { write_stack_t(oss, sp, size, shown) };
+    }
     0
+}
+
+/// Writes a Darwin `stack_t` (24 bytes).
+unsafe fn write_stack_t(dst: *mut c_void, sp: u64, size: u64, flags: u32) {
+    let mut buf = [0_u8; 24];
+    buf[0..8].copy_from_slice(&sp.to_ne_bytes());
+    buf[8..16].copy_from_slice(&size.to_ne_bytes());
+    buf[16..20].copy_from_slice(&flags.to_ne_bytes());
+    unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr(), dst.cast::<u8>(), buf.len()) };
 }
 
 /// C `getcontext` → soft ENOSYS.

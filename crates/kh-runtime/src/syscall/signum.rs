@@ -105,6 +105,33 @@ pub(crate) fn host_wait_status_to_darwin(status: i32) -> i32 {
     (status & !0x7f) | (darwin & 0x7f)
 }
 
+/// Darwin mask of the calling thread: signals blocked on the host (which also
+/// shows a mask applied while a guest handler runs), plus `soft` for signals
+/// the host cannot block (faults, or no host equivalent).
+pub(crate) fn current_mask_darwin(soft: u32) -> u32 {
+    let Some(blocked) = crate::host::blocked_signals() else {
+        return soft;
+    };
+    let mut out = 0_u32;
+    let mut mappable = 0_u32;
+    for n in 1..32_i32 {
+        let Some(h) = darwin_sig_to_host(n) else {
+            continue;
+        };
+        if is_fault_signal(h) {
+            continue;
+        }
+        let bit = 1_u32
+            .checked_shl(n.unsigned_abs().saturating_sub(1))
+            .unwrap_or(0);
+        mappable |= bit;
+        if blocked.contains(&h) {
+            out |= bit;
+        }
+    }
+    out | (soft & !mappable)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
