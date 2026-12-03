@@ -69,34 +69,14 @@ pub(crate) unsafe extern "C" fn mkdtemp(template: *mut c_char) -> *mut c_char {
     if template.is_null() {
         return core::ptr::null_mut();
     }
-    let len = unsafe { strlen(template) };
-    if len < 6 {
+    let Some((xs, count)) = (unsafe { crate::dylib::libsystem_c::posix::template_x_run(template) })
+    else {
         errno::set_errno(EINVAL);
         return core::ptr::null_mut();
-    }
-    let xs = unsafe { template.add(len.saturating_sub(6)) };
-    for i in 0..6 {
-        if unsafe { xs.add(i).read() }.cast_unsigned() != b'X' {
-            errno::set_errno(EINVAL);
-            return core::ptr::null_mut();
-        }
-    }
-    // Same alphabet / LCG shape as freestanding `mkstemp`.
-    const ALPH: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let mut state = template.addr().wrapping_mul(0x9E37_79B9).wrapping_add(len);
+    };
+    let mut state = unsafe { crate::dylib::libsystem_c::posix::template_seed(template) };
     for _attempt in 0..256 {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        let mut s = state;
-        for i in 0..6 {
-            let idx = s % 62;
-            let ch = ALPH.get(idx).copied().unwrap_or(b'0');
-            unsafe {
-                xs.add(i).write(ch.cast_signed());
-            }
-            s >>= 6;
-        }
+        unsafe { crate::dylib::libsystem_c::posix::fill_random(xs, count, &mut state) };
         // Darwin mkdir mode is often 0700 for mkdtemp.
         let rc = unsafe { crate::dylib::libsystem_c::posix::mkdir(template, 0o700) };
         if rc == 0 {

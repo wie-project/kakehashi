@@ -123,48 +123,57 @@ const O_EXCL: c_int = 0x0800;
 const EEXIST: i32 = 17;
 const MKSTEMP_ALPH: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/// C `mkstemp` → nlist `_mkstemp` (template ends in `XXXXXX`; rewritten in place).
-///
-/// Used by Apple `git init` for the symlink/case-sensitivity probe.
+/// Start and length of the run of `X`s at the end of `template` (Darwin replaces
+/// every trailing `X`, however many there are); `None` when there is none.
+pub(crate) unsafe fn template_x_run(template: *mut c_char) -> Option<(*mut c_char, usize)> {
+    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
+    let mut n = 0_usize;
+    while n < len && unsafe { *template.add(len - 1 - n) } == b'X'.cast_signed() {
+        n += 1;
+    }
+    (n > 0).then(|| (unsafe { template.add(len - n) }, n))
+}
+
+/// Fills `count` characters at `xs` from the next pseudo-random state.
+pub(crate) unsafe fn fill_random(xs: *mut c_char, count: usize, state: &mut usize) {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1);
+    let mut s = *state;
+    for i in 0..count {
+        let ch = MKSTEMP_ALPH.get(s % 62).copied().unwrap_or(b'0');
+        unsafe { *xs.add(i) = ch.cast_signed() };
+        s = if s >> 6 == 0 { s.wrapping_mul(2_862_933_555_777_941_757).wrapping_add(i + 1) } else { s >> 6 };
+    }
+}
+
+/// Seed for the template generators: address, length and pid, so concurrent
+/// processes do not walk the same name sequence.
+pub(crate) unsafe fn template_seed(template: *mut c_char) -> usize {
+    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
+    let pid = usize::try_from(unsafe { getpid() }).unwrap_or(0);
+    template
+        .addr()
+        .wrapping_mul(0x9E37_79B9)
+        .wrapping_add(len)
+        .wrapping_add(pid.wrapping_mul(0x0100_0193))
+}
+
+/// C `mkstemp` → nlist `_mkstemp` (trailing `X`s rewritten in place).
 #[unsafe(no_mangle)]
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::cast_possible_wrap
-)]
+#[allow(clippy::arithmetic_side_effects)]
 pub(crate) unsafe extern "C" fn mkstemp(template: *mut c_char) -> c_int {
     if template.is_null() {
         errno::set_errno(EINVAL);
         return -1;
     }
-    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
-    if len < 6 {
+    let Some((xs, count)) = (unsafe { template_x_run(template) }) else {
         errno::set_errno(EINVAL);
         return -1;
-    }
-    let xs = unsafe { template.add(len.saturating_sub(6)) };
-    // Verify trailing XXXXXX.
-    for i in 0..6 {
-        if unsafe { *xs.add(i) } != b'X'.cast_signed() {
-            errno::set_errno(EINVAL);
-            return -1;
-        }
-    }
-    // Cheap LCG seed from address + length.
-    let mut state = template.addr().wrapping_mul(0x9E37_79B9).wrapping_add(len);
+    };
+    let mut state = unsafe { template_seed(template) };
     for _attempt in 0..256 {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        let mut s = state;
-        for i in 0..6 {
-            let idx = s % 62;
-            let ch = MKSTEMP_ALPH.get(idx).copied().unwrap_or(b'0');
-            unsafe {
-                *xs.add(i) = ch.cast_signed();
-            }
-            s >>= 6;
-        }
+        unsafe { fill_random(xs, count, &mut state) };
         let fd = unsafe { kh_open_impl(template, O_RDWR | O_CREAT | O_EXCL, 0o600) };
         if fd >= 0 {
             return fd;
@@ -176,6 +185,106 @@ pub(crate) unsafe extern "C" fn mkstemp(template: *mut c_char) -> c_int {
     }
     errno::set_errno(EEXIST);
     -1
+}
+
+/// C `mktemp` → nlist `_mktemp`: a name that does not exist (not created).
+#[unsafe(no_mangle)]
+#[allow(clippy::arithmetic_side_effects)]
+pub(crate) unsafe extern "C" fn mktemp(template: *mut c_char) -> *mut c_char {
+    if template.is_null() {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    }
+    let Some((xs, count)) = (unsafe { template_x_run(template) }) else {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    };
+    let mut state = unsafe { template_seed(template) };
+    for _attempt in 0..256 {
+        unsafe { fill_random(xs, count, &mut state) };
+        // `access(F_OK)` failing with ENOENT means the name is free.
+        if unsafe { access(template, 0) } != 0 && errno::get_errno() == 2 {
+            return template;
+        }
+    }
+    errno::set_errno(EEXIST);
+    unsafe { *template = 0 };
+    core::ptr::null_mut()
+}
+
+/// `P_tmpdir` on Darwin.
+const P_TMPDIR: &[u8] = b"/var/tmp\0";
+
+/// C `tmpfile` → nlist `_tmpfile`: an anonymous `w+` file (created with mode
+/// 0600 and unlinked at once).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tmpfile() -> *mut c_void {
+    for dir in [&b"/var/tmp/tmp.XXXXXX\0"[..], &b"/tmp/tmp.XXXXXX\0"[..]] {
+        let mut path = [0_u8; 32];
+        path[..dir.len()].copy_from_slice(dir);
+        let fd = unsafe { mkstemp(path.as_mut_ptr().cast()) };
+        if fd < 0 {
+            continue;
+        }
+        unsafe { unlink(path.as_ptr().cast()) };
+        let f = unsafe { crate::dylib::libsystem_c::stdio::fdopen(fd, c"w+".as_ptr()) };
+        if f.is_null() {
+            unsafe { close(fd) };
+        }
+        return f;
+    }
+    core::ptr::null_mut()
+}
+
+/// C `tmpnam` → nlist `_tmpnam`: a fresh name under `P_tmpdir` (static buffer
+/// when `buf` is null).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tmpnam(buf: *mut c_char) -> *mut c_char {
+    static mut STATIC: [u8; 1024] = [0; 1024];
+    let out = if buf.is_null() {
+        core::ptr::addr_of_mut!(STATIC).cast::<c_char>()
+    } else {
+        buf
+    };
+    let tpl = b"/var/tmp/tmp.XXXXXX\0";
+    unsafe { core::ptr::copy_nonoverlapping(tpl.as_ptr().cast(), out, tpl.len()) };
+    unsafe { mktemp(out) }
+}
+
+/// C `tempnam` → nlist `_tempnam`: `malloc`ed `<dir>/<prefix>XXXXXX`, where `dir`
+/// is the argument, `$TMPDIR` or `P_tmpdir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tempnam(dir: *const c_char, prefix: *const c_char) -> *mut c_char {
+    let stdio = crate::dylib::libsystem_c::stdio::strlen;
+    let env = unsafe { getenv(c"TMPDIR".as_ptr()) };
+    // Darwin prefers the caller's directory over `$TMPDIR` (observed).
+    let d: *const c_char = if !dir.is_null() && unsafe { *dir } != 0 {
+        dir
+    } else if !env.is_null() && unsafe { *env } != 0 {
+        env
+    } else {
+        P_TMPDIR.as_ptr().cast()
+    };
+    let dl = unsafe { stdio(d) };
+    let pl = if prefix.is_null() { 0 } else { unsafe { stdio(prefix) } };
+    let out = unsafe { malloc(dl + pl + 9) }.cast::<c_char>();
+    if out.is_null() {
+        errno::set_errno(12);
+        return core::ptr::null_mut();
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(d, out, dl);
+        *out.add(dl) = b'/'.cast_signed();
+        if pl > 0 {
+            core::ptr::copy_nonoverlapping(prefix, out.add(dl + 1), pl);
+        }
+        core::ptr::copy_nonoverlapping(c"XXXXXX".as_ptr(), out.add(dl + 1 + pl), 7);
+    }
+    if unsafe { mktemp(out) }.is_null() {
+        unsafe { free(out.cast()) };
+        return core::ptr::null_mut();
+    }
+    out
 }
 
 /// Impl for C `openat` (varargs wrapper in `open_varargs.c`).

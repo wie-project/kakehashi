@@ -197,9 +197,10 @@ pub(crate) unsafe extern "C" fn strstr(
     core::ptr::null_mut()
 }
 
-/// Static English errno messages (shared by `strerror` / `strerror_r`).
-fn strerror_msg(errnum: c_int) -> &'static [u8] {
-    match errnum {
+/// Darwin errno messages (recorded from macOS, `tests/golden/errmsg`); `None`
+/// for numbers Darwin has no text for.
+fn strerror_known(errnum: c_int) -> Option<&'static [u8]> {
+    Some(match errnum {
         0 => b"Undefined error: 0\0",
         1 => b"Operation not permitted\0",
         2 => b"No such file or directory\0",
@@ -211,19 +212,30 @@ fn strerror_msg(errnum: c_int) -> &'static [u8] {
         8 => b"Exec format error\0",
         9 => b"Bad file descriptor\0",
         10 => b"No child processes\0",
-        // Darwin: EDEADLK=11; Linux EAGAIN=11 — either is fine as text.
         11 => b"Resource deadlock avoided\0",
         12 => b"Cannot allocate memory\0",
         13 => b"Permission denied\0",
         14 => b"Bad address\0",
+        15 => b"Block device required\0",
+        16 => b"Resource busy\0",
         17 => b"File exists\0",
+        18 => b"Cross-device link\0",
+        19 => b"Operation not supported by device\0",
         20 => b"Not a directory\0",
         21 => b"Is a directory\0",
         22 => b"Invalid argument\0",
+        23 => b"Too many open files in system\0",
         24 => b"Too many open files\0",
+        25 => b"Inappropriate ioctl for device\0",
+        26 => b"Text file busy\0",
+        27 => b"File too large\0",
         28 => b"No space left on device\0",
+        29 => b"Illegal seek\0",
+        30 => b"Read-only file system\0",
+        31 => b"Too many links\0",
         32 => b"Broken pipe\0",
-        // Darwin EAGAIN / EWOULDBLOCK
+        33 => b"Numerical argument out of domain\0",
+        34 => b"Result too large\0",
         35 => b"Resource temporarily unavailable\0",
         36 => b"Operation now in progress\0",
         37 => b"Operation already in progress\0",
@@ -248,34 +260,114 @@ fn strerror_msg(errnum: c_int) -> &'static [u8] {
         56 => b"Socket is already connected\0",
         57 => b"Socket is not connected\0",
         58 => b"Can't send after socket shutdown\0",
+        59 => b"Too many references: can't splice\0",
         60 => b"Operation timed out\0",
         61 => b"Connection refused\0",
+        62 => b"Too many levels of symbolic links\0",
+        63 => b"File name too long\0",
         64 => b"Host is down\0",
         65 => b"No route to host\0",
+        66 => b"Directory not empty\0",
+        67 => b"Too many processes\0",
+        68 => b"Too many users\0",
+        69 => b"Disc quota exceeded\0",
+        70 => b"Stale NFS file handle\0",
+        71 => b"Too many levels of remote in path\0",
+        72 => b"RPC struct is bad\0",
+        73 => b"RPC version wrong\0",
+        74 => b"RPC prog. not avail\0",
+        75 => b"Program version wrong\0",
+        76 => b"Bad procedure for program\0",
+        77 => b"No locks available\0",
         78 => b"Function not implemented\0",
-        _ => b"Unknown error\0",
-    }
+        79 => b"Inappropriate file type or format\0",
+        80 => b"Authentication error\0",
+        81 => b"Need authenticator\0",
+        82 => b"Device power is off\0",
+        83 => b"Device error\0",
+        84 => b"Value too large to be stored in data type\0",
+        85 => b"Bad executable (or shared library)\0",
+        86 => b"Bad CPU type in executable\0",
+        87 => b"Shared library version mismatch\0",
+        88 => b"Malformed Mach-o file\0",
+        89 => b"Operation canceled\0",
+        90 => b"Identifier removed\0",
+        91 => b"No message of desired type\0",
+        92 => b"Illegal byte sequence\0",
+        93 => b"Attribute not found\0",
+        94 => b"Bad message\0",
+        95 => b"EMULTIHOP (Reserved)\0",
+        96 => b"No message available on STREAM\0",
+        97 => b"ENOLINK (Reserved)\0",
+        98 => b"No STREAM resources\0",
+        99 => b"Not a STREAM\0",
+        100 => b"Protocol error\0",
+        101 => b"STREAM ioctl timeout\0",
+        102 => b"Operation not supported on socket\0",
+        103 => b"Policy not found\0",
+        104 => b"State not recoverable\0",
+        105 => b"Previous owner died\0",
+        106 => b"Interface output queue is full\0",
+        107 => b"Capabilities insufficient\0",
+        _ => return None,
+    })
 }
 
-/// C `strerror` → nlist `_strerror` (static English stubs).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strerror(errnum: c_int) -> *mut c_char {
-    // Minimal static messages; not thread-safe by design of classic strerror.
-    static mut BUF: [u8; 64] = [0; 64];
-    let msg = strerror_msg(errnum);
-    // SAFETY: single static buffer for scaffold guests.
-    unsafe {
-        let dst = core::ptr::addr_of_mut!(BUF).cast::<u8>();
-        let mut i = 0_usize;
-        while i < 63 {
-            let b = msg.get(i).copied().unwrap_or(0);
-            dst.add(i).write(b);
-            if b == 0 {
+/// Writes the message for `errnum` (`Unknown error: N` when Darwin has none)
+/// into `out`; returns its length without the NUL.
+fn strerror_text(errnum: c_int, out: &mut [u8; 64]) -> usize {
+    let mut n = 0_usize;
+    let mut push = |b: u8, n: &mut usize| {
+        if let Some(slot) = out.get_mut(*n) {
+            *slot = b;
+            *n = n.saturating_add(1);
+        }
+    };
+    if let Some(msg) = strerror_known(errnum) {
+        for &b in msg.iter().take_while(|b| **b != 0) {
+            push(b, &mut n);
+        }
+    } else {
+        for &b in b"Unknown error: " {
+            push(b, &mut n);
+        }
+        if errnum < 0 {
+            push(b'-', &mut n);
+        }
+        let mut digits = [0_u8; 10];
+        let mut v = errnum.unsigned_abs();
+        let mut d = 0_usize;
+        loop {
+            if let Some(slot) = digits.get_mut(d) {
+                *slot = b'0'.saturating_add(u8::try_from(v % 10).unwrap_or(0));
+            }
+            d = d.saturating_add(1);
+            v /= 10;
+            if v == 0 {
                 break;
             }
-            i = i.saturating_add(1);
         }
-        dst.add(63).write(0);
+        while d > 0 {
+            d = d.saturating_sub(1);
+            push(digits.get(d).copied().unwrap_or(b'0'), &mut n);
+        }
+    }
+    if let Some(slot) = out.get_mut(n) {
+        *slot = 0;
+    }
+    n
+}
+
+/// C `strerror` → nlist `_strerror` (one static buffer, as on Darwin).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn strerror(errnum: c_int) -> *mut c_char {
+    static mut BUF: [u8; 64] = [0; 64];
+    let mut text = [0_u8; 64];
+    let n = strerror_text(errnum, &mut text);
+    // SAFETY: single static buffer, like classic `strerror`.
+    unsafe {
+        let dst = core::ptr::addr_of_mut!(BUF).cast::<u8>();
+        core::ptr::copy_nonoverlapping(text.as_ptr(), dst, n.saturating_add(1).min(64));
         dst.cast()
     }
 }
@@ -292,12 +384,10 @@ pub(crate) unsafe extern "C" fn strerror_r(
     if buf.is_null() || buflen == 0 {
         return 22; // EINVAL
     }
-    let msg = strerror_msg(errnum);
-    // Message length excluding trailing NUL.
-    let mut msg_len = 0_usize;
-    while msg.get(msg_len).copied().unwrap_or(0) != 0 {
-        msg_len = msg_len.saturating_add(1);
-    }
+    let mut msg_buf = [0_u8; 64];
+    let msg_len = strerror_text(errnum, &mut msg_buf);
+    let msg = &msg_buf;
+    let unknown = strerror_known(errnum).is_none();
     if buflen <= msg_len {
         // Truncate and NUL-terminate; report ERANGE (34 on Darwin).
         unsafe {
@@ -321,7 +411,9 @@ pub(crate) unsafe extern "C" fn strerror_r(
         }
         buf.add(msg_len).write(0);
     }
-    0
+    // Darwin reports EINVAL (with the "Unknown error: N" text) for numbers it
+    // has no message for.
+    if unknown { 22 } else { 0 }
 }
 
 /// Darwin `memset_pattern16` → nlist `_memset_pattern16`.

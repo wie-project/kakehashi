@@ -244,11 +244,11 @@ ___assert_rtn	unreviewed
 ___chkstk_darwin	unreviewed		
 ___cxa_allocate_exception	unreviewed		
 ___cxa_atexit	real	Itanium C++ ABI 3.3.5; oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
-___cxa_finalize	real	Itanium C++ ABI 3.3.5; oracle:atexit. Runs and removes one library's handlers (all when null)	oracle:atexit
 ___cxa_begin_catch	unreviewed		
 ___cxa_call_unexpected	unreviewed		
 ___cxa_demangle	unreviewed		
 ___cxa_end_catch	unreviewed		
+___cxa_finalize	real	Itanium C++ ABI 3.3.5; oracle:atexit. Runs and removes one library's handlers (all when null)	oracle:atexit
 ___cxa_free_exception	unreviewed		
 ___cxa_guard_abort	unreviewed		
 ___cxa_guard_acquire	unreviewed		
@@ -423,8 +423,9 @@ _dyld_stub_binder	unreviewed
 _endpwent	unreviewed		
 _endutxent	soft-stub	trivial body empty	
 _environ	unreviewed		
-_err	unreviewed		
-_errx	unreviewed		
+_err	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_errc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_errx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _execl	unreviewed		
 _execlp	unreviewed		
 _execv	unreviewed		
@@ -638,9 +639,10 @@ _memset	unreviewed
 _memset_pattern16	unreviewed		
 _memset_s	unreviewed		
 _mkdir	unreviewed		
-_mkdtemp	unreviewed		
+_mkdtemp	real	man:mkdtemp(3); oracle:errmsg. Mode 0700	oracle:errmsg
 _mkpath_np	unreviewed		
-_mkstemp	unreviewed		
+_mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
+_mktemp	real	man:mktemp(3); oracle:errmsg. Replaces trailing X, name must not exist	oracle:errmsg
 _mktime	unreviewed		
 _mlock	soft-stub	soft success; pages stay resident on host	
 _mmap	unreviewed		
@@ -731,6 +733,7 @@ _pthread_getspecific	unreviewed
 _pthread_join	unreviewed		
 _pthread_key_create	partial	man:pthread_key_create(3); oracle:tlv. Destructors run at thread exit (4 rounds, after thread-locals); the main thread does not run them at exit; 64 keys	oracle:tlv
 _pthread_key_delete	unreviewed		
+_pthread_kill	partial	man:pthread_kill(3); oracle:sigfault. Only the calling thread (via raise); other threads return ENOTSUP	oracle:sigfault
 _pthread_mutex_destroy	unreviewed		
 _pthread_mutex_init	unreviewed		
 _pthread_mutex_lock	unreviewed		
@@ -745,7 +748,6 @@ _pthread_rwlock_init	unreviewed
 _pthread_rwlock_rdlock	unreviewed		
 _pthread_rwlock_unlock	unreviewed		
 _pthread_rwlock_wrlock	unreviewed		
-_pthread_kill	partial	man:pthread_kill(3); oracle:sigfault. Only the calling thread (via raise); other threads return ENOTSUP	oracle:sigfault
 _pthread_self	unreviewed		
 _pthread_setcancelstate	unreviewed		
 _pthread_setcanceltype	unreviewed		
@@ -848,8 +850,8 @@ _strcoll	unreviewed
 _strcpy	unreviewed		
 _strcspn	unreviewed		
 _strdup	unreviewed		
-_strerror	unreviewed		
-_strerror_r	unreviewed		
+_strerror	real	man:strerror(3); oracle:errmsg. Full Darwin table 0..107 recorded on macOS; "Unknown error: N" otherwise	oracle:errmsg
+_strerror_r	real	man:strerror_r(3); oracle:errmsg. Same table; ERANGE for a short buffer, EINVAL for unknown numbers	oracle:errmsg
 _strftime	unreviewed		
 _strlcat	unreviewed		
 _strlcpy	unreviewed		
@@ -884,6 +886,7 @@ _tcgetattr	unreviewed
 _tcgetpgrp	unreviewed		
 _tcsetattr	unreviewed		
 _tcsetpgrp	unreviewed		
+_tempnam	partial	man:tempnam(3); oracle:errmsg. dir argument, then $TMPDIR, then /var/tmp	oracle:errmsg
 _tgetent	unreviewed		
 _tgetflag	unreviewed		
 _tgetnum	unreviewed		
@@ -892,6 +895,8 @@ _tgoto	unreviewed
 _time	unreviewed		
 _times	unreviewed		
 _timespec_get	unreviewed		
+_tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen "w+"	oracle:errmsg
+_tmpnam	partial	man:tmpnam(3); oracle:errmsg. Name under /var/tmp/tmp.XXXXXX (static buffer when null)	oracle:errmsg
 _tolower	unreviewed		
 _towctrans	unreviewed		
 _towlower	unreviewed		
@@ -916,8 +921,9 @@ _uuid_generate_random	unreviewed
 _uuid_unparse	unreviewed		
 _uuid_unparse_upper	unreviewed		
 _vasprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_verr	unreviewed		
-_verrx	unreviewed		
+_verr	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_verrc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_verrx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _vfork	unreviewed		
 _vfprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vm_allocate	unreviewed		
@@ -929,14 +935,16 @@ _vprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, posit
 _vsnprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf
-_vwarn	unreviewed		
-_vwarnx	unreviewed		
+_vwarn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_vwarnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_vwarnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _wait	unreviewed		
 _wait3	unreviewed		
 _wait4	unreviewed		
 _waitpid	unreviewed		
-_warn	unreviewed		
-_warnx	unreviewed		
+_warn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_warnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
+_warnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _wcscat	unreviewed		
 _wcschr	unreviewed		

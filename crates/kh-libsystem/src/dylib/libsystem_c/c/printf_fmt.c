@@ -1041,91 +1041,120 @@ void __assert_rtn(const char *func, const char *file, int line,
 extern void _exit(int) __attribute__((noreturn));
 extern int *__error(void);
 
-static void err_write(const char *pfx, const char *fmt, va_list ap, int with_errno) {
-  char buf[1024];
+extern const char *getprogname(void);
+extern char *strerror(int);
+extern void exit(int) __attribute__((noreturn));
+extern void *malloc(size_t);
+extern void free(void *);
+
+static size_t err_len(const char *s) {
   size_t n = 0;
-  const char *p = pfx ? pfx : "tool";
-  while (*p && n + 1 < sizeof(buf))
-    buf[n++] = *p++;
-  if (fmt && *fmt) {
-    if (n + 2 < sizeof(buf)) {
-      buf[n++] = ':';
-      buf[n++] = ' ';
-    }
-    int m = vsnprintf_impl(buf + n, sizeof(buf) - n, fmt, ap);
-    if (m > 0) {
-      size_t add = (size_t)m;
-      if (add >= sizeof(buf) - n)
-        add = sizeof(buf) - n - 1;
-      n += add;
-    }
-  }
-  if (with_errno) {
-    int *ep = __error();
-    int e = ep ? *ep : 0;
-    const char *es = "error";
-    /* Soft short errno tag (no full strerror table yet). */
-    if (e == 2)
-      es = "No such file or directory";
-    else if (e == 13)
-      es = "Permission denied";
-    else if (e == 17)
-      es = "File exists";
-    else if (e == 22)
-      es = "Invalid argument";
-    if (n + 2 < sizeof(buf)) {
-      buf[n++] = ':';
-      buf[n++] = ' ';
-    }
-    while (*es && n + 1 < sizeof(buf))
-      buf[n++] = *es++;
-  }
-  if (n + 1 < sizeof(buf))
-    buf[n++] = '\n';
-  (void)write(2, buf, n);
+  while (s[n]) n++;
+  return n;
 }
 
-void vwarn(const char *fmt, va_list ap) { err_write("ar", fmt, ap, 1); }
-void vwarnx(const char *fmt, va_list ap) { err_write("ar", fmt, ap, 0); }
+/* "<prog>: [<message>][: <strerror(code)>]\n" in one write(2); no length limit. */
+static void err_emit(const char *fmt, va_list ap, int use_code, int code) {
+  const char *prog = getprogname();
+  const char *es = use_code ? strerror(code) : 0;
+  size_t pl = err_len(prog), el = es ? err_len(es) : 0;
+  va_list ap2;
+  va_copy(ap2, ap);
+  int m = fmt ? vsnprintf_impl(0, 0, fmt, ap2) : 0;
+  va_end(ap2);
+  size_t ml = m > 0 ? (size_t)m : 0;
+  size_t total = pl + 2 + ml + (es ? (fmt ? 2 : 0) + el : 0) + 1;
+  char stack[512];
+  char *buf = total + 1 <= sizeof stack ? stack : (char *)malloc(total + 1);
+  if (!buf) return;
+  size_t n = 0;
+  for (size_t i = 0; i < pl; i++) buf[n++] = prog[i];
+  buf[n++] = ':';
+  buf[n++] = ' ';
+  if (fmt) {
+    vsnprintf_impl(buf + n, ml + 1, fmt, ap);
+    n += ml;
+  }
+  if (es) {
+    if (fmt) {
+      buf[n++] = ':';
+      buf[n++] = ' ';
+    }
+    for (size_t i = 0; i < el; i++) buf[n++] = es[i];
+  }
+  buf[n++] = '\n';
+  (void)write(2, buf, n);
+  if (buf != stack) free(buf);
+}
+
+void vwarnc(int code, const char *fmt, va_list ap) { err_emit(fmt, ap, 1, code); }
+void vwarn(const char *fmt, va_list ap) {
+  int e = *__error();
+  err_emit(fmt, ap, 1, e);
+}
+void vwarnx(const char *fmt, va_list ap) { err_emit(fmt, ap, 0, 0); }
 
 void warn(const char *fmt, ...) {
+  int e = *__error();
   va_list ap;
   va_start(ap, fmt);
-  vwarn(fmt, ap);
+  err_emit(fmt, ap, 1, e);
+  va_end(ap);
+}
+
+void warnc(int code, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  err_emit(fmt, ap, 1, code);
   va_end(ap);
 }
 
 void warnx(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  vwarnx(fmt, ap);
+  err_emit(fmt, ap, 0, 0);
   va_end(ap);
+}
+
+void verrc(int eval, int code, const char *fmt, va_list ap) {
+  err_emit(fmt, ap, 1, code);
+  exit(eval);
 }
 
 void verr(int eval, const char *fmt, va_list ap) {
-  err_write("ar", fmt, ap, 1);
-  _exit(eval);
+  int e = *__error();
+  err_emit(fmt, ap, 1, e);
+  exit(eval);
 }
 
 void verrx(int eval, const char *fmt, va_list ap) {
-  err_write("ar", fmt, ap, 0);
-  _exit(eval);
+  err_emit(fmt, ap, 0, 0);
+  exit(eval);
 }
 
 void err(int eval, const char *fmt, ...) {
+  int e = *__error();
   va_list ap;
   va_start(ap, fmt);
-  verr(eval, fmt, ap);
+  err_emit(fmt, ap, 1, e);
   va_end(ap);
-  _exit(eval);
+  exit(eval);
+}
+
+void errc(int eval, int code, const char *fmt, ...) {
+  va_list ap;
+  va_start(ap, fmt);
+  err_emit(fmt, ap, 1, code);
+  va_end(ap);
+  exit(eval);
 }
 
 void errx(int eval, const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  verrx(eval, fmt, ap);
+  err_emit(fmt, ap, 0, 0);
   va_end(ap);
-  _exit(eval);
+  exit(eval);
 }
 
 /* ── Apple `_simple_vsprintf` (modern ld mach_o::Error) ─────────────────────

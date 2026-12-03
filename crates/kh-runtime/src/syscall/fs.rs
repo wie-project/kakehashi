@@ -302,11 +302,20 @@ pub(crate) fn handle_mkdir(args: SyscallArgs) -> SyscallResult {
     let Ok(host_path) = translate_path(&path) else {
         return SyscallResult::err(name, ENOENT);
     };
-    match std::fs::create_dir(&host_path) {
+    // The guest passes the mode in `x1`; the process umask applies as usual.
+    let mode = u32::try_from(args.x1 & 0o7777).unwrap_or(0o777);
+    let made = {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(mode).create(&host_path)
+    };
+    match made {
         Ok(()) => SyscallResult::ok(name, 0),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => SyscallResult::err(name, EEXIST),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => SyscallResult::err(name, ENOENT),
-        Err(_) => SyscallResult::err(name, EPERM),
+        Err(e) => match e.raw_os_error() {
+            Some(os) => SyscallResult::err(name, crate::errno::host_to_darwin(os)),
+            None => SyscallResult::err(name, EPERM),
+        },
     }
 }
 
