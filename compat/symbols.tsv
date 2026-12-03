@@ -299,7 +299,7 @@ __simple_sfree	unreviewed
 __simple_sresize	unreviewed		
 __simple_string	unreviewed		
 __simple_vsprintf	unreviewed		
-__tlv_atexit	soft-stub	no TLS dtor list yet. Rust std registers thread-local destructors at startup. Soft succ	
+__tlv_atexit	real	_tlv_atexit; oracle:tlv. Per-thread LIFO list in the guest TLS block; runs at thread return, pthread_exit and, for the main thread, at exit() before atexit handlers; nested registrations run; _exit skips	oracle:tlv
 __tlv_bootstrap	unreviewed		
 _abort	partial	man:abort(3); oracle:signals. Dies by SIGABRT; falls back to exit 134 if a guest handler is installed	oracle:signals
 _accept	unreviewed		
@@ -724,12 +724,12 @@ _pthread_cond_wait	unreviewed
 _pthread_create	unreviewed		
 _pthread_detach	unreviewed		
 _pthread_equal	unreviewed		
-_pthread_exit	unreviewed		
+_pthread_exit	real	man:pthread_exit(3); oracle:tlv. Ends only the calling thread (result reaches pthread_join); main thread: exit(0) after destructors	oracle:tlv
 _pthread_get_stackaddr_np	unreviewed		
 _pthread_get_stacksize_np	unreviewed		
 _pthread_getspecific	unreviewed		
 _pthread_join	unreviewed		
-_pthread_key_create	unreviewed		
+_pthread_key_create	partial	man:pthread_key_create(3); oracle:tlv. Destructors run at thread exit (4 rounds, after thread-locals); the main thread does not run them at exit; 64 keys	oracle:tlv
 _pthread_key_delete	unreviewed		
 _pthread_mutex_destroy	unreviewed		
 _pthread_mutex_init	unreviewed		

@@ -41,6 +41,8 @@ pub const GUEST_TLS_ALTSTACK_FLAGS_OFF: usize = 64;
 /// Set by signal delivery when a handler with `SA_RESTART` ran while a
 /// hypercall returned `EINTR`; the guest syscall stub then retries the call.
 pub const GUEST_TLS_RESTART_OFF: usize = 68;
+/// Head of the guest `_tlv_atexit` destructor list (guest-owned, zero at start).
+pub const GUEST_TLS_TLV_HEAD_OFF: usize = 72;
 
 /// Process-wide main guest TLS VA (for diagnostics / tests).
 static MAIN_GUEST_TLS: AtomicU64 = AtomicU64::new(0);
@@ -416,6 +418,8 @@ pub fn init_guest_tls_block(base: *mut u8, pthread_va: u64) {
             .write(0);
         // Freestanding lazily allocates the TSD array; start null.
         core::ptr::with_exposed_provenance_mut::<u64>(addr.saturating_add(GUEST_TLS_TSD_VALS_OFF))
+            .write(0);
+        core::ptr::with_exposed_provenance_mut::<u64>(addr.saturating_add(GUEST_TLS_TLV_HEAD_OFF))
             .write(0);
         // No alternate signal stack yet (Darwin `SS_DISABLE` = 4).
         core::ptr::with_exposed_provenance_mut::<u64>(

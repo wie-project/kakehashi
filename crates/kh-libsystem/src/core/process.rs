@@ -219,10 +219,93 @@ pub(crate) unsafe extern "C" fn cxa_finalize(dso: *mut c_void) {
     run_exit_handlers_for(dso);
 }
 
+// ── thread-local destructors (`_tlv_atexit`) ───────────────────────────────
+
+/// Guest TLS block magic and the slot holding the head of this thread's
+/// destructor list (`kh-runtime::thread::tls`).
+const TLS_MAGIC: u64 = 0x4B48_544C_5301;
+const TLS_TLV_HEAD_OFF: usize = 72;
+
+/// One registered thread-local destructor (newest first).
+#[repr(C)]
+struct TlvNode {
+    dtor: unsafe extern "C" fn(*mut c_void),
+    obj: *mut c_void,
+    next: *mut TlvNode,
+}
+
+/// Address of this thread's list-head slot (`None` without a guest TLS block).
+#[cfg(target_arch = "aarch64")]
+fn tlv_head_slot() -> Option<*mut usize> {
+    let tp: u64;
+    // SAFETY: pure register read.
+    unsafe { core::arch::asm!("mrs {}, tpidr_el0", out(reg) tp, options(nomem, nostack)) };
+    let base = usize::try_from(tp).ok().filter(|b| *b != 0)?;
+    // SAFETY: TPIDR is a guest TLS block (checked by magic) or the host TCB.
+    let magic = unsafe { core::ptr::with_exposed_provenance::<u64>(base).read_volatile() };
+    (magic == TLS_MAGIC)
+        .then(|| core::ptr::with_exposed_provenance_mut::<usize>(base.saturating_add(TLS_TLV_HEAD_OFF)))
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn tlv_head_slot() -> Option<*mut usize> {
+    None
+}
+
+/// `_tlv_atexit`: run `dtor(obj)` when the calling thread exits (newest first;
+/// the main thread runs them at `exit`). `false` when it cannot be recorded.
+pub(crate) unsafe fn register_tlv_dtor(
+    dtor: unsafe extern "C" fn(*mut c_void),
+    obj: *mut c_void,
+) -> bool {
+    let Some(slot) = tlv_head_slot() else {
+        return false;
+    };
+    // SAFETY: plain allocation, freed in `run_tlv_dtors`.
+    let node = unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<TlvNode>()) }
+        .cast::<TlvNode>();
+    if node.is_null() {
+        return false;
+    }
+    // SAFETY: `slot` is this thread's own TLS word; `node` is fresh.
+    unsafe {
+        let head = core::ptr::with_exposed_provenance_mut::<TlvNode>(slot.read_volatile());
+        node.write(TlvNode { dtor, obj, next: head });
+        slot.write_volatile(node.addr());
+    }
+    true
+}
+
+/// Runs and frees this thread's destructors, newest first. A destructor may
+/// register more; they run before this returns.
+pub(crate) fn run_tlv_dtors() {
+    let Some(slot) = tlv_head_slot() else {
+        return;
+    };
+    loop {
+        // SAFETY: the list is only touched by its own thread.
+        let node = unsafe { core::ptr::with_exposed_provenance_mut::<TlvNode>(slot.read_volatile()) };
+        if node.is_null() {
+            return;
+        }
+        // SAFETY: node was linked by `register_tlv_dtor`; unlink before the call.
+        let (dtor, obj) = unsafe {
+            slot.write_volatile((*node).next.addr());
+            let pair = ((*node).dtor, (*node).obj);
+            crate::kh_core::heap::free(node.cast());
+            pair
+        };
+        // SAFETY: registered by the guest.
+        unsafe { dtor(obj) };
+    }
+}
+
 /// C `exit`: run registered handlers (LIFO), then `_exit`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn exit(status: c_int) -> ! {
     trace::note_size(b"exit", usize::try_from(status.max(0)).unwrap_or(0));
+    // The exiting thread's thread-local destructors run before `atexit` handlers.
+    run_tlv_dtors();
     // `exit` called from a handler re-enters here and continues the drain.
     run_exit_handlers();
     // SAFETY: forward to Darwin `_exit`.

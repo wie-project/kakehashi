@@ -1,0 +1,18 @@
+{
+  "scenarios": [
+    {"scenario": "thread_dtors_before_join", "rc": 0, "output": "thread body\ndtor 2\ndtor 1\njoined ret=7\n", "exit": 0},
+    {"scenario": "thread_without_dtors", "rc": 0, "output": "thread body\njoined\n", "exit": 0},
+    {"scenario": "pthread_exit_runs_dtors", "rc": 0, "output": "dtor 5\njoined ret=9\n", "exit": 0},
+    {"scenario": "pthread_exit_does_not_end_process", "rc": 0, "output": "dtor 5\nmain still running\n", "exit": 0},
+    {"scenario": "nested_registration", "rc": 0, "output": "outer 1\ndtor 101\n", "exit": 0},
+    {"scenario": "key_and_tlv_order", "rc": 0, "output": "dtor 4\nkey 3\n", "exit": 0},
+    {"scenario": "key_destructor_only", "rc": 0, "output": "key 6\njoined\n", "exit": 0},
+    {"scenario": "five_dtors_order", "rc": 0, "output": "dtor 5\ndtor 4\ndtor 3\ndtor 2\ndtor 1\n", "exit": 0},
+    {"scenario": "same_object_twice", "rc": 0, "output": "same 1\nsame 1\n", "exit": 0},
+    {"scenario": "main_thread_return", "rc": 0, "output": "main body\ndtor 1\natexit\n", "exit": 0},
+    {"scenario": "main_thread_exit", "rc": 0, "output": "main body\ndtor 1\natexit\n", "exit": 0},
+    {"scenario": "main_pthread_exit", "rc": 0, "output": "main body\ndtor 1\natexit\n", "exit": 0},
+    {"scenario": "main_abort_skips", "rc": 0, "output": "main body\n", "exit": 0},
+    {"scenario": "two_threads_independent", "rc": 0, "output": "thread body\ndtor 2\ndtor 1\ndtor 5\ndtor 4\ndtor 3\ndtor 2\ndtor 1\n", "exit": 0}
+  ]
+}

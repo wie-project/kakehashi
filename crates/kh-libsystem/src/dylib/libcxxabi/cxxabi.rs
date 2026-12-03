@@ -456,17 +456,17 @@ pub(crate) unsafe extern "C" fn cxa_guard_abort(guard: *mut u64) {
     trace::note(b"[kh-libsystem] ___cxa_guard_abort\n");
 }
 
-/// `__tlv_atexit` → nlist `__tlv_atexit` (no TLS dtor list yet).
-///
-/// Rust std registers thread-local destructors at startup. Soft success is
-/// enough for single-shot CLIs (`rustup-init`); we do not run `dtor` at exit.
+/// `__tlv_atexit` → nlist `__tlv_atexit`: run `dtor(obj)` when the calling thread
+/// exits (what C++ `thread_local` and Rust `thread_local!` register).
 #[unsafe(export_name = "_tlv_atexit")]
 pub(crate) unsafe extern "C" fn tlv_atexit(
-    _dtor: Option<unsafe extern "C" fn(*mut c_void)>,
-    _obj: *mut c_void,
-    _mkey: *mut c_void,
-) -> c_int {
-    0
+    dtor: Option<unsafe extern "C" fn(*mut c_void)>,
+    obj: *mut c_void,
+) {
+    if let Some(d) = dtor {
+        // SAFETY: forwarded; a failed registration only skips the destructor.
+        let _ = unsafe { crate::kh_core::process::register_tlv_dtor(d, obj) };
+    }
 }
 
 /// `__cxa_atexit`: run `func(arg)` at `exit`, in reverse registration order

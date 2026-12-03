@@ -25,6 +25,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, incl. handler delivery) |
 | `sigfault` | `SIGSEGV`/`SIGBUS`/`SIGILL` handlers (signal and `si_code` as Darwin reports them, `si_addr`, `ucontext` registers and write-back, `siglongjmp` out), `sigaltstack` (limits, errors, `SS_ONSTACK`), `SA_ONSTACK`, stack-overflow recovery, handler masks, `si_code` of `kill`/`raise` | `replay-docker.sh sigfault` (28 scenarios) |
 | `sigrestart` | `SIGALRM` (setitimer) interrupting `read`, `waitpid`, `poll`, `select`, `nanosleep`, `sleep`, with and without `SA_RESTART`; handler runs before the call returns | `replay-docker.sh sigrestart` (10 scenarios) |
+| `tlv` | `_tlv_atexit` (C++ `thread_local` / Rust `thread_local!`) and pthread key destructors at thread return, `pthread_exit`, `exit`; order, nesting, main thread, `_exit` | `replay-docker.sh tlv` (14 scenarios) |
 | `spawnflags` | `POSIX_SPAWN_SETEXEC` (replaces the process, failure returns, exit status, file actions), `POSIX_SPAWN_START_SUSPENDED` (stopped until `SIGCONT`) | `replay-docker.sh spawnflags` (7 scenarios, 1 known diff: pid of a SETEXEC image) |
 | `spawn` | `posix_spawn` file actions on any fd, inheritance/CLOEXEC, CLOEXEC_DEFAULT, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
 

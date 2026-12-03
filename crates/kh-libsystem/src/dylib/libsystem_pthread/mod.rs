@@ -70,6 +70,8 @@ struct GuestTls {
     altstack_flags: u32,
     /// Restart request from signal delivery (`@ 68`), see `core::sys`.
     restart: u32,
+    /// Head of the `_tlv_atexit` destructor list (`@ 72`), see `core::process`.
+    tlv_head: usize,
 }
 
 /// Control block pointed to by guest `pthread_t`.
@@ -130,6 +132,14 @@ pub(crate) unsafe extern "C" fn kh_pthread_start(
         let f: StartFn = unsafe { core::mem::transmute(func) };
         ret = unsafe { f(arg) };
     }
+    unsafe { finish_thread(pthread, ret) }
+}
+
+/// Runs the thread-exit destructors (thread-locals first, then key
+/// destructors, up to 4 rounds), records the result and ends this host worker.
+unsafe fn finish_thread(pthread: *mut c_void, ret: *mut c_void) -> ! {
+    crate::kh_core::process::run_tlv_dtors();
+    run_key_destructors();
     if !pthread.is_null() {
         let t = pthread.cast::<KhThread>();
         // SAFETY: our create allocated this block.
@@ -897,6 +907,8 @@ pub(crate) unsafe extern "C" fn pthread_cond_signal(cond: *mut c_void) -> c_int 
 const MAX_KEYS: usize = 64;
 /// Next key id (1..=MAX_KEYS). Key 0 is invalid / deleted.
 static NEXT_KEY: AtomicUsize = AtomicUsize::new(1);
+/// Destructor address per key (0 = none), run at thread exit.
+static KEY_DTOR: [AtomicUsize; MAX_KEYS] = [const { AtomicUsize::new(0) }; MAX_KEYS];
 static KEY_LIVE: [AtomicBool; MAX_KEYS] = [const { AtomicBool::new(false) }; MAX_KEYS];
 /// Fallback when guest TLS is missing (early boot / no TPIDR). Not used once
 /// each thread has `GuestTls.tsd_vals`.
@@ -1002,7 +1014,7 @@ fn tsd_value_slot(idx: usize) -> Option<&'static AtomicUsize> {
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_key_create(
     key: *mut c_int,
-    _destructor: Option<unsafe extern "C" fn(*mut c_void)>,
+    destructor: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> c_int {
     if key.is_null() {
         return EINVAL;
@@ -1019,6 +1031,9 @@ pub(crate) unsafe extern "C" fn pthread_key_create(
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok()
         {
+            if let Some(d) = KEY_DTOR.get(idx) {
+                d.store(destructor.map_or(0, dtor_addr), Ordering::Release);
+            }
             // Clear fallback slot; per-thread arrays start zeroed on alloc.
             if let Some(v) = TSD_FALLBACK.get(idx) {
                 v.store(0, Ordering::Relaxed);
@@ -1043,6 +1058,9 @@ pub(crate) unsafe extern "C" fn pthread_key_delete(key: c_int) -> c_int {
     let idx = id.saturating_sub(1);
     if let Some(slot) = KEY_LIVE.get(idx) {
         slot.store(false, Ordering::Release);
+    }
+    if let Some(d) = KEY_DTOR.get(idx) {
+        d.store(0, Ordering::Release);
     }
     if let Some(v) = TSD_FALLBACK.get(idx) {
         v.store(0, Ordering::Relaxed);
@@ -1179,14 +1197,53 @@ pub(crate) unsafe extern "C" fn pthread_setcanceltype(_type_: c_int, oldtype: *m
     0
 }
 
-/// C `pthread_exit` → nlist `_pthread_exit` (main: process exit).
+/// Code address of a key destructor (stored as an integer in `KEY_DTOR`).
+#[allow(clippy::as_conversions, function_casts_as_integer)]
+fn dtor_addr(f: unsafe extern "C" fn(*mut c_void)) -> usize {
+    f as *const () as usize
+}
+
+/// Runs the key destructors for the calling thread (`PTHREAD_DESTRUCTOR_ITERATIONS` = 4).
+fn run_key_destructors() {
+    for _ in 0..4 {
+        let mut ran = false;
+        for idx in 0..MAX_KEYS {
+            let addr = KEY_DTOR.get(idx).map_or(0, |d| d.load(Ordering::Acquire));
+            if addr == 0 || !KEY_LIVE.get(idx).is_some_and(|s| s.load(Ordering::Acquire)) {
+                continue;
+            }
+            let Some(slot) = tsd_value_slot(idx) else {
+                continue;
+            };
+            let val = slot.swap(0, Ordering::AcqRel);
+            if val != 0 {
+                ran = true;
+                // SAFETY: the address was stored by `pthread_key_create`.
+                let f: unsafe extern "C" fn(*mut c_void) =
+                    unsafe { core::mem::transmute(addr) };
+                unsafe { f(core::ptr::with_exposed_provenance_mut(val)) };
+            }
+        }
+        if !ran {
+            break;
+        }
+    }
+}
+
+/// C `pthread_exit` → nlist `_pthread_exit`: ends the calling thread (with its
+/// destructors); on the main thread the process exits once it is done (`exit(0)`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_exit(retval: *mut c_void) -> ! {
-    let _ = retval;
-    // SAFETY: never returns.
-    unsafe {
-        crate::kh_core::process::exit_now(0);
+    let me = unsafe { pthread_self() };
+    if !me.is_null() {
+        let t = me.cast::<KhThread>();
+        // SAFETY: control block from our `pthread_create` (magic checked).
+        if unsafe { (*t).magic } == MAGIC {
+            unsafe { finish_thread(me, retval) }
+        }
     }
+    // SAFETY: never returns.
+    unsafe { crate::kh_core::process::exit(0) }
 }
 
 // ── attrs ───────────────────────────────────────────────────────────────────
@@ -1375,6 +1432,7 @@ pub(crate) unsafe extern "C" fn pthread_create(
         (*tsd).altstack_size = 0;
         (*tsd).altstack_flags = 4; // SS_DISABLE
         (*tsd).restart = 0;
+        (*tsd).tlv_head = 0;
 
         (*t).magic = MAGIC;
         (*t).done = AtomicU32::new(0);
