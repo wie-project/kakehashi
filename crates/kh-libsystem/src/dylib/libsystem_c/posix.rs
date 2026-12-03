@@ -1084,10 +1084,50 @@ pub(crate) unsafe extern "C" fn crypt(_key: *const c_char, salt: *const c_char) 
     unsafe { OUT.as_mut_ptr().cast() }
 }
 
-/// C `alarm` → nlist `_alarm` (no real SIGALRM; remaining time always 0).
+/// Private hypercall number for `nanosleep` (`kh-runtime::syscall::table`).
+const SYS_NANOSLEEP: u32 = 0x4B4A_0001;
+/// BSD `setitimer` / `getitimer`.
+const SYS_SETITIMER: u32 = 83;
+const SYS_GETITIMER: u32 = 86;
+
+/// C `setitimer` → nlist `_setitimer` (real interval timers).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn alarm(_seconds: u32) -> u32 {
-    0
+pub(crate) unsafe extern "C" fn setitimer(
+    which: c_int,
+    value: *const c_void,
+    ovalue: *mut c_void,
+) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall3(
+            SYS_SETITIMER,
+            u64::from(which.cast_unsigned()),
+            value as u64,
+            ovalue as u64,
+        )
+    })
+}
+
+/// C `getitimer` → nlist `_getitimer`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getitimer(which: c_int, value: *mut c_void) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall2(SYS_GETITIMER, u64::from(which.cast_unsigned()), value as u64)
+    })
+}
+
+/// C `alarm` → nlist `_alarm`: one-shot `ITIMER_REAL`; returns the seconds that
+/// were left on the previous alarm (rounded up).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn alarm(seconds: u32) -> u32 {
+    // struct itimerval { interval{sec, usec+pad}, value{sec, usec+pad} }
+    let new: [i64; 4] = [0, 0, i64::from(seconds), 0];
+    let mut old = [0_i64; 4];
+    if unsafe { setitimer(0, new.as_ptr().cast(), old.as_mut_ptr().cast()) } != 0 {
+        return 0;
+    }
+    let left = old[2].max(0);
+    let left = if old[3] & 0xffff_ffff > 0 { left + 1 } else { left };
+    u32::try_from(left).unwrap_or(u32::MAX)
 }
 
 /// C `setpriority` → nlist `_setpriority` (soft success).
@@ -1942,40 +1982,18 @@ pub(crate) unsafe extern "C" fn sched_yield() -> c_int {
     0
 }
 
-/// C `usleep` → nlist `_usleep` (yield-based soft sleep for curl G3 cleanup).
+/// C `usleep` → nlist `_usleep`: sleeps; `-1` with `EINTR` when a signal
+/// handler interrupted it.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn usleep(usec: u32) -> c_int {
-    // Soft: yield a few times proportional to usec (not wall-accurate).
-    let spins = usec.saturating_div(1000).clamp(1, 50);
-    for _ in 0..spins {
-        let _ = unsafe { sys::helper0(crate::kh_core::helpers::KH_HELPER_YIELD) };
-    }
-    0
+    let ts: [i64; 2] = [i64::from(usec / 1_000_000), i64::from(usec % 1_000_000) * 1000];
+    unsafe { nanosleep(ts.as_ptr().cast(), core::ptr::null_mut()) }
 }
 
-/// C `nanosleep` → nlist `_nanosleep` (soft; advances *rem = 0).
+/// C `nanosleep` → nlist `_nanosleep`; `rem` gets the unslept time on `EINTR`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn nanosleep(req: *const c_void, rem: *mut c_void) -> c_int {
-    if req.is_null() {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    // timespec: sec i64 + nsec i64
-    let p = req.cast::<i64>();
-    let sec = unsafe { p.read() };
-    let nsec = unsafe { p.add(1).read() };
-    let usec = sec
-        .saturating_mul(1_000_000)
-        .saturating_add(nsec.saturating_div(1000))
-        .clamp(0, 50_000);
-    let _ = unsafe { usleep(u32::try_from(usec).unwrap_or(1)) };
-    if !rem.is_null() {
-        unsafe {
-            rem.cast::<i64>().write(0);
-            rem.cast::<i64>().add(1).write(0);
-        }
-    }
-    0
+    ret_c_int(unsafe { sys::syscall2(SYS_NANOSLEEP, req as u64, rem as u64) })
 }
 
 /// C `getdtablesize` → nlist `_getdtablesize` (same ceiling as `_SC_OPEN_MAX`).

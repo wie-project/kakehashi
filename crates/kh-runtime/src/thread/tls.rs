@@ -38,6 +38,9 @@ pub const GUEST_TLS_ALTSTACK_SP_OFF: usize = 48;
 pub const GUEST_TLS_ALTSTACK_SIZE_OFF: usize = 56;
 /// See [`GUEST_TLS_ALTSTACK_SP_OFF`].
 pub const GUEST_TLS_ALTSTACK_FLAGS_OFF: usize = 64;
+/// Set by signal delivery when a handler with `SA_RESTART` ran while a
+/// hypercall returned `EINTR`; the guest syscall stub then retries the call.
+pub const GUEST_TLS_RESTART_OFF: usize = 68;
 
 /// Process-wide main guest TLS VA (for diagnostics / tests).
 static MAIN_GUEST_TLS: AtomicU64 = AtomicU64::new(0);

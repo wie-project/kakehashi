@@ -23,9 +23,9 @@
 //! block.
 //!
 //! Known limits: a handler for a signal that arrived inside a hypercall sees
-//! only pc/sp/lr in its `ucontext` and cannot change them; a guest
-//! `SA_RESTART` makes the host restart the interrupted syscall, so delivery
-//! waits until that syscall returns; `siglongjmp` out of a deferred handler
+//! only pc/sp/lr in its `ucontext` and cannot change them; `SA_RESTART` handlers run when the interrupted hypercall returns `EINTR`; the
+//! guest syscall stub then retries the calls Darwin restarts (`core::sys`);
+//! `siglongjmp` out of a deferred handler
 //! leaves the handler mask applied; the fault signal is not shown as blocked
 //! inside its own handler; NEON state is not part of the `ucontext`.
 #![allow(unsafe_code)]
@@ -41,7 +41,7 @@ const NSIG: usize = 32;
 
 /// Darwin `sa_flags` we honour.
 const DARWIN_SA_ONSTACK: i32 = 0x1;
-const DARWIN_SA_RESTART: i32 = 0x2;
+pub(crate) const DARWIN_SA_RESTART: i32 = 0x2;
 const DARWIN_SA_RESETHAND: i32 = 0x4;
 const DARWIN_SA_NOCLDSTOP: i32 = 0x8;
 const DARWIN_SA_NODEFER: i32 = 0x10;
@@ -90,10 +90,10 @@ pub fn install(dsig: i32, host_sig: i32, handler: u64, mask: u32, flags: i32) ->
         return Ok(());
     }
 
+    // Never `SA_RESTART` on the host: an interrupted syscall must return `EINTR`
+    // so the handler runs *before* the call is retried. The guest syscall stub
+    // does the retry (see `kh_sig_deliver`) for `SA_RESTART` handlers.
     let mut host_flags = libc::SA_SIGINFO;
-    if flags & DARWIN_SA_RESTART != 0 {
-        host_flags |= libc::SA_RESTART;
-    }
     if flags & DARWIN_SA_RESETHAND != 0 {
         host_flags |= libc::SA_RESETHAND;
     }
@@ -207,7 +207,7 @@ mod imp {
     };
     use crate::syscall::signum::{darwin_sig_to_host, host_sig_to_darwin};
     use crate::thread::tls::{
-        GUEST_TLS_ALT_TOP_OFF, GUEST_TLS_ALTSTACK_FLAGS_OFF, GUEST_TLS_ALTSTACK_SIZE_OFF,
+        GUEST_TLS_RESTART_OFF, GUEST_TLS_ALT_TOP_OFF, GUEST_TLS_ALTSTACK_FLAGS_OFF, GUEST_TLS_ALTSTACK_SIZE_OFF,
         GUEST_TLS_ALTSTACK_SP_OFF, GUEST_TLS_MAGIC,
     };
     use std::sync::atomic::Ordering;
@@ -366,6 +366,24 @@ mod imp {
         let sp = unsafe { (*ctx.cast::<libc::ucontext_t>()).uc_mcontext.sp };
         let low = alt_top.saturating_sub(crate::thread::HOST_ALT_STACK_BYTES);
         !(alt_top != 0 && sp > low && sp <= alt_top)
+    }
+
+    /// Whether the guest handler for `idx` was installed with `SA_RESTART`.
+    pub(super) fn wants_restart(idx: usize) -> bool {
+        FLAGS
+            .get(idx)
+            .is_some_and(|f| i32::from_ne_bytes(f.load(Ordering::Relaxed).to_ne_bytes()) & super::DARWIN_SA_RESTART != 0)
+    }
+
+    /// Tells the guest syscall stub whether to retry the interrupted call.
+    pub(super) fn set_restart(on: bool) {
+        if let Some(tls) = guest_tls_addr() {
+            // SAFETY: slot inside the guest TLS block (`thread::tls`).
+            unsafe {
+                core::ptr::with_exposed_provenance_mut::<u32>(tls + GUEST_TLS_RESTART_OFF)
+                    .write_volatile(u32::from(on));
+            }
+        }
     }
 
     /// `(base, size, flags)` of the thread's guest `sigaltstack`.
@@ -684,14 +702,20 @@ use imp::host_handler;
 /// guest's return address and stack pointer at the hypercall site.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 #[unsafe(no_mangle)]
-pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64) {
+pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64, ret: u64, err: u64) {
     let pending = KH_SIG_PENDING.swap(0, Ordering::AcqRel);
+    // The hypercall that is returning was interrupted (`EINTR`)?
+    let interrupted = err != 0 && ret == 4;
+    let mut restart = interrupted;
     for idx in 1..NSIG {
         let Some(bit) = u32::try_from(idx).ok().and_then(|i| 1_u32.checked_shl(i)) else {
             continue;
         };
         if pending & bit == 0 {
             continue;
+        }
+        if !imp::wants_restart(idx) {
+            restart = false;
         }
         imp::call_guest(&imp::Delivery {
             idx,
@@ -707,6 +731,9 @@ pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64) {
             pc: lr,
             sp,
         });
+    }
+    if interrupted {
+        imp::set_restart(restart);
     }
 }
 
@@ -727,6 +754,7 @@ kh_sig_check_ret:
     sub sp, sp, #32
     stp x29, x30, [sp, #0]
     stp x0, x1, [sp, #16]
+    ldp x2, x3, [sp, #16]
     mov x0, x30
     add x1, sp, #32
     bl kh_sig_deliver

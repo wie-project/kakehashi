@@ -306,7 +306,7 @@ _accept	unreviewed
 _access	unreviewed		
 _add_history	soft-stub	trivial body empty	
 _adler32	unreviewed		
-_alarm	soft-stub	no real SIGALRM; remaining time always 0	
+_alarm	partial	man:alarm(3). One-shot ITIMER_REAL, returns the rounded-up remainder; exercised through sleep/setitimer only	oracle:sigrestart
 _analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success	
 _arc4random	unreviewed		
 _arc4random_buf	unreviewed		
@@ -502,7 +502,7 @@ _getgroups	unreviewed
 _gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
 _gethostname	unreviewed		
 _getifaddrs	unreviewed		
-_getitimer	unreviewed		
+_getitimer	partial	man:getitimer(2). Real host timer; exercised through alarm/setitimer only	oracle:sigrestart
 _getline	unreviewed		
 _getlogin	unreviewed		
 _getmode	unreviewed		
@@ -647,7 +647,7 @@ _mmap	unreviewed
 _modf	unreviewed		
 _mprotect	unreviewed		
 _munmap	unreviewed		
-_nanosleep	unreviewed		
+_nanosleep	real	man:nanosleep(2); oracle:sigrestart. Really sleeps; EINTR with the unslept time in rem	oracle:sigrestart
 _nextwctype	unreviewed		
 _nl_langinfo	unreviewed		
 _nl_langinfo_l	unreviewed		
@@ -804,7 +804,7 @@ _sendmsg	unreviewed
 _sendto	unreviewed		
 _setcontext	unreviewed		
 _setenv	unreviewed		
-_setitimer	soft-stub	C setitimer → soft success no real interval timers. Apple git clone uses this for the progress ticker; missi	
+_setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PROF on the host (SIGALRM/SIGVTALRM/SIGPROF)	oracle:sigrestart
 _setjmp	unreviewed		
 _setlocale	partial	man:setlocale(3); oracle:wide. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, ISO8859-1, C) and LC_NUMERIC take effect; other charsets (CP1251, KOI8-R, EUC, ...) are refused; LC_COLLATE/MONETARY/TIME/MESSAGES keep their name but use C data	oracle:wide
 _setmode	unreviewed		
@@ -820,7 +820,7 @@ _setvbuf	soft-stub	no buffering
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
-_sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:signals. Handlers for all catchable signals incl. SEGV/BUS/ILL/FPE (Darwin signal+si_code translated), SA_ONSTACK, real ucontext (edits written back). Gaps: SA_RESTART defers the handler until the interrupted syscall returns; the fault signal is not shown blocked inside its own handler; no NEON state in ucontext; SIGTRAP is reserved for the translator (EPERM)	oracle:sigfault; oracle:signals
+_sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals. Handlers for all catchable signals incl. SEGV/BUS/ILL/FPE (Darwin signal+si_code translated), SA_ONSTACK, SA_RESTART (read/write/wait4/accept/... retried after the handler; poll/select/nanosleep stay EINTR), real ucontext. Gaps: the fault signal is not shown blocked inside its own handler; no NEON state in ucontext; SIGTRAP is reserved for the translator (EPERM); a signal that arrives just before a blocking call starts is delivered after it	oracle:sigfault; oracle:sigrestart; oracle:signals
 _sigaddset	unreviewed		
 _sigaltstack	real	man:sigaltstack(2); oracle:sigfault. Per-thread stack in the guest TLS block; ENOMEM/EINVAL/EPERM as on Darwin; SS_ONSTACK reported inside a handler	oracle:sigfault
 _sigdelset	unreviewed		
@@ -831,7 +831,7 @@ _siglongjmp	real	man:siglongjmp(3); oracle:sigfault. Restores the mask, also out
 _signal	partial	man:signal(3); header:signal.h; oracle:sigfault, oracle:signals. Via sigaction; same gaps	oracle:sigfault; oracle:signals
 _sigprocmask	partial	man:sigprocmask(2); oracle:sigfault. Reports the real thread mask (handler masks visible); fault signals are never blocked on the host	oracle:sigfault; oracle:signals
 _sigsetjmp	real	man:sigsetjmp(3); oracle:sigfault. Saves/restores the mask (used across fault handlers)	oracle:sigfault
-_sleep	unreviewed		
+_sleep	real	man:sleep(3); oracle:sigrestart. Really sleeps; returns the remaining seconds rounded up after a handler	oracle:sigrestart
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _socket	unreviewed		
 _socketpair	unreviewed		
@@ -908,7 +908,7 @@ _ungetwc	unreviewed
 _unlink	unreviewed		
 _unsetenv	unreviewed		
 _uselocale	soft-stub	no thread locales; return null	
-_usleep	unreviewed		
+_usleep	partial	man:usleep(3). Really sleeps (was a no-op yield); -1/EINTR after a handler	oracle:sigrestart
 _utime	soft-stub	soft success; Apple git add index refresh. Older libc API struct utimbuf *; siblings utimes	
 _utimensat	soft-stub	soft success; mtime not applied	
 _utimes	soft-stub	soft success; curl -R / --remote-time	

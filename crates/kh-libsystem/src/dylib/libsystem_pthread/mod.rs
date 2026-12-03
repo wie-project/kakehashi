@@ -68,7 +68,8 @@ struct GuestTls {
     altstack_sp: u64,
     altstack_size: u64,
     altstack_flags: u32,
-    pad2: u32,
+    /// Restart request from signal delivery (`@ 68`), see `core::sys`.
+    restart: u32,
 }
 
 /// Control block pointed to by guest `pthread_t`.
@@ -1373,7 +1374,7 @@ pub(crate) unsafe extern "C" fn pthread_create(
         (*tsd).altstack_sp = 0;
         (*tsd).altstack_size = 0;
         (*tsd).altstack_flags = 4; // SS_DISABLE
-        (*tsd).pad2 = 0;
+        (*tsd).restart = 0;
 
         (*t).magic = MAGIC;
         (*t).done = AtomicU32::new(0);

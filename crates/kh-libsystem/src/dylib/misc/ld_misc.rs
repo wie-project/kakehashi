@@ -29,17 +29,20 @@ use crate::kh_core::heap::malloc;
 
 const EINVAL: i32 = 22;
 
-/// C `sleep` → nlist `_sleep` (seconds).
+/// C `sleep` → nlist `_sleep`: returns the seconds left (rounded up) when a
+/// signal handler cut the sleep short.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sleep(seconds: u32) -> u32 {
-    // nanosleep soft via usleep loop if available.
-    let mut left = seconds;
-    while left > 0 {
-        // usleep max ~1s chunks
-        let _ = unsafe { crate::dylib::libsystem_c::posix::usleep(1_000_000) };
-        left = left.saturating_sub(1);
+    let ts: [i64; 2] = [i64::from(seconds), 0];
+    let mut rem = [0_i64; 2];
+    let rc = unsafe {
+        crate::dylib::libsystem_c::posix::nanosleep(ts.as_ptr().cast(), rem.as_mut_ptr().cast())
+    };
+    if rc == 0 {
+        return 0;
     }
-    0
+    let left = rem[0].max(0) + i64::from(rem[1] > 0);
+    u32::try_from(left).unwrap_or(u32::MAX)
 }
 
 /// C `truncate`.

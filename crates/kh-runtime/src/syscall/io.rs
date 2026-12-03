@@ -7,6 +7,7 @@ use super::fd::{guest_to_host_fd, read_host_fd, write_host_fd};
 
 /// Darwin `EAGAIN`.
 const DARWIN_EAGAIN: i64 = 35;
+const DARWIN_EINTR: i64 = 4;
 
 /// `write`.
 pub(crate) fn handle_write(args: SyscallArgs) -> SyscallResult {
@@ -143,10 +144,12 @@ fn write_slice(
             Err(e) => {
                 let os = e.raw_os_error().unwrap_or(0);
                 if os == libc::EAGAIN || os == libc::EWOULDBLOCK {
-                    if !crate::process::fd_guest_nonblock(gfd)
-                        && crate::host::poll_fd_writable(host_fd, -1)
-                    {
-                        continue;
+                    if !crate::process::fd_guest_nonblock(gfd) {
+                        match crate::host::poll_fd_writable_intr(host_fd) {
+                            None => return SyscallResult::err(name, DARWIN_EINTR),
+                            Some(true) => continue,
+                            Some(false) => {}
+                        }
                     }
                     return SyscallResult::err(name, DARWIN_EAGAIN);
                 }
@@ -352,10 +355,12 @@ fn read_into(
                 if os == libc::EAGAIN || os == libc::EWOULDBLOCK {
                     // Guest-blocking FD: wait for data (git notify-pipe / helper
                     // stdin). Guest-nonblock (curl multi / sockets): EAGAIN.
-                    if !crate::process::fd_guest_nonblock(gfd)
-                        && crate::host::poll_fd_readable(host_fd, -1)
-                    {
-                        continue;
+                    if !crate::process::fd_guest_nonblock(gfd) {
+                        match crate::host::poll_fd_readable_intr(host_fd) {
+                            None => return SyscallResult::err(name, DARWIN_EINTR),
+                            Some(true) => continue,
+                            Some(false) => {}
+                        }
                     }
                     tracing::debug!(gfd, "read EAGAIN");
                     return SyscallResult::err(name, DARWIN_EAGAIN);

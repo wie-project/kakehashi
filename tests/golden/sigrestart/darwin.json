@@ -1,0 +1,14 @@
+{
+  "scenarios": [
+    {"scenario": "read_restart", "rc": 0, "output": "read=1 errno=0 hits=1\n", "exit": 0},
+    {"scenario": "read_norestart", "rc": 0, "output": "read=-1 errno=4 hits=1\n", "exit": 0},
+    {"scenario": "waitpid_restart", "rc": 0, "output": "waitpid_ok=1 errno=0 hits=1\n", "exit": 0},
+    {"scenario": "waitpid_norestart", "rc": 0, "output": "waitpid_ok=0 errno=4 hits=1\n", "exit": 0},
+    {"scenario": "poll_restart", "rc": 0, "output": "poll=-1 errno=4 hits=1\n", "exit": 0},
+    {"scenario": "select_restart", "rc": 0, "output": "select=-1 errno=4 hits=1\n", "exit": 0},
+    {"scenario": "nanosleep_restart", "rc": 0, "output": "nanosleep=-1 errno=4 hits=1 rem_positive=1\n", "exit": 0},
+    {"scenario": "sleep_returns_remaining", "rc": 0, "output": "left=3 hits=1\n", "exit": 0},
+    {"scenario": "handler_runs_before_return", "rc": 0, "output": "hits=1 waited_for_writer=1\n", "exit": 0},
+    {"scenario": "mixed_flags", "rc": 0, "output": "first=-1 errno=4 second=1 hits=1\n", "exit": 0}
+  ]
+}

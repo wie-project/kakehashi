@@ -272,6 +272,62 @@ pub fn blocked_signals() -> Option<Vec<i32>> {
     }
 }
 
+/// `(interval_sec, interval_usec, value_sec, value_usec)` of an interval timer.
+pub type ItimerSpec = (i64, i64, i64, i64);
+
+/// Host `setitimer` (`which`: 0 real, 1 virtual, 2 prof). With `new = None`
+/// only reads the timer (`getitimer`). Returns the previous setting.
+// `timeval` / `timespec` field widths differ per target (`time_t`, `suseconds_t`).
+#[allow(clippy::as_conversions, clippy::useless_conversion)]
+pub fn itimer(which: i32, new: Option<ItimerSpec>) -> Result<ItimerSpec, i32> {
+    let host_which = match which {
+        0 => libc::ITIMER_REAL,
+        1 => libc::ITIMER_VIRTUAL,
+        2 => libc::ITIMER_PROF,
+        _ => return Err(libc::EINVAL),
+    };
+    // SAFETY: zeroed itimerval is valid; both calls get live local pointers.
+    unsafe {
+        let mut old: libc::itimerval = core::mem::zeroed();
+        let rc = if let Some((is, iu, vs, vu)) = new {
+            let mut n: libc::itimerval = core::mem::zeroed();
+            n.it_interval.tv_sec = is as _;
+            n.it_interval.tv_usec = iu as _;
+            n.it_value.tv_sec = vs as _;
+            n.it_value.tv_usec = vu as _;
+            libc::setitimer(host_which, &raw const n, &raw mut old)
+        } else {
+            libc::getitimer(host_which, &raw mut old)
+        };
+        if rc != 0 {
+            return Err(last_errno());
+        }
+        Ok((
+            i64::from(old.it_interval.tv_sec),
+            i64::from(old.it_interval.tv_usec),
+            i64::from(old.it_value.tv_sec),
+            i64::from(old.it_value.tv_usec),
+        ))
+    }
+}
+
+/// Host `nanosleep`. On `EINTR` returns the unslept `(sec, nsec)`.
+#[allow(clippy::as_conversions, clippy::useless_conversion)]
+pub fn nanosleep(sec: i64, nsec: i64) -> Result<(), (i32, i64, i64)> {
+    // SAFETY: zeroed timespecs are valid; pointers are live locals.
+    unsafe {
+        let mut req: libc::timespec = core::mem::zeroed();
+        req.tv_sec = sec as _;
+        req.tv_nsec = nsec as _;
+        let mut rem: libc::timespec = core::mem::zeroed();
+        if libc::nanosleep(&raw const req, &raw mut rem) == 0 {
+            Ok(())
+        } else {
+            Err((last_errno(), i64::from(rem.tv_sec), i64::from(rem.tv_nsec)))
+        }
+    }
+}
+
 /// Sets a host signal disposition to ignore (`true`) or default (`false`).
 pub fn set_signal_ignored(sig: i32, ignore: bool) {
     let handler = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };
@@ -477,6 +533,46 @@ pub fn poll_fd_readable(fd: RawFd, timeout_ms: i32) -> bool {
 #[must_use]
 pub fn poll_fd_writable(fd: RawFd, timeout_ms: i32) -> bool {
     poll_fd(fd, libc::POLLOUT, timeout_ms)
+}
+
+/// Like [`poll_fd_readable`] with no timeout, but returns `None` when a guest
+/// signal handler is waiting to run (the caller reports `EINTR`).
+#[must_use]
+pub fn poll_fd_readable_intr(fd: RawFd) -> Option<bool> {
+    poll_fd_intr(fd, libc::POLLIN)
+}
+
+/// Writable counterpart of [`poll_fd_readable_intr`].
+#[must_use]
+pub fn poll_fd_writable_intr(fd: RawFd) -> Option<bool> {
+    poll_fd_intr(fd, libc::POLLOUT)
+}
+
+fn poll_fd_intr(fd: RawFd, events: libc::c_short) -> Option<bool> {
+    let mut pfd = libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    };
+    loop {
+        // SAFETY: single pollfd on the stack; fd is a live host descriptor.
+        let rc = unsafe { libc::poll(&raw mut pfd, 1, -1) };
+        if rc < 0 {
+            let err = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if err == libc::EINTR {
+                if crate::cpu::guest_signals::KH_SIG_PENDING
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    != 0
+                {
+                    return None;
+                }
+                continue;
+            }
+            return Some(false);
+        }
+        let interest = events | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
+        return Some(rc > 0 && pfd.revents & interest != 0);
+    }
 }
 
 /// Block until `fd` is readable **or** writable (TLS may need both).
