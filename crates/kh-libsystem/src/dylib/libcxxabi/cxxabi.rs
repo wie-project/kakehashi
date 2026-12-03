@@ -470,15 +470,15 @@ pub(crate) unsafe extern "C" fn tlv_atexit(
 }
 
 /// `__cxa_atexit`: run `func(arg)` at `exit`, in reverse registration order
-/// (shared list with `atexit`). `dso_handle` is ignored: no `dlclose` unloading.
+/// (shared list with `atexit`); `__cxa_finalize(dso_handle)` runs one library's.
 #[unsafe(export_name = "__cxa_atexit")]
 pub(crate) unsafe extern "C" fn cxa_atexit(
     func: Option<unsafe extern "C" fn(*mut c_void)>,
     arg: *mut c_void,
-    _dso_handle: *mut c_void,
+    dso_handle: *mut c_void,
 ) -> c_int {
     match func {
-        Some(f) => crate::kh_core::process::register_exit_handler(f, arg),
+        Some(f) => crate::kh_core::process::register_exit_handler(f, arg, dso_handle),
         None => -1,
     }
 }

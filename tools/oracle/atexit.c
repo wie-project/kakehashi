@@ -46,8 +46,13 @@ static void b(void) { printf("b "); }
 static void c(void) { printf("c "); }
 static void nested(void) { printf("nested "); atexit(c); }
 static void quit7(void) { printf("quit7 "); exit(7); }
+extern int __cxa_atexit(void (*)(void *), void *, void *);
+extern void __cxa_finalize(void *);
+static char dso_a, dso_b;
+static void say(void *arg) { printf("%s ", (const char *)arg); }
 static void dtor(void) __attribute__((destructor));
-static void dtor(void) { if (getenv("ATEXIT_DTOR")) printf("dtor "); }
+static int want_dtor;
+static void dtor(void) { if (want_dtor) printf("dtor "); }
 
 static int child_main(const char *mode) {
   setvbuf(stdout, NULL, _IONBF, 0);
@@ -61,7 +66,31 @@ static int child_main(const char *mode) {
     printf("registered=%d\n", ok); exit(0);
   }
   if (!strcmp(mode, "exit_inside_handler")) { atexit(a); atexit(quit7); exit(1); }
-  if (!strcmp(mode, "dtor_attr")) { atexit(a); return 0; }
+  if (!strcmp(mode, "dtor_attr")) { want_dtor = 1; atexit(a); return 0; }
+  if (!strcmp(mode, "cxa_order_and_arg")) {
+    __cxa_atexit(say, "one", &dso_a); __cxa_atexit(say, "two", &dso_a); __cxa_atexit(say, "three", &dso_a);
+    return 0;
+  }
+  if (!strcmp(mode, "finalize_by_dso")) {
+    __cxa_atexit(say, "a1", &dso_a); __cxa_atexit(say, "b1", &dso_b); __cxa_atexit(say, "a2", &dso_a);
+    __cxa_finalize(&dso_a);
+    printf("| ");
+    __cxa_finalize(&dso_a); /* already gone: nothing runs */
+    printf("| ");
+    return 0; /* b1 runs at exit */
+  }
+  if (!strcmp(mode, "finalize_all")) {
+    __cxa_atexit(say, "x", &dso_a); __cxa_atexit(say, "y", &dso_b); atexit(a);
+    __cxa_finalize(0);
+    printf("| ");
+    exit(0);
+  }
+  if (!strcmp(mode, "finalize_registers_more")) {
+    __cxa_atexit(say, "late", &dso_b);
+    __cxa_finalize(&dso_b);
+    __cxa_atexit(say, "after", &dso_a);
+    return 0;
+  }
   return 2;
 }
 
@@ -77,6 +106,10 @@ int main(int argc, char **argv) {
   run_self("many_registrations", "many");
   run_self("exit_inside_handler", "exit_inside_handler");
   run_self("destructor_attribute_order", "dtor_attr");
+  run_self("cxa_atexit_order_and_arg", "cxa_order_and_arg");
+  run_self("finalize_by_dso", "finalize_by_dso");
+  run_self("finalize_all", "finalize_all");
+  run_self("finalize_then_register", "finalize_registers_more");
   printf("\n  ]\n}\n");
   return 0;
 }

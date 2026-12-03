@@ -119,6 +119,8 @@ pub unsafe extern "C" fn exit_now(status: c_int) -> ! {
 struct ExitEntry {
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
+    /// `dso_handle` of the registrant (null for `atexit`), for `__cxa_finalize`.
+    dso: *mut c_void,
     next: *mut ExitEntry,
 }
 
@@ -140,6 +142,7 @@ fn exit_lock() {
 pub(crate) fn register_exit_handler(
     func: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
+    dso: *mut c_void,
 ) -> c_int {
     // SAFETY: plain allocation.
     let node = unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<ExitEntry>()) }
@@ -153,6 +156,7 @@ pub(crate) fn register_exit_handler(
         node.write(ExitEntry {
             func,
             arg,
+            dso,
             next: EXIT_HEAD.load(Ordering::Relaxed),
         });
     }
@@ -161,17 +165,37 @@ pub(crate) fn register_exit_handler(
     0
 }
 
-/// Pops and runs handlers until none are left (handlers may register more, or
-/// call `exit` again, which simply continues here with the new status).
-fn run_exit_handlers() {
-    loop {
-        exit_lock();
-        let node = EXIT_HEAD.load(Ordering::Relaxed);
-        if !node.is_null() {
-            // SAFETY: non-null nodes were written by `register_exit_handler`.
-            EXIT_HEAD.store(unsafe { (*node).next }, Ordering::Release);
+/// Unlinks the most recently registered handler for `dso` (any when null).
+fn pop_exit_handler(dso: *mut c_void) -> *mut ExitEntry {
+    exit_lock();
+    let mut link: *const AtomicPtr<ExitEntry> = &raw const EXIT_HEAD;
+    let mut found = core::ptr::null_mut();
+    // SAFETY: nodes are only freed after being unlinked under this lock.
+    unsafe {
+        loop {
+            let node = (*link).load(Ordering::Relaxed);
+            if node.is_null() {
+                break;
+            }
+            if dso.is_null() || (*node).dso == dso {
+                let next = (*node).next;
+                (*link).store(next, Ordering::Release);
+                found = node;
+                break;
+            }
+            // Walk through the `next` field as a plain pointer slot.
+            link = (&raw const (*node).next).cast::<AtomicPtr<ExitEntry>>();
         }
-        EXIT_LOCK.store(false, Ordering::Release);
+    }
+    EXIT_LOCK.store(false, Ordering::Release);
+    found
+}
+
+/// Runs and removes the handlers registered for `dso` (all when null), newest
+/// first. Handlers may register more or call `exit`.
+fn run_exit_handlers_for(dso: *mut c_void) {
+    loop {
+        let node = pop_exit_handler(dso);
         if node.is_null() {
             return;
         }
@@ -182,6 +206,17 @@ fn run_exit_handlers() {
         // SAFETY: handler registered by the guest.
         unsafe { func(arg) };
     }
+}
+
+fn run_exit_handlers() {
+    run_exit_handlers_for(core::ptr::null_mut());
+}
+
+/// `__cxa_finalize`: run and drop the handlers registered with `dso_handle`
+/// (all of them when it is null).
+#[unsafe(export_name = "__cxa_finalize")]
+pub(crate) unsafe extern "C" fn cxa_finalize(dso: *mut c_void) {
+    run_exit_handlers_for(dso);
 }
 
 /// C `exit`: run registered handlers (LIFO), then `_exit`.
@@ -211,7 +246,7 @@ pub(crate) unsafe extern "C" fn atexit(func: Option<unsafe extern "C" fn()>) -> 
     };
     #[allow(clippy::as_conversions)] // fn pointer -> data pointer, same size on arm64
     let raw = f as *mut c_void;
-    register_exit_handler(call_plain, raw)
+    register_exit_handler(call_plain, raw, core::ptr::null_mut())
 }
 
 /// Smoke probe → nlist `_kh_bottle_mark` (returns **77**).
