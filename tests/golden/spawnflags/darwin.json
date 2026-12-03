@@ -1,0 +1,11 @@
+{
+  "scenarios": [
+    {"scenario": "setexec_runs_and_replaces", "output": "hi\n|exit 0"},
+    {"scenario": "setexec_exit_status", "output": "|exit 9"},
+    {"scenario": "setexec_failure_returns", "output": "rc=2 survived\n|exit 0"},
+    {"scenario": "setexec_file_actions", "output": "|exit 5"},
+    {"scenario": "setexec_pid_kept", "output": "same\n|exit 0"},
+    {"scenario": "start_suspended", "output": "rc=0 stopped=1 exit=0"},
+    {"scenario": "start_suspended_holds", "output": "stopped_after_delay=1 exit=4"}
+  ]
+}

@@ -691,7 +691,7 @@ _pipe	unreviewed
 _poll	unreviewed		
 _posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
 _posix_memalign	unreviewed		
-_posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. Unsupported (EINVAL): SETEXEC, START_SUSPENDED, SETSCHEDULER/SETSCHEDPARAM. dup2(fd,fd) is a no-op (Darwin behaviour unverified)	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. SETEXEC runs the new image as a child and ends like it (same exit code / fatal signal; the pid differs from a real exec). START_SUSPENDED stops the nested kh before the guest runs (non-Mach-O targets ignore it). SETSCHEDPARAM/SETSCHEDULER return EINVAL (not declared in the macOS SDK). dup2(fd,fd) is unverified	oracle:spawn; oracle:spawnflags
 _posix_spawn_file_actions_addclose	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawn_file_actions_adddup2	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawn_file_actions_addopen	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
@@ -704,7 +704,7 @@ _posix_spawnattr_setflags	real	man:posix_spawn(2); header:spawn.h; oracle:spawn.
 _posix_spawnattr_setpgroup	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnattr_setsigdefault	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnattr_setsigmask	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
-_posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. Unsupported (EINVAL): SETEXEC, START_SUSPENDED, SETSCHEDULER/SETSCHEDPARAM. dup2(fd,fd) is a no-op (Darwin behaviour unverified)	kh-runtime spawn_args::tests + host::spawn_plan_tests
+_posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. SETEXEC runs the new image as a child and ends like it (same exit code / fatal signal; the pid differs from a real exec). START_SUSPENDED stops the nested kh before the guest runs (non-Mach-O targets ignore it). SETSCHEDPARAM/SETSCHEDULER return EINVAL (not declared in the macOS SDK). dup2(fd,fd) is unverified	oracle:spawn; oracle:spawnflags
 _pread	unreviewed		
 _printf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _proc_name	unreviewed		

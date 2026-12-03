@@ -328,6 +328,34 @@ pub fn nanosleep(sec: i64, nsec: i64) -> Result<(), (i32, i64, i64)> {
     }
 }
 
+/// Stops the calling process until `SIGCONT` (a `POSIX_SPAWN_START_SUSPENDED` child).
+pub fn stop_self() {
+    // SAFETY: plain signal to ourselves.
+    unsafe {
+        libc::raise(libc::SIGSTOP);
+    }
+}
+
+/// Ends this process the way a reaped child ended (`status` is a host wait
+/// status): same exit code, or the same fatal signal. Never returns.
+pub fn exit_like(status: i32) -> ! {
+    // SAFETY: restoring the default action and re-raising a fatal signal, then
+    // `_exit`; no Rust state is used afterwards.
+    unsafe {
+        if libc::WIFSIGNALED(status) {
+            let sig = libc::WTERMSIG(status);
+            libc::signal(sig, libc::SIG_DFL);
+            let mut set: libc::sigset_t = core::mem::zeroed();
+            libc::sigemptyset(&raw mut set);
+            libc::sigaddset(&raw mut set, sig);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const set, core::ptr::null_mut());
+            libc::raise(sig);
+            libc::_exit(128_i32.saturating_add(sig))
+        }
+        libc::_exit(libc::WEXITSTATUS(status))
+    }
+}
+
 /// Sets a host signal disposition to ignore (`true`) or default (`false`).
 pub fn set_signal_ignored(sig: i32, ignore: bool) {
     let handler = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };

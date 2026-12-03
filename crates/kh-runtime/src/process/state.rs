@@ -706,6 +706,7 @@ pub fn reset_run(max_syscalls: usize) {
     normalize_stdio_pipes_blocking();
     apply_closed_stdio_env();
     apply_adopt_fds_env();
+    apply_start_suspended_env();
 }
 
 /// Guest fds ≥ 3 and the host descriptors behind them (for spawn inheritance).
@@ -746,6 +747,16 @@ fn apply_adopt_fds_env() {
             let ok = fd_install(g, h);
             tracing::debug!(guest = g, host = h, ok, "adopted inherited fd");
         }
+    }
+}
+
+/// Env var a parent `kh` sets for a `POSIX_SPAWN_START_SUSPENDED` child: the child
+/// stops itself (`SIGSTOP`) before the guest runs and continues on `SIGCONT`.
+pub const START_SUSPENDED_ENV: &str = "KAKEHASHI_START_SUSPENDED";
+
+fn apply_start_suspended_env() {
+    if std::env::var_os(START_SUSPENDED_ENV).is_some() {
+        crate::host::stop_self();
     }
 }
 

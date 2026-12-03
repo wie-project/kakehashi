@@ -54,7 +54,9 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
     match host::wait_pid(pid, options) {
         Ok((wpid, status)) => {
             // wpid == 0 with WNOHANG: no child ready (not a reap).
-            if wpid > 0 {
+            // A stop / continue report (`WUNTRACED`, `WCONTINUED`) is not a reap.
+            let ended = status & 0xff != 0x7f && status != 0xffff;
+            if wpid > 0 && ended {
                 crate::process::child_reaped();
                 crate::process::child_pid_remove(wpid);
             }
@@ -468,8 +470,10 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
         return SyscallResult::err(name, ENOENT);
     }
     // x3 = file actions object, x4 = attribute object (0 = none).
+    let mut spawn_flags = 0;
     let setup = match super::spawn_args::read_actions(args.x3).and_then(|actions| {
         let attr = super::spawn_args::read_attr(args.x4)?;
+        spawn_flags = attr.map_or(0, |a| a.flags);
         super::spawn_args::build_plan(&actions, attr.as_ref())
     }) {
         Ok(s) => s,
@@ -484,6 +488,10 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
         envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", list.join(",")));
     }
     // Descriptors ≥ 3 the nested `kh` adopts under their guest numbers.
+    envp.retain(|e| !e.starts_with(crate::process::START_SUSPENDED_ENV));
+    if spawn_flags & super::spawn_args::DARWIN_SPAWN_START_SUSPENDED != 0 {
+        envp.push(format!("{}=1", crate::process::START_SUSPENDED_ENV));
+    }
     envp.retain(|e| !e.starts_with("KAKEHASHI_ADOPT_FDS="));
     if !setup.adopt.is_empty() {
         let list: Vec<String> = setup
@@ -505,6 +513,19 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
         return spawn_host_path(&host_path, &argv, &envp, plan.as_ref(), name);
     }
     match spawn_kh_macho(&host_path, &argv, &envp, plan.as_ref()) {
+        Ok(pid) if spawn_flags & super::spawn_args::DARWIN_SPAWN_SETEXEC != 0 => {
+            // `POSIX_SPAWN_SETEXEC` replaces this process. The new image runs as a
+            // child here; we wait for it and end exactly as it does. (Only the
+            // pid differs from a real exec.)
+            let status = loop {
+                match host::wait_pid(pid, 0) {
+                    Ok((_, st)) => break st,
+                    Err(e) if e == libc::EINTR => {}
+                    Err(_) => host::exit_like(127 << 8),
+                }
+            };
+            host::exit_like(status)
+        }
         Ok(pid) => SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0)),
         Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }

@@ -18,7 +18,7 @@
 //! numbers (`KAKEHASHI_ADOPT_FDS`). Stdio is shared by number.
 //!
 //! Limits (reported as `EINVAL`, never ignored): spawn flags with no host
-//! equivalent (`SETEXEC`, `START_SUSPENDED`, `SETSCHED*`).
+//! equivalent (`SETSCHED*`; not even declared in the macOS SDK).
 
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
@@ -40,6 +40,9 @@ const DARWIN_SPAWN_SETSIGDEF: i32 = 0x0004;
 const DARWIN_SPAWN_SETSIGMASK: i32 = 0x0008;
 const DARWIN_SPAWN_SETSID: i32 = 0x0400;
 const DARWIN_SPAWN_CLOEXEC_DEFAULT: i32 = 0x4000;
+/// Flags the caller (`handle_spawn_helper`) implements itself.
+pub(crate) const DARWIN_SPAWN_SETEXEC: i32 = 0x0040;
+pub(crate) const DARWIN_SPAWN_START_SUSPENDED: i32 = 0x0080;
 /// Darwin `O_CLOEXEC`.
 const DARWIN_O_CLOEXEC: i32 = 0x0100_0000;
 
@@ -81,10 +84,12 @@ pub(crate) struct Attr {
 }
 
 /// Darwin `POSIX_SPAWN_*` flags → host flags, or `Err(EINVAL)` if a set bit has
-/// no host equivalent (`SETEXEC`, `START_SUSPENDED`, `SETSCHED*`).
+/// no host equivalent (`SETSCHED*`). `SETEXEC` / `START_SUSPENDED` pass: the
+/// spawn helper implements them.
 pub(crate) fn host_spawn_flags(darwin: i32) -> Result<i16, i64> {
     // CLOEXEC_DEFAULT is handled by the fd simulation, not by the host.
-    let mut rest = darwin & !DARWIN_SPAWN_CLOEXEC_DEFAULT;
+    let mut rest = darwin
+        & !(DARWIN_SPAWN_CLOEXEC_DEFAULT | DARWIN_SPAWN_SETEXEC | DARWIN_SPAWN_START_SUSPENDED);
     let mut host: i32 = 0;
     let table: [(i32, Option<i32>); 5] = [
         (DARWIN_SPAWN_RESETIDS, Some(libc::POSIX_SPAWN_RESETIDS)),
@@ -438,8 +443,9 @@ mod tests {
             i16::try_from(libc::POSIX_SPAWN_SETPGROUP | libc::POSIX_SPAWN_SETSIGDEF).unwrap();
         assert_eq!(host_spawn_flags(0x2 | 0x4), Ok(want));
         assert_eq!(host_spawn_flags(0), Ok(0));
-        assert_eq!(host_spawn_flags(0x40), Err(EINVAL)); // SETEXEC
-        assert_eq!(host_spawn_flags(0x80), Err(EINVAL)); // START_SUSPENDED
+        assert_eq!(host_spawn_flags(0x40), Ok(0)); // SETEXEC: handled by the caller
+        assert_eq!(host_spawn_flags(0x80), Ok(0)); // START_SUSPENDED: handled by the caller
+        assert_eq!(host_spawn_flags(0x10), Err(EINVAL)); // SETSCHEDPARAM
         assert_eq!(host_spawn_flags(0x4000), Ok(0)); // CLOEXEC_DEFAULT is simulated, not mapped
     }
 

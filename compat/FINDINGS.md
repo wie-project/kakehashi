@@ -25,3 +25,5 @@ Classifier limits: it only sees bodies that are literally constant/empty/identit
 plus a doc-comment keyword pass. About 130 further functions mention "soft" or
 "stub" in comments but have real logic and stay `unreviewed` until read.
 | Fixed | `alarm`, `setitimer`, `getitimer`, `nanosleep`, `usleep`, `sleep` | All six were stubs (`sleep(3)` returned at once, no `SIGALRM` ever fired). They are real now (host interval timers, host `nanosleep`); `sleep`/`usleep` interrupted by a handler return the remaining time / `EINTR`. A guest that relied on the old instant sleep now waits the real time. |
+| Fixed | `waitpid(WUNTRACED)` | A stop report was treated as a reap, so the child was forgotten and `kill(child, SIGCONT)` failed with `EPERM`. Only exits / fatal signals reap now. |
+| Fixed (partial) | `posix_spawn` `SETEXEC`, `START_SUSPENDED` | No longer `EINVAL`; see `tests/golden/spawnflags`. `SETEXEC` keeps the caller alive as a waiting parent of the new image (pid differs). |
