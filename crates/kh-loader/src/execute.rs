@@ -208,6 +208,12 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
         if k.len().saturating_add(v.len()) > 512 {
             continue;
         }
+        // Linux spells the codeset `.utf8`; macOS only knows `.UTF-8`.
+        let v = if k == "LANG" || k.starts_with("LC_") {
+            v.replace(".utf8", ".UTF-8").replace(".UTF8", ".UTF-8")
+        } else {
+            v
+        };
         env_owned.push(format!("{k}={v}"));
     }
     let env_refs: Vec<&str> = env_owned.iter().map(String::as_str).collect();

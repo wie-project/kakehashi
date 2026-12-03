@@ -266,8 +266,8 @@ ___memcpy_chk	unreviewed
 ___memmove_chk	unreviewed		
 ___memset_chk	unreviewed		
 ___progname	unreviewed		
-___snprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
-___sprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+___snprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+___sprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___srget	unreviewed		
 ___stack_chk_fail	unreviewed		
 ___stack_chk_guard	unreviewed		
@@ -282,8 +282,8 @@ ___strncpy_chk	unreviewed
 ___swbuf	unreviewed		
 ___tolower	unreviewed		
 ___toupper	unreviewed		
-___vsnprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
-___vsprintf_chk	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+___vsprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 __dispatch_queue_attr_concurrent	unreviewed		
 __dyld_get_image_header	soft-stub	Soft: null header	
 __dyld_get_image_name	soft-stub	Soft: null name	
@@ -313,9 +313,9 @@ _arc4random_buf	unreviewed
 _arc4random_uniform	unreviewed		
 _asctime	unreviewed		
 _asctime_r	unreviewed		
-_asprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_asprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _atexit	real	man:atexit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
-_atof	unreviewed		
+_atof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _atoi	unreviewed		
 _backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
 _backtrace_symbols	soft-stub	null = failure	
@@ -452,7 +452,7 @@ _fopen	unreviewed
 _fopen$DARWIN_EXTSN	unreviewed		
 _fork	unreviewed		
 _fpathconf	unreviewed		
-_fprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_fprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _fputc	unreviewed		
 _fputs	unreviewed		
 _fputwc	unreviewed		
@@ -591,6 +591,7 @@ _kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped childr
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
+_localeconv	partial	man:localeconv(3); oracle:wide. LC_NUMERIC from recorded macOS facts; monetary fields are C-locale	oracle:wide
 _localtime	unreviewed		
 _localtime_r	unreviewed		
 _log10	unreviewed		
@@ -621,12 +622,12 @@ _malloc_type_zone_malloc	unreviewed
 _malloc_type_zone_memalign	unreviewed		
 _malloc_type_zone_realloc	unreviewed		
 _malloc_type_zone_valloc	unreviewed		
-_mblen	unreviewed		
+_mblen	partial	man:mblen(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _mbrlen	unreviewed		
-_mbrtowc	unreviewed		
+_mbrtowc	partial	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _mbsinit	unreviewed		
 _mbsrtowcs	unreviewed		
-_mbstowcs	unreviewed		
+_mbstowcs	partial	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _mbtowc	unreviewed		
 _memchr	unreviewed		
 _memcmp	unreviewed		
@@ -705,7 +706,7 @@ _posix_spawnattr_setsigdefault	real	man:posix_spawn(2); header:spawn.h; oracle:s
 _posix_spawnattr_setsigmask	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. Unsupported (EINVAL): SETEXEC, START_SUSPENDED, SETSCHEDULER/SETSCHEDPARAM. dup2(fd,fd) is a no-op (Darwin behaviour unverified)	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _pread	unreviewed		
-_printf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_printf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _proc_name	unreviewed		
 _proc_pidinfo	unreviewed		
 _proc_pidpath	unreviewed		
@@ -804,7 +805,7 @@ _setcontext	unreviewed
 _setenv	unreviewed		
 _setitimer	soft-stub	C setitimer → soft success no real interval timers. Apple git clone uses this for the progress ticker; missi	
 _setjmp	unreviewed		
-_setlocale	unreviewed		
+_setlocale	partial	man:setlocale(3); oracle:wide. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, ISO8859-1, C) and LC_NUMERIC take effect; other charsets (CP1251, KOI8-R, EUC, ...) are refused; LC_COLLATE/MONETARY/TIME/MESSAGES keep their name but use C data	oracle:wide
 _setmode	unreviewed		
 _setpgid	unreviewed		
 _setpriority	soft-stub	soft success	
@@ -830,12 +831,12 @@ _signal	partial	man:signal(3); header:signal.h; oracle:signals. Via sigaction; s
 _sigprocmask	partial	man:sigprocmask(2). Mask applied to host thread; fault signals never blocked	oracle:signals
 _sigsetjmp	unreviewed		
 _sleep	unreviewed		
-_snprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _socket	unreviewed		
 _socketpair	unreviewed		
-_sprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_sprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _srand	unreviewed		
-_sscanf	partial	man:sscanf(3); oracle:sscanf. No wide chars, no %a hex floats, no locale	oracle:sscanf
+_sscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf
 _stat	unreviewed		
 _stpcpy	unreviewed		
 _strcasecmp	unreviewed		
@@ -862,10 +863,12 @@ _strrchr	unreviewed
 _strsep	unreviewed		
 _strspn	unreviewed		
 _strstr	unreviewed		
-_strtod	unreviewed		
+_strtod	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
+_strtof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtoimax	unreviewed		
 _strtok	unreviewed		
 _strtol	unreviewed		
+_strtold	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtoll	unreviewed		
 _strtoul	unreviewed		
 _strtoull	unreviewed		
@@ -911,20 +914,20 @@ _utimes	soft-stub	soft success; curl -R / --remote-time
 _uuid_generate_random	unreviewed		
 _uuid_unparse	unreviewed		
 _uuid_unparse_upper	unreviewed		
-_vasprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_vasprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _verr	unreviewed		
 _verrx	unreviewed		
 _vfork	unreviewed		
-_vfprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
+_vfprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vm_allocate	unreviewed		
 _vm_deallocate	unreviewed		
 _vm_page_mask	unreviewed		
 _vm_page_size	unreviewed		
 _vm_remap	unreviewed		
-_vprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
-_vsnprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
-_vsprintf	partial	man:printf(3); oracle:printf. No wide chars, no %1$d positional args, no locale grouping (%'d)	oracle:printf
-_vsscanf	partial	man:sscanf(3); oracle:sscanf. Same as sscanf	oracle:sscanf
+_vprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+_vsnprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+_vsprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+_vsscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf
 _vwarn	unreviewed		
 _vwarnx	unreviewed		
 _wait	unreviewed		
@@ -933,7 +936,7 @@ _wait4	unreviewed
 _waitpid	unreviewed		
 _warn	unreviewed		
 _warnx	unreviewed		
-_wcrtomb	unreviewed		
+_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _wcscat	unreviewed		
 _wcschr	unreviewed		
 _wcscmp	unreviewed		
@@ -944,7 +947,7 @@ _wcsncmp	unreviewed
 _wcsncpy	unreviewed		
 _wcsrchr	unreviewed		
 _wcsstr	unreviewed		
-_wcstombs	unreviewed		
+_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, ISO8859-1, C; no other charsets	oracle:wide
 _wcswidth	unreviewed		
 _wctob	unreviewed		
 _wctomb	unreviewed		

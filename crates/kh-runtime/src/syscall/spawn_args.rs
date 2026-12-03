@@ -511,14 +511,24 @@ mod tests {
 
     #[test]
     fn stdio_close_is_tracked_not_applied_and_reopened_by_dup2() {
-        let setup = build_plan(&[Action::Close { fd: 0 }, Action::Close { fd: 2 }], None).unwrap();
+        let setup = build_plan_with(
+            &[Action::Close { fd: 0 }, Action::Close { fd: 2 }],
+            None,
+            &[],
+            std_open,
+            |_, _| false,
+        )
+        .unwrap();
         let mut closed = setup.closed_stdio;
         closed.sort_unstable();
         assert_eq!(closed, vec![0, 2]);
         // close(1) then dup2(2 -> 1): slot 1 is open again; 2 was never closed.
-        let setup = build_plan(
+        let setup = build_plan_with(
             &[Action::Close { fd: 1 }, Action::Dup2 { src: 2, dst: 1 }],
             None,
+            &[],
+            std_open,
+            |_, _| false,
         )
         .unwrap();
         assert_eq!(setup.closed_stdio, Vec::<i32>::new());
@@ -526,7 +536,7 @@ mod tests {
 
     #[test]
     fn empty_request_needs_no_plan() {
-        let setup = build_plan(&[], None).unwrap();
-        assert!(setup.plan.is_none() && setup.closed_stdio.is_empty());
+        let setup = build_plan_with(&[], None, &[], std_open, |_, _| false).unwrap();
+        assert!(setup.plan.is_none() && setup.closed_stdio.is_empty() && setup.adopt.is_empty());
     }
 }

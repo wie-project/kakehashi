@@ -2414,20 +2414,6 @@ pub(crate) unsafe extern "C" fn __darwin_check_fd_set_overflow(
     0
 }
 
-/// C `setlocale` → nlist `_setlocale`.
-///
-/// Always reports a UTF-8 locale (macOS interactive default). Returning `"C"`
-/// made Apple `zsh` treat input as US-ASCII (`?<xx>` on Cyrillic, broken spaces).
-///
-/// tcsh/`csh` call this before walking `_environ`; seed so `environ` is not
-/// NULL (`blk2short(environ)` SEGV).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setlocale(_category: c_int, _locale: *const c_char) -> *mut c_char {
-    static mut UTF8_LOCALE: [u8; 12] = *b"en_US.UTF-8\0";
-    soft_env_seed_defaults();
-    core::ptr::addr_of_mut!(UTF8_LOCALE).cast()
-}
-
 // ── Soft process environment (`getenv` / `setenv` / `unsetenv` / `environ`) ─
 //
 // The loader still places `envp` on the stack for `main`, but Apple `git`'s
@@ -2497,7 +2483,7 @@ const DARWIN_USER_TEMP_DIR: &[u8] = b"/var/folders/xx/kakehashi_default_user_tem
 
 /// Seed PATH/HOME/TMPDIR to match the loader stack env (execute.rs), plus
 /// host `GIT_*` (clone nested re-exec: `GIT_DIR` must reach git-remote-http).
-fn soft_env_seed_defaults() {
+pub(crate) fn soft_env_seed_defaults() {
     // SAFETY: one-shot seed before guest walks environ.
     unsafe {
         if SOFT_ENV_SEEDED {

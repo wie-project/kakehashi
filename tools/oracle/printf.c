@@ -1,7 +1,9 @@
 /* Oracle scenario: printf-family formatting (in-process snprintf; no children). */
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int first = 1;
 static char long_buf[600];
@@ -123,6 +125,28 @@ int main(void) {
   C("Lf", "%Lf", (long double)2.5);
   C("mixed", "%s=%d (%5.1f%%)", "x", 7, 99.5);
   C("long_string", "%s", long_str);
+  C("a_prec0_carry", "%.0a", 1.9);
+  C("a_prec1_carry", "%.1a", 1.99999);
+  C("a_prec2", "%.2a", 1.0);
+  C("a_prec3_round", "%.3a", 3.14159);
+  C("a_prec20_pad", "%.20a", 0.1);
+  C("a_prec0_tie_even", "%.0a", 1.5);
+  C("a_tie_down_1", "%.1a", 1.09375);
+  C("a_tie_down_2", "%.1a", 1.03125);
+  C("a_tie_down_3", "%.1a", 1.15625);
+  C("a_prec0_below_half", "%.0a", 2.5);
+  C("a_prec0_above_half", "%.0a", 3.5);
+  C("a_alt_prec0", "%#.0a", 1.0);
+  C("a_width_prec", "[%10.2a]", 1.5);
+  C("a_left", "[%-12a]", 2.0);
+  C("A_upper", "%A", 255.5);
+  C("a_denormal", "%a", 5e-324);
+  C("a_big", "%a", 1e300);
+  C("a_neg_zero", "%a", -0.0);
+  { char *p = NULL; int n = asprintf(&p, "%5000d|%s", 7, "end");
+    row("asprintf_long", n, p ? p + 4990 : "(null)"); free(p); }
+  { FILE *f = fopen("/tmp/kh-oracle-fprintf", "w+"); int n = fprintf(f, "%6000d", 1); fflush(f); long sz = ftell(f); fclose(f); unlink("/tmp/kh-oracle-fprintf");
+    char b[32]; snprintf(b, sizeof b, "ftell=%ld", sz); row("fprintf_long_not_truncated", n, b); }
   { char b[8]; int n = snprintf(b, sizeof b, "%s", "truncated-output"); row("truncation_rc_and_nul", n, b); }
   { int cnt = -1; char b[32]; snprintf(b, sizeof b, "abc%nde", &cnt); row("percent_n", cnt, b); }
   printf("\n  ]\n}\n");

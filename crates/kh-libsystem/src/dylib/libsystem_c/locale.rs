@@ -262,18 +262,18 @@ pub(crate) unsafe extern "C" fn __maskrune(c: c_int, f: usize) -> c_int {
 #[unsafe(no_mangle)]
 #[used]
 #[allow(non_upper_case_globals)]
-pub(crate) static mut __mb_cur_max: c_int = 6;
+pub(crate) static mut __mb_cur_max: c_int = 1;
 
 /// Darwin `___mb_cur_max_l` → nlist `____mb_cur_max_l`.
 #[unsafe(export_name = "___mb_cur_max_l")]
 pub(crate) unsafe extern "C" fn ___mb_cur_max_l(_locale: *mut core::ffi::c_void) -> c_int {
-    6
+    super::locale_state::mb_cur_max()
 }
 
 /// Darwin `___mb_cur_max` → nlist `____mb_cur_max` (callers that use a fn).
 #[unsafe(export_name = "___mb_cur_max")]
 pub(crate) unsafe extern "C" fn ___mb_cur_max() -> c_int {
-    6
+    super::locale_state::mb_cur_max()
 }
 
 /// C `mblen` → nlist `_mblen`.
@@ -326,7 +326,10 @@ pub(crate) unsafe extern "C" fn mbrtowc(
     let mut st = utf8::MbState::load(ps);
     // SAFETY: caller guarantees `n` readable bytes at `s`.
     let bytes = unsafe { core::slice::from_raw_parts(s.cast::<u8>(), n) };
-    let (r, wc) = utf8::mbrtowc(bytes, &mut st);
+    let (r, wc) = super::locale_state::decode(bytes, &mut st);
+    if r == utf8::MB_ILLEGAL {
+        set_eilseq();
+    }
     st.store(ps);
     if let Some(w) = wc
         && !pwc.is_null()
@@ -336,6 +339,14 @@ pub(crate) unsafe extern "C" fn mbrtowc(
         }
     }
     r
+}
+
+/// Darwin `EILSEQ`.
+const EILSEQ: c_int = 92;
+
+fn set_eilseq() {
+    // SAFETY: `__error` returns the calling thread's errno cell.
+    unsafe { crate::kh_core::errno::__error().write(EILSEQ) };
 }
 
 /// C `mbrlen` → nlist `_mbrlen`.
@@ -362,13 +373,23 @@ pub(crate) unsafe extern "C" fn mbsinit(ps: *const c_void) -> c_int {
 /// C `btowc` → nlist `_btowc` (UTF-8: only 0..=127).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn btowc(c: c_int) -> Wchar {
-    if (0..=127).contains(&c) { c } else { -1 }
+    let max = if super::locale_state::ctype() == super::locale_state::Ctype::Byte {
+        255
+    } else {
+        127
+    };
+    if (0..=max).contains(&c) { c } else { -1 }
 }
 
 /// C `wctob` → nlist `_wctob`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wctob(c: Wchar) -> c_int {
-    if (0..=127).contains(&c) { c } else { -1 }
+    let max = if super::locale_state::ctype() == super::locale_state::Ctype::Byte {
+        255
+    } else {
+        127
+    };
+    if (0..=max).contains(&c) { c } else { -1 }
 }
 
 /// C `wcrtomb` → nlist `_wcrtomb` (UTF-8).
@@ -379,7 +400,8 @@ pub(crate) unsafe extern "C" fn wcrtomb(s: *mut c_char, wc: Wchar, ps: *mut c_vo
         return 1;
     }
     let mut buf = [0_u8; 4];
-    let Some(n) = utf8::encode(wc, &mut buf) else {
+    let Some(n) = super::locale_state::encode(wc, &mut buf) else {
+        set_eilseq();
         return utf8::MB_ILLEGAL;
     };
     unsafe {
@@ -532,7 +554,10 @@ const ABMONTHS: [&[u8]; 12] = [
 
 fn c_locale_nl(item: c_int) -> &'static [u8] {
     if item == CODESET {
-        return CODESET_UTF8;
+        return match super::locale_state::ctype() {
+            super::locale_state::Ctype::Utf8 => CODESET_UTF8,
+            super::locale_state::Ctype::Ascii | super::locale_state::Ctype::Byte => b"US-ASCII\0",
+        };
     }
     if item == D_T_FMT {
         return DT_FMT;

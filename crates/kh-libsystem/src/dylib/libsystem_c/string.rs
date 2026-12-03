@@ -369,7 +369,7 @@ pub(crate) unsafe extern "C" fn mbstowcs(pwcs: *mut Wchar, s: *const c_char, n: 
         let rem = unsafe { cstr_avail(src) };
         // SAFETY: `rem` bytes until (and including) the first NUL.
         let bytes = unsafe { core::slice::from_raw_parts(src.cast::<u8>(), rem) };
-        let (r, wc) = super::utf8::mbrtowc(bytes, &mut st);
+        let (r, wc) = super::locale_state::decode(bytes, &mut st);
         if r == super::utf8::MB_ILLEGAL || r == super::utf8::MB_INCOMPLETE {
             return usize::MAX;
         }
@@ -431,7 +431,7 @@ pub(crate) unsafe extern "C" fn wcstombs(
             return bo;
         }
         let mut buf = [0_u8; 4];
-        let Some(need) = super::utf8::encode(wide, &mut buf) else {
+        let Some(need) = super::locale_state::encode(wide, &mut buf) else {
             return usize::MAX;
         };
         if !out.is_null() {
@@ -628,12 +628,6 @@ pub(crate) unsafe extern "C" fn wcsrchr(s: *const Wchar, c: Wchar) -> *mut Wchar
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcscoll(s1: *const Wchar, s2: *const Wchar) -> c_int {
     unsafe { wcscmp(s1, s2) }
-}
-
-/// C `atof` → nlist `_atof`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atof(s: *const c_char) -> f64 {
-    unsafe { strtod(s, core::ptr::null_mut()) }
 }
 
 /// C `wcsstr` → nlist `_wcsstr`.
@@ -1188,131 +1182,6 @@ unsafe fn strto_i64(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> i6
             endp.write(p.cast_mut());
         }
         acc.saturating_mul(sign)
-    }
-}
-
-/// C `strtod` → nlist `_strtod` (decimal; enough for YAML/tapi numbers).
-///
-/// Observed: Apple `libtapi` undefined import (G4 TBD parse).
-#[allow(clippy::many_single_char_names)]
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtod(s: *const c_char, endp: *mut *mut c_char) -> f64 {
-    if s.is_null() {
-        if !endp.is_null() {
-            unsafe {
-                endp.write(core::ptr::null_mut());
-            }
-        }
-        return 0.0;
-    }
-    let mut p = s;
-    unsafe {
-        // skip whitespace
-        loop {
-            let b = p.read().cast_unsigned();
-            if b == 0 {
-                if !endp.is_null() {
-                    endp.write(p.cast_mut());
-                }
-                return 0.0;
-            }
-            if isspace(c_int::from(b)) != 0 {
-                p = p.add(1);
-                continue;
-            }
-            break;
-        }
-        let start = p;
-        let mut sign = 1.0_f64;
-        let b0 = p.read().cast_unsigned();
-        if b0 == b'+' {
-            p = p.add(1);
-        } else if b0 == b'-' {
-            sign = -1.0;
-            p = p.add(1);
-        }
-        let mut int_part = 0.0_f64;
-        let mut any = false;
-        loop {
-            let b = p.read().cast_unsigned();
-            if !b.is_ascii_digit() {
-                break;
-            }
-            any = true;
-            int_part = int_part * 10.0 + f64::from(b.wrapping_sub(b'0'));
-            p = p.add(1);
-        }
-        let mut frac = 0.0_f64;
-        let mut scale = 1.0_f64;
-        if p.read().cast_unsigned() == b'.' {
-            p = p.add(1);
-            loop {
-                let b = p.read().cast_unsigned();
-                if !b.is_ascii_digit() {
-                    break;
-                }
-                any = true;
-                scale *= 10.0;
-                frac = frac * 10.0 + f64::from(b.wrapping_sub(b'0'));
-                p = p.add(1);
-            }
-        }
-        let mut exp_sign = 1_i32;
-        let mut exp_val = 0_i32;
-        let e = p.read().cast_unsigned();
-        if e == b'e' || e == b'E' {
-            let after_e = p.add(1);
-            let mut q = after_e;
-            let eb = q.read().cast_unsigned();
-            if eb == b'+' {
-                q = q.add(1);
-            } else if eb == b'-' {
-                exp_sign = -1;
-                q = q.add(1);
-            }
-            let mut exp_any = false;
-            loop {
-                let b = q.read().cast_unsigned();
-                if !b.is_ascii_digit() {
-                    break;
-                }
-                exp_any = true;
-                exp_val = exp_val
-                    .saturating_mul(10)
-                    .saturating_add(i32::from(b.wrapping_sub(b'0')));
-                q = q.add(1);
-            }
-            if exp_any {
-                p = q;
-            }
-        }
-        if !any {
-            if !endp.is_null() {
-                endp.write(s.cast_mut());
-            }
-            return 0.0;
-        }
-        if !endp.is_null() {
-            endp.write(p.cast_mut());
-        }
-        let mut v = (int_part + frac / scale) * sign;
-        let e_tot = exp_val.saturating_mul(exp_sign);
-        if e_tot != 0 {
-            // pow10 via multiply loop (small exponents from YAML).
-            let mut eabs = e_tot.unsigned_abs().min(308);
-            let mut p10 = 1.0_f64;
-            while eabs > 0 {
-                p10 *= 10.0;
-                eabs = eabs.saturating_sub(1);
-            }
-            if e_tot > 0 {
-                v *= p10;
-            } else {
-                v /= p10;
-            }
-        }
-        let _ = start;
-        v
     }
 }
 

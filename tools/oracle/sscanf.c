@@ -23,6 +23,25 @@ int main(void) {
   snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_exponent", n, d);
   f = -1; n = sscanf("  -2.5", "%lf", &f);
   snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_leading_space_negative", n, d);
+  f = -1; n = sscanf("0x1.8p+1", "%lf", &f);
+  snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_hex_float", n, d);
+  f = -1; n = sscanf("0x10", "%lf", &f);
+  snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_hex_integer_form", n, d);
+  f = 0; n = sscanf("inf", "%lf", &f);
+  snprintf(d, sizeof d, "isinf=%d", f > 1e308); row("lf_inf", n, d);
+  f = 0; n = sscanf("-Infinity", "%lf", &f);
+  snprintf(d, sizeof d, "isneginf=%d", f < -1e308); row("lf_neg_infinity", n, d);
+  f = 0; n = sscanf("nan", "%lf", &f);
+  snprintf(d, sizeof d, "isnan=%d", f != f); row("lf_nan", n, d);
+  { float g = -1; n = sscanf("2.5", "%f", &g); snprintf(d, sizeof d, "f1000=%ld", (long)(g*1000)); row("f_float_target", n, d); }
+  f = -1; n = sscanf("1e", "%lf", &f);
+  snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_dangling_exponent", n, d);
+  f = -1; n = sscanf(".5", "%lf", &f);
+  snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_leading_dot", n, d);
+  f = -1; n = sscanf("5.", "%lf", &f);
+  snprintf(d, sizeof d, "f1000=%ld", (long)(f*1000)); row("lf_trailing_dot", n, d);
+  f = -1; n = sscanf("1.5e2x", "%lf%c", &f, &c);
+  snprintf(d, sizeof d, "f1000=%ld c=%c", (long)(f*1000), c); row("lf_then_garbage_char", n, d);
   i = -1; n = sscanf("42", "%d", &i);
   snprintf(d, sizeof d, "i=%d", i); row("d_simple", n, d);
   i = -1; n = sscanf("-17xyz", "%d", &i);
