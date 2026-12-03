@@ -308,6 +308,8 @@ pub unsafe extern "C" fn exit(status: c_int) -> ! {
     run_tlv_dtors();
     // `exit` called from a handler re-enters here and continues the drain.
     run_exit_handlers();
+    // Every open stdio stream is flushed after the `atexit` handlers (`_exit` skips this).
+    crate::dylib::libsystem_c::stdio_buf::flush_all_at_exit();
     // SAFETY: forward to Darwin `_exit`.
     unsafe {
         exit_now(status);

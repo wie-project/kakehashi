@@ -268,7 +268,7 @@ ___memset_chk	unreviewed
 ___progname	unreviewed		
 ___snprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___sprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-___srget	unreviewed		
+___srget	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 ___stack_chk_fail	unreviewed		
 ___stack_chk_guard	unreviewed		
 ___stderrp	unreviewed		
@@ -279,7 +279,7 @@ ___strcat_chk	unreviewed
 ___strcpy_chk	unreviewed		
 ___strlcpy_chk	unreviewed		
 ___strncpy_chk	unreviewed		
-___swbuf	unreviewed		
+___swbuf	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 ___tolower	unreviewed		
 ___toupper	unreviewed		
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -345,7 +345,7 @@ _chdir	unreviewed
 _chmod	soft-stub	soft success for path mode; prefer fchmod for +x	
 _chown	unreviewed		
 _class_getName	unreviewed		
-_clearerr	unreviewed		
+_clearerr	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _clock_gettime	unreviewed		
 _clock_gettime_nsec_np	unreviewed		
 _clonefile	unreviewed		
@@ -435,41 +435,44 @@ _exit	real	man:exit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) run
 _fchmod	unreviewed		
 _fchmodat	unreviewed		
 _fclonefileat	unreviewed		
-_fclose	unreviewed		
+_fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fcntl	unreviewed		
-_fdopen	unreviewed		
-_feof	unreviewed		
-_ferror	unreviewed		
-_fflush	soft-stub	no buffering	
-_fgetc	unreviewed		
-_fgets	unreviewed		
+_fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fdopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_ferror	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fflush	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fgetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fgets	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgetwc	unreviewed		
-_fileno	unreviewed		
+_fileno	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _flock	unreviewed		
 _flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
 _fmtcheck	unreviewed		
 _fnmatch	unreviewed		
-_fopen	unreviewed		
-_fopen$DARWIN_EXTSN	unreviewed		
+_fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _fork	unreviewed		
 _fpathconf	unreviewed		
 _fprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_fputc	unreviewed		
-_fputs	unreviewed		
+_fpurge	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fputc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fputs	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fputwc	unreviewed		
-_fread	unreviewed		
+_fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _free	unreviewed		
 _freeaddrinfo	unreviewed		
 _freeifaddrs	unreviewed		
-_freopen	unreviewed		
-_fseek	unreviewed		
-_fseeko	unreviewed		
+_freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_freopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fseeko	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _fsetxattr	soft-stub	soft success; curl --xattr	
 _fstat	unreviewed		
 _fstatat	unreviewed		
 _fsync	unreviewed		
-_ftell	unreviewed		
-_ftello	unreviewed		
+_ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_ftello	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _ftruncate	unreviewed		
 _ftrylockfile	soft-stub	0 = locked	
 _fts_children	unreviewed		
@@ -484,14 +487,14 @@ _fts_set	unreviewed
 _fts_set$INODE64	unreviewed		
 _funlockfile	soft-stub	trivial body empty	
 _futimes	soft-stub	soft success	
-_fwrite	unreviewed		
+_fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _gai_strerror	unreviewed		
 _getaddrinfo	unreviewed		
 _getbsize	unreviewed		
-_getc	unreviewed		
+_getc	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _getcontext	unreviewed		
 _getcwd	unreviewed		
-_getdelim	unreviewed		
+_getdelim	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _getdtablesize	unreviewed		
 _getegid	unreviewed		
 _getentropy	unreviewed		
@@ -504,7 +507,7 @@ _gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo
 _gethostname	unreviewed		
 _getifaddrs	unreviewed		
 _getitimer	partial	man:getitimer(2). Real host timer; exercised through alarm/setitimer only	oracle:sigrestart
-_getline	unreviewed		
+_getline	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _getlogin	unreviewed		
 _getmode	unreviewed		
 _getnameinfo	unreviewed		
@@ -533,7 +536,7 @@ _gettimeofday	unreviewed
 _getuid	unreviewed		
 _getutxent	soft-stub	trivial body const	
 _getwc	unreviewed		
-_getwchar	unreviewed		
+_getwchar	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _gmtime	unreviewed		
 _gmtime_r	unreviewed		
 _host_statistics	unreviewed		
@@ -587,6 +590,7 @@ _kh_missing_symbol_named	hard-stub	guest abort with symbol name
 _kh_open_impl	unreviewed		
 _kh_openat_impl	unreviewed		
 _kh_pthread_start	unreviewed		
+_kh_stream_write	soft-stub	kh-internal: buffered write used by the printf family (not a Darwin symbol)	
 _kh_tlv_bootstrap_impl	unreviewed		
 _kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped children (others EPERM); handlers run via cpu/guest_signals	kh-runtime syscall::tests::kill_*; oracle:signals
 _kqueue	unreviewed		
@@ -755,12 +759,12 @@ _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only
 _pthread_setspecific	unreviewed		
 _pthread_sigmask	partial	same as sigprocmask	oracle:sigfault
 _pthread_threadid_np	unreviewed		
-_putc	unreviewed		
-_putchar	unreviewed		
+_putc	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_putchar	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putenv	unreviewed		
-_puts	unreviewed		
+_puts	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putwc	unreviewed		
-_putwchar	unreviewed		
+_putwchar	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
 _pwrite	unreviewed		
 _qsort	unreviewed		
 _qsort_b	unreviewed		
@@ -786,7 +790,7 @@ _regexec	unreviewed
 _regfree	unreviewed		
 _remove	unreviewed		
 _rename	unreviewed		
-_rewind	unreviewed		
+_rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _rindex	unreviewed		
 _rl_readline_name	unreviewed		
 _rmdir	unreviewed		
@@ -804,10 +808,13 @@ _semaphore_wait	unreviewed
 _send	unreviewed		
 _sendmsg	unreviewed		
 _sendto	unreviewed		
+_setbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_setbuffer	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setcontext	unreviewed		
 _setenv	unreviewed		
 _setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PROF on the host (SIGALRM/SIGVTALRM/SIGPROF)	oracle:sigrestart
 _setjmp	unreviewed		
+_setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setlocale	partial	man:setlocale(3); oracle:wide. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, ISO8859-1, C) and LC_NUMERIC take effect; other charsets (CP1251, KOI8-R, EUC, ...) are refused; LC_COLLATE/MONETARY/TIME/MESSAGES keep their name but use C data	oracle:wide
 _setmode	unreviewed		
 _setpgid	unreviewed		
@@ -818,7 +825,7 @@ _setrlimit	soft-stub	trivial body const
 _setsid	unreviewed		
 _setsockopt	unreviewed		
 _setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database	
-_setvbuf	soft-stub	no buffering	
+_setvbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
@@ -908,7 +915,7 @@ _ttyname_r	unreviewed
 _umask	unreviewed		
 _uname	unreviewed		
 _uncompress	unreviewed		
-_ungetc	unreviewed		
+_ungetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ungetwc	unreviewed		
 _unlink	unreviewed		
 _unsetenv	unreviewed		

@@ -13,6 +13,7 @@ pub(crate) mod posix;
 pub(crate) mod regex;
 pub(crate) mod simple;
 pub(crate) mod stdio;
+pub(crate) mod stdio_buf;
 pub(crate) mod string;
 pub(crate) mod strtod;
 pub(crate) mod utf8;

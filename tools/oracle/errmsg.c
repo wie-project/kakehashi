@@ -125,7 +125,7 @@ int main(int argc, char **argv) {
   printf("{\n  \"scenarios\": [");
   const char *modes[] = {"strerror_table", "strerror_r_results", "warn_with_errno", "warn_null_fmt",
     "warnx", "warnx_null", "warnc", "warn_unknown_errno", "warn_long_message", "err_exit_status",
-    "errx_exit_status", "errc_exit", "warn_float_format", "tmpfile_roundtrip",
+    "errx_exit_status", "errc_exit", "err_flushes_stdout", "warn_float_format", "tmpfile_roundtrip",
     "tmpfile_distinct", "tmpfile_rw_seek", "mkstemp_basic", "mkstemp_bad_template", "mkdtemp_basic",
     "tempnam_prefix", "tmpnam_buf", "mktemp_basic", NULL};
   for (int i = 0; modes[i]; i++) run_self(modes[i]);

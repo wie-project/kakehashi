@@ -3171,17 +3171,6 @@ pub(crate) unsafe extern "C" fn getgroups(gidsetsize: c_int, grouplist: *mut u32
     1
 }
 
-/// C `setvbuf` → nlist `_setvbuf` (no buffering).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setvbuf(
-    _stream: *mut c_void,
-    _buf: *mut c_char,
-    _mode: c_int,
-    _size: usize,
-) -> c_int {
-    0
-}
-
 /// C `clock_gettime` → nlist `_clock_gettime` (via gettimeofday).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn clock_gettime(clock_id: c_int, tp: *mut c_void) -> c_int {

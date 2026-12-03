@@ -12,6 +12,7 @@
     {"scenario": "err_exit_status", "rc": 0, "output": "<prog>: fatal thing: Bad file descriptor\natexit ran\n", "exit": 3},
     {"scenario": "errx_exit_status", "rc": 0, "output": "<prog>: fatal 7\natexit ran\n", "exit": 4},
     {"scenario": "errc_exit", "rc": 0, "output": "<prog>: alloc: Cannot allocate memory\n", "exit": 5},
+    {"scenario": "err_flushes_stdout", "rc": 0, "output": "buffered <prog>: bye\npending", "exit": 1},
     {"scenario": "warn_float_format", "rc": 0, "output": "<prog>:  3.14|7   |x: Invalid argument\n", "exit": 0},
     {"scenario": "tmpfile_roundtrip", "rc": 0, "output": "read=hello tmp nlink=0 mode=600 regular=1\n", "exit": 0},
     {"scenario": "tmpfile_distinct", "rc": 0, "output": "AB distinct=1\n", "exit": 0},

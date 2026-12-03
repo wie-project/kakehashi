@@ -905,13 +905,15 @@ int __sprintf_chk(char *dst, int flag, size_t slen, const char *fmt, ...) {
 extern void *malloc(size_t);
 extern void free(void *);
 
-/* Format and write all of it to `fd` (no length cap; heap fallback for long output). */
-static int emit_fd(int fd, const char *fmt, va_list ap) {
+extern long kh_stream_write(void *stream, const char *data, size_t len);
+extern void *__stdoutp;
+
+/* Format and write all of it to `stream` (no length cap; heap fallback for long output). */
+static int emit_stream(void *stream, const char *fmt, va_list ap) {
   char stack[1024];
   va_list ap2;
   char *p = stack;
   int n;
-  size_t done = 0;
   va_copy(ap2, ap);
   n = vsnprintf_impl(stack, sizeof(stack), fmt, ap2);
   va_end(ap2);
@@ -923,25 +925,16 @@ static int emit_fd(int fd, const char *fmt, va_list ap) {
       return -1;
     vsnprintf_impl(p, (size_t)n + 1, fmt, ap);
   }
-  while (done < (size_t)n) {
-    ssize_t w = write(fd, p + done, (size_t)n - done);
-    if (w <= 0) {
-      if (p != stack)
-        free(p);
-      return -1;
-    }
-    done += (size_t)w;
-  }
+  long w = n ? kh_stream_write(stream, p, (size_t)n) : 0;
   if (p != stack)
     free(p);
-  return n;
+  return w < 0 ? -1 : n;
 }
 
 int vfprintf(void *stream, const char *fmt, va_list ap) {
-  int fd = fileno(stream);
-  if (fd < 0)
+  if (!stream)
     return -1;
-  return emit_fd(fd, fmt, ap);
+  return emit_stream(stream, fmt, ap);
 }
 
 int fprintf(void *stream, const char *fmt, ...) {
@@ -956,13 +949,13 @@ int fprintf(void *stream, const char *fmt, ...) {
 int printf(const char *fmt, ...) {
   va_list ap;
   va_start(ap, fmt);
-  int n = emit_fd(1, fmt, ap);
+  int n = emit_stream(__stdoutp, fmt, ap);
   va_end(ap);
   return n;
 }
 
 int vprintf(const char *fmt, va_list ap) {
-  return emit_fd(1, fmt, ap);
+  return emit_stream(__stdoutp, fmt, ap);
 }
 
 /* sprintf / asprintf — ld-classic and clang diagnostics (G4). */
@@ -1015,13 +1008,6 @@ int asprintf(char **ret, const char *fmt, ...) {
   int n = vasprintf(ret, fmt, ap);
   va_end(ap);
   return n;
-}
-
-int putchar(int c) {
-  unsigned char b = (unsigned char)(c & 0xff);
-  if (write(1, &b, 1) < 0)
-    return -1;
-  return c & 0xff;
 }
 
 void __assert_rtn(const char *func, const char *file, int line,

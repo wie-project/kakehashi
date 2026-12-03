@@ -814,19 +814,10 @@ pub(crate) unsafe extern "C" fn wctrans(property: *const c_char) -> usize {
 /// C `getwchar` → nlist `_getwchar` ("C" locale: one byte from stdin).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getwchar() -> Wchar {
-    let mut b = 0_u8;
-    let n = unsafe {
-        crate::kh_core::sys::syscall3(
-            crate::kh_core::sys::SYS_READ,
-            0,
-            u64::try_from(core::ptr::from_mut(&mut b).addr()).unwrap_or(0),
-            1,
-        )
-    };
-    if n <= 0 { -1 } else { i32::from(b) }
+    unsafe { getwc(crate::dylib::libsystem_c::stdio_buf::stdin_stream()) }
 }
 
-/// C `putwchar` → nlist `_putwchar`.
+/// C `putwchar` → nlist `_putwchar` (UTF-8 through the buffered `stdout`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn putwchar(wc: Wchar) -> Wchar {
     let mut buf = [0_u8; 4];
@@ -834,14 +825,13 @@ pub(crate) unsafe extern "C" fn putwchar(wc: Wchar) -> Wchar {
         return -1;
     };
     let n = unsafe {
-        crate::kh_core::sys::syscall3(
-            crate::kh_core::sys::SYS_WRITE,
-            1,
-            u64::try_from(core::ptr::from_ref(&buf).addr()).unwrap_or(0),
-            u64::try_from(len).unwrap_or(0),
+        crate::dylib::libsystem_c::stdio_buf::kh_stream_write(
+            crate::dylib::libsystem_c::stdio_buf::stdout_stream(),
+            buf.as_ptr().cast(),
+            len,
         )
     };
-    if n <= 0 { -1 } else { wc }
+    if n < 0 { -1 } else { wc }
 }
 
 /// C `getwc` → nlist `_getwc`.

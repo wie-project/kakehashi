@@ -279,6 +279,7 @@ pub type ItimerSpec = (i64, i64, i64, i64);
 /// only reads the timer (`getitimer`). Returns the previous setting.
 // `timeval` / `timespec` field widths differ per target (`time_t`, `suseconds_t`).
 #[allow(clippy::as_conversions, clippy::useless_conversion)]
+#[allow(clippy::cast_possible_truncation)]
 pub fn itimer(which: i32, new: Option<ItimerSpec>) -> Result<ItimerSpec, i32> {
     let host_which = match which {
         0 => libc::ITIMER_REAL,
