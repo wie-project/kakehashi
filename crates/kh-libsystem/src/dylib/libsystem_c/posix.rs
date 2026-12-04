@@ -952,6 +952,38 @@ pub(crate) unsafe extern "C" fn setxattr(
     0
 }
 
+// ── ACLs ────────────────────────────────────────────────────────────────────
+//
+// Files have no extended ACLs here: lookups return NULL with `ENOENT`, which is
+// what Darwin reports for a file without one (`ls -l` asks for every entry).
+
+/// C `acl_get_link_np` → nlist `_acl_get_link_np`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_link_np(_path: *const c_char, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_get_file` → nlist `_acl_get_file`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_file(_path: *const c_char, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_get_fd_np` → nlist `_acl_get_fd_np`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_fd_np(_fd: c_int, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_free` → nlist `_acl_free`: nothing is ever allocated.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_free(_obj: *mut c_void) -> c_int {
+    0
+}
+
 /// Darwin `ENOATTR`.
 const ENOATTR: c_int = 93;
 

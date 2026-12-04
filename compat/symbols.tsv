@@ -304,6 +304,10 @@ __tlv_bootstrap	unreviewed
 _abort	real	man:abort(3); oracle:signals, oracle:sigmisc. Unblocks SIGABRT, lets a handler run, then resets to the default action and dies by SIGABRT (also when blocked or ignored)	oracle:sigmisc
 _accept	unreviewed		
 _access	unreviewed		
+_acl_free	soft-stub	no ACLs: NULL with ENOENT	
+_acl_get_fd_np	soft-stub	no ACLs: NULL with ENOENT	
+_acl_get_file	soft-stub	no ACLs: NULL with ENOENT	
+_acl_get_link_np	soft-stub	no ACLs: NULL with ENOENT	
 _add_history	soft-stub	trivial body empty	
 _adler32	unreviewed		
 _alarm	real	man:alarm(3); oracle:sigmisc, oracle:sigrestart. One-shot ITIMER_REAL; returns the rounded-up remainder	oracle:sigmisc
