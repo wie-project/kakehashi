@@ -65,6 +65,15 @@ fn slots() -> &'static Mutex<HashMap<u64, ThreadSlot>> {
     SLOTS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// OS thread id of the worker that runs the guest thread with `pthread` VA.
+#[must_use]
+pub fn tid_of_guest_pthread(pthread: u64) -> Option<i32> {
+    let g = slots().lock().ok()?;
+    g.iter()
+        .find(|(_, s)| s.worker.guest_pthread == pthread)
+        .and_then(|(tid, _)| i32::try_from(*tid).ok())
+}
+
 /// Stable key for the current OS thread (does not touch `TPIDR_EL0`).
 ///
 /// Safe under guest TPIDR (raw syscall / `pthread_self` cookie).

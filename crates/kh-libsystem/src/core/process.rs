@@ -348,15 +348,18 @@ pub unsafe extern "C" fn kh_bottle_mark() -> c_int {
 pub(crate) unsafe extern "C" fn abort() -> ! {
     trace::note(b"[kh-libsystem] abort()\n");
     // Darwin `SIGABRT` is 6; `sigset_t` bit 5.
-    let unblock: u32 = 1 << 5;
-    // SAFETY: valid pointers to a local mask; getpid/kill are plain syscalls.
+    let abrt: u32 = 1 << 5;
+    // SAFETY: valid pointers to locals; getpid/kill are plain syscalls.
     unsafe {
-        crate::dylib::libsystem_c::posix::sigprocmask(
-            2, // SIG_UNBLOCK
-            (&raw const unblock).cast(),
-            core::ptr::null_mut(),
-        );
+        let posix = crate::dylib::libsystem_c::posix::sigprocmask;
         let pid = crate::dylib::libsystem_c::posix::getpid();
+        // A handler gets to run once (blocked or not, abort unblocks the signal) ...
+        posix(2, (&raw const abrt).cast(), core::ptr::null_mut());
+        crate::dylib::libsystem_c::posix::kill(pid, 6);
+        // ... then the default action applies, whatever the handler did.
+        let dfl = [0_u8; 16];
+        crate::dylib::libsystem_c::posix::sigaction(6, dfl.as_ptr().cast(), core::ptr::null_mut());
+        posix(2, (&raw const abrt).cast(), core::ptr::null_mut());
         crate::dylib::libsystem_c::posix::kill(pid, 6);
         exit_now(134);
     }

@@ -1,0 +1,21 @@
+{
+  "scenarios": [
+    {"scenario": "abort_handler_returns", "rc": 0, "output": "handler ran\n", "signal": 6},
+    {"scenario": "abort_blocked", "rc": 0, "output": "", "signal": 6},
+    {"scenario": "abort_ignored", "rc": 0, "output": "", "signal": 6},
+    {"scenario": "raise_values", "rc": 0, "output": "raise0=0/0 raise-1=-1/22 raise32=-1/22 raise_ignored=0/0\n", "exit": 0},
+    {"scenario": "kill_values", "rc": 0, "output": "self0=0/0 sig32=-1/22 sig-3=-1/22 nopid0=-1/3 nopidTERM=-1/3 parent0=0/0\n", "exit": 0},
+    {"scenario": "alarm_values", "rc": 0, "output": "first=0 second=10 cancel=3 again=0 pause=-1 errno=4 hits=1 elapsed_ok=1\n", "exit": 0},
+    {"scenario": "itimer_values", "rc": 0, "output": "set=0 old=0.0/0.0 get=0 interval=0.0 value_sec_ok=1(5) clear=0 prev_interval=2.500000 badwhich=-1/22 nullnew=0/0 badusec=-1/22\n", "exit": 0},
+    {"scenario": "usleep_values", "rc": 0, "output": "short=0 zero=0 over1s=0 interrupted=-1 errno=4 early=1 hits=1\n", "exit": 0},
+    {"scenario": "signal_values", "rc": 0, "output": "kill=1/22 stop=1/22 zero=1/22 s32=1/22 first_dfl=1 prev_handler=1 bsd_prev_ign=1 bsd_prev_dfl=1 restart_flag=1\n", "exit": 0},
+    {"scenario": "sigaction_values", "rc": 0, "output": "kill=-1/22 stop=-1/22 zero=-1/22 s32=-1/22 getkill=-1/22 flags=12 usr2=1 int=1 usr1=0 term=0\nchld flags=29\nign readback: ign=1 flags=2\ninside default: usr1_blocked=1 usr2_blocked=1\ninside nodefer: usr1_blocked=0 usr2_blocked=1\nafter: usr1_blocked=0 usr2_blocked=0\n", "exit": 0},
+    {"scenario": "sigprocmask_values", "rc": 0, "output": "badhow=-1/22 block=0 usr1=1 kill=0 stop=0 pending=1 hits_blocked=0 unblock=0 hits_after=1 pend_after=0 setmask=0 old_usr1=0 usr2=1 usr1_now=0 pthread_bad=22 pthread_ok=0 errno_untouched=1\n", "exit": 0},
+    {"scenario": "pthread_kill_values", "rc": 0, "output": "self0=0 sig32=22 neg=22 self_usr1=0 hits=1 same=1 errno_untouched=1\nsleeper: rc=-1 errno=4 early=1 hits=1 same_thread=1\nmain: kill_other=0 hits=1 handler_not_main=1\n", "exit": 0},
+    {"scenario": "strsignal_values", "rc": 0, "output": "-1=Unknown signal: -1;0=Unknown signal: 0;1=Hangup: 1;2=Interrupt: 2;3=Quit: 3;4=Illegal instruction: 4;5=Trace/BPT trap: 5;6=Abort trap: 6;7=EMT trap: 7;8=Floating point exception: 8;9=Killed: 9;10=Bus error: 10;11=Segmentation fault: 11;12=Bad system call: 12;13=Broken pipe: 13;14=Alarm clock: 14;15=Terminated: 15;16=Urgent I/O condition: 16;17=Suspended (signal): 17;18=Suspended: 18;19=Continued: 19;20=Child exited: 20;21=Stopped (tty input): 21;22=Stopped (tty output): 22;23=I/O possible: 23;24=Cputime limit exceeded: 24;25=Filesize limit exceeded: 25;26=Virtual timer expired: 26;27=Profiling timer expired: 27;28=Window size changes: 28;29=Information request: 29;30=User defined signal 1: 30;31=User defined signal 2: 31;32=Unknown signal: 32;33=Unknown signal: 33;\n", "exit": 0},
+    {"scenario": "siginterrupt_killpg", "rc": 0, "output": "interrupt=0/0 restart_after1=0 restart_after0=1 bad=-1/22 killpg0=0/0 nopg=-1/3 neg=-1/3 own=0 hits=1\n", "exit": 0},
+    {"scenario": "sigsuspend_values", "rc": 0, "output": "rc=-1 errno=4 hits=1 elapsed_ok=1 alrm_blocked_again=1\npending: rc=-1 hits=1 fast=1\n", "exit": 0},
+    {"scenario": "sigwait_values", "rc": 0, "output": "rc=0 sig=31 errno_untouched=1 pending_after=0\ntimer: rc=0 sig=14 waited=1\n", "exit": 0},
+    {"scenario": "thread_signal_routing", "rc": 0, "output": "worker: before=0 pending=1 after=1 same_thread=1\nmain: kill=0 hits=1 on_worker=1\nafter_join: ok\nraise_blocked_main: before=0 after=1 same=1\n", "exit": 0}
+  ]
+}

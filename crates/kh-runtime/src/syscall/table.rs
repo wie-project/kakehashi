@@ -115,6 +115,14 @@ pub enum BsdSyscall {
     Sysctlbyname,
     /// `sigprocmask`.
     Sigprocmask,
+    /// `sigpending`.
+    Sigpending,
+    /// `sigsuspend`.
+    Sigsuspend,
+    /// `__pthread_kill`.
+    PthreadKill,
+    /// `__sigwait`.
+    Sigwait,
     /// `setitimer`.
     Setitimer,
     /// `getitimer`.
@@ -239,6 +247,10 @@ impl BsdSyscall {
             Self::Sysctl => "sysctl",
             Self::Sysctlbyname => "sysctlbyname",
             Self::Sigprocmask => "sigprocmask",
+            Self::Sigpending => "sigpending",
+            Self::Sigsuspend => "sigsuspend",
+            Self::PthreadKill => "__pthread_kill",
+            Self::Sigwait => "__sigwait",
             Self::Setitimer => "setitimer",
             Self::Getitimer => "getitimer",
             Self::Nanosleep => "nanosleep",
@@ -304,6 +316,10 @@ impl BsdSyscall {
             Self::Readlink => 58,
             Self::Sigaction => 46,
             Self::Sigprocmask => 48,
+            Self::Sigpending => 52,
+            Self::Sigsuspend => 111,
+            Self::PthreadKill => 328,
+            Self::Sigwait => 330,
             Self::Setitimer => 83,
             Self::Getitimer => 86,
             Self::Nanosleep => NANOSLEEP_NUMBER,
@@ -398,6 +414,10 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         42 | 405 => Some(BsdSyscall::Pipe), // pipe / nocancel-ish
         46 => Some(BsdSyscall::Sigaction),
         48 => Some(BsdSyscall::Sigprocmask),
+        52 => Some(BsdSyscall::Sigpending),
+        111 | 436 => Some(BsdSyscall::Sigsuspend), // sigsuspend / nocancel
+        328 => Some(BsdSyscall::PthreadKill),
+        330 => Some(BsdSyscall::Sigwait),
         83 => Some(BsdSyscall::Setitimer),
         86 => Some(BsdSyscall::Getitimer),
         NANOSLEEP_NUMBER => Some(BsdSyscall::Nanosleep),
@@ -487,6 +507,10 @@ pub fn known_syscalls() -> &'static [(u32, &'static str)] {
         (41, "dup"),
         (46, "sigaction"),
         (48, "sigprocmask"),
+        (52, "sigpending"),
+        (111, "sigsuspend"),
+        (328, "__pthread_kill"),
+        (330, "__sigwait"),
         (57, "symlink"),
         (58, "readlink"),
         (65, "msync"),

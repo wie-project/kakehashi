@@ -53,6 +53,8 @@ static FLAGS: [AtomicU32; NSIG] = [const { AtomicU32::new(0) }; NSIG];
 static PEND_PID: [AtomicU32; NSIG] = [const { AtomicU32::new(0) }; NSIG];
 static PEND_UID: [AtomicU32; NSIG] = [const { AtomicU32::new(0) }; NSIG];
 /// Darwin `si_code` of a deferred signal.
+/// Host thread the signal was raised on: it is delivered by that thread only.
+static PEND_TID: [AtomicU32; NSIG] = [const { AtomicU32::new(0) }; NSIG];
 static PEND_CODE: [AtomicU32; NSIG] = [const { AtomicU32::new(0) }; NSIG];
 
 /// Bit `n` set: Darwin signal `n` arrived while host code was running.
@@ -203,7 +205,7 @@ mod imp {
     use super::host_sigset;
     use super::{
         DARWIN_SA_NODEFER, DARWIN_SA_ONSTACK, DARWIN_SA_RESETHAND, FLAGS, HANDLER, KH_SIG_PENDING,
-        MASK, NSIG, PEND_CODE, PEND_PID, PEND_UID,
+        MASK, NSIG, PEND_CODE, PEND_PID, PEND_TID, PEND_UID,
     };
     use crate::syscall::signum::{darwin_sig_to_host, host_sig_to_darwin};
     use crate::thread::tls::{
@@ -318,6 +320,9 @@ mod imp {
             }
             if let Some(c) = PEND_CODE.get(idx) {
                 c.store(u32::from_ne_bytes(code.to_ne_bytes()), Ordering::Relaxed);
+            }
+            if let Some(t) = PEND_TID.get(idx) {
+                t.store(super::host_tid(), Ordering::Relaxed);
             }
             KH_SIG_PENDING.fetch_or(
                 1_u32.checked_shl(dsig.unsigned_abs()).unwrap_or(0),
@@ -480,6 +485,9 @@ mod imp {
         }
         if let Some(c) = PEND_CODE.get(idx) {
             c.store(u32::from_ne_bytes(dcode.to_ne_bytes()), Ordering::Relaxed);
+        }
+        if let Some(t) = PEND_TID.get(idx) {
+            t.store(super::host_tid(), Ordering::Relaxed);
         }
         KH_SIG_PENDING.fetch_or(
             1_u32.checked_shl(dsig.unsigned_abs()).unwrap_or(0),
@@ -697,13 +705,34 @@ mod imp {
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 use imp::host_handler;
 
+/// Calling host thread id (raw syscall: usable inside a signal handler).
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+fn host_tid() -> u32 {
+    // SAFETY: `gettid` takes no arguments and touches no memory.
+    u32::try_from(unsafe { libc::syscall(libc::SYS_gettid) }).unwrap_or(0)
+}
+
 /// Runs every pending guest handler. Called from the hypercall exit path on the
 /// guest stack with guest TLS live (never from host code). `lr` / `sp` are the
 /// guest's return address and stack pointer at the hypercall site.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 #[unsafe(no_mangle)]
 pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64, ret: u64, err: u64) {
-    let pending = KH_SIG_PENDING.swap(0, Ordering::AcqRel);
+    let mut pending = KH_SIG_PENDING.swap(0, Ordering::AcqRel);
+    // A signal raised on another thread (`pthread_kill`) waits for that thread.
+    let me = host_tid();
+    let mut foreign = 0_u32;
+    for idx in 1..NSIG {
+        let bit = u32::try_from(idx).ok().and_then(|i| 1_u32.checked_shl(i)).unwrap_or(0);
+        let tid = PEND_TID.get(idx).map_or(0, |t| t.load(Ordering::Relaxed));
+        if pending & bit != 0 && tid != 0 && tid != me {
+            foreign |= bit;
+        }
+    }
+    if foreign != 0 {
+        pending &= !foreign;
+        KH_SIG_PENDING.fetch_or(foreign, Ordering::AcqRel);
+    }
     // The hypercall that is returning was interrupted (`EINTR`)?
     let interrupted = err != 0 && ret == 4;
     let mut restart = interrupted;

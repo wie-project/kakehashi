@@ -775,9 +775,18 @@ pub(crate) fn handle_kill(args: SyscallArgs) -> SyscallResult {
             Err(e) => SyscallResult::err(name, to_errno(e)),
         };
     }
-    let owned = (pid > 0 && crate::process::child_pid_known(pid))
+    let own_group = pid < -1 && pid.saturating_neg() == host::own_pgrp();
+    let owned = own_group
+        || (pid > 0 && crate::process::child_pid_known(pid))
         || (pid < -1 && crate::process::child_pid_known(pid.saturating_neg()));
     if !owned {
+        // Existence checks are harmless; a missing process is `ESRCH`.
+        if sig == 0 || host::kill_pid(pid, 0).is_err_and(|e| e == libc::ESRCH) {
+            return match host::kill_pid(pid, 0) {
+                Ok(()) => SyscallResult::ok(name, 0),
+                Err(e) => SyscallResult::err(name, to_errno(e)),
+            };
+        }
         // Guest must not signal arbitrary host processes.
         return SyscallResult::err(name, EPERM);
     }

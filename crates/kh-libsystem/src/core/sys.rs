@@ -152,6 +152,10 @@ pub(crate) const SYS_ACCESS: u32 = 33;
 pub(crate) const SYS_SIGACTION: u32 = 46;
 /// BSD `sigprocmask`.
 pub(crate) const SYS_SIGPROCMASK: u32 = 48;
+pub(crate) const SYS_SIGPENDING: u32 = 52;
+pub(crate) const SYS_SIGSUSPEND: u32 = 111;
+pub(crate) const SYS_PTHREAD_KILL: u32 = 328;
+pub(crate) const SYS_SIGWAIT: u32 = 330;
 
 /// Invokes a Darwin BSD syscall with zero arguments.
 ///

@@ -272,6 +272,65 @@ pub fn blocked_signals() -> Option<Vec<i32>> {
     }
 }
 
+/// Host signal numbers pending for the calling thread or the process.
+pub fn pending_signals() -> Option<Vec<i32>> {
+    // SAFETY: `cur` is a local filled by `sigpending`.
+    unsafe {
+        let mut cur: libc::sigset_t = core::mem::zeroed();
+        if libc::sigpending(&raw mut cur) != 0 {
+            return None;
+        }
+        Some(
+            (1..64)
+                .filter(|&sig| libc::sigismember(&raw const cur, sig) == 1)
+                .collect(),
+        )
+    }
+}
+
+/// `sigsuspend`: waits with the mask `signals` until a handled signal arrives.
+/// Returns the errno (`EINTR` after a handler ran).
+pub fn sigsuspend(signals: &[i32]) -> i32 {
+    // SAFETY: `set` is a local, filled before use.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        libc::sigsuspend(&raw const set);
+    }
+    last_errno()
+}
+
+/// `sigwait` on a set of host signals; returns the signal taken.
+pub fn sigwait(signals: &[i32]) -> Result<i32, i32> {
+    // SAFETY: `set` is a local, filled before use.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        let mut got: libc::c_int = 0;
+        let rc = libc::sigwait(&raw const set, &raw mut got);
+        if rc == 0 { Ok(got) } else { Err(rc) }
+    }
+}
+
+/// Sends `sig` to the host thread `tid` of this process (`sig` 0 only checks).
+pub fn tgkill(tid: i32, sig: i32) -> Result<(), i32> {
+    // SAFETY: plain syscall on a thread id of this process.
+    #[cfg(target_os = "linux")]
+    let rc = unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, sig) };
+    #[cfg(not(target_os = "linux"))]
+    let rc = {
+        let _ = (tid, sig);
+        -1_i64
+    };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
 /// `(interval_sec, interval_usec, value_sec, value_usec)` of an interval timer.
 pub type ItimerSpec = (i64, i64, i64, i64);
 
@@ -386,6 +445,12 @@ pub fn raise_signal(sig: i32) -> Result<(), i32> {
     // SAFETY: plain libc call.
     let rc = unsafe { libc::raise(sig) };
     if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// The process group this process leads or belongs to.
+pub fn own_pgrp() -> i32 {
+    // SAFETY: plain libc query.
+    unsafe { libc::getpgrp() }
 }
 
 /// `kill(2)` on a host pid / process group (negative pid). Caller has checked

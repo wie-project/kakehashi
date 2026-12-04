@@ -1108,29 +1108,36 @@ static MAIN_SELF: u64 = 0x4B48_5054_5345_4C46; // "KHPSELF"
 
 /// C `pthread_kill` → nlist `_pthread_kill`.
 ///
-/// Only the calling thread can be targeted: the signal is sent to this process
-/// and the host delivers it to a thread of its choosing, which for a
-/// single-threaded caller is this one. Other threads get `ENOTSUP`.
+/// The runtime sends the signal to the host thread behind `thread` (`ESRCH`
+/// when it is gone); the calling thread uses `raise`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_kill(thread: *mut c_void, sig: i32) -> i32 {
-    const ENOTSUP: i32 = 45;
     if !(0..32).contains(&sig) {
         return EINVAL;
     }
     if thread.is_null() {
         return 3; // ESRCH
     }
-    if thread != unsafe { pthread_self() } {
-        return ENOTSUP;
+    if thread == unsafe { pthread_self() } {
+        if sig == 0 {
+            return 0;
+        }
+        return if unsafe { crate::dylib::libsystem_c::posix::raise(sig) } == 0 {
+            0
+        } else {
+            errno::get_errno()
+        };
     }
-    if sig == 0 {
-        return 0;
-    }
-    if unsafe { crate::dylib::libsystem_c::posix::raise(sig) } == 0 {
+    // The main thread has no worker slot: the runtime knows it as 0.
+    let target = if core::ptr::eq(thread.cast::<u64>(), core::ptr::addr_of!(MAIN_SELF)) {
         0
     } else {
-        errno::get_errno()
-    }
+        u64::try_from(thread.addr()).unwrap_or(0)
+    };
+    let r = unsafe {
+        sys::syscall2(crate::kh_core::sys::SYS_PTHREAD_KILL, target, u64::from(sig.cast_unsigned()))
+    };
+    if r < 0 { i32::try_from(r.unsigned_abs()).unwrap_or(EINVAL) } else { 0 }
 }
 
 /// C `pthread_self` → nlist `_pthread_self`.

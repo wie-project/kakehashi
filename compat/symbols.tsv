@@ -301,12 +301,12 @@ __simple_string	unreviewed
 __simple_vsprintf	unreviewed		
 __tlv_atexit	real	_tlv_atexit; oracle:tlv. Per-thread LIFO list in the guest TLS block; runs at thread return, pthread_exit and, for the main thread, at exit() before atexit handlers; nested registrations run; _exit skips	oracle:tlv
 __tlv_bootstrap	unreviewed		
-_abort	partial	man:abort(3); oracle:signals. Dies by SIGABRT; falls back to exit 134 if a guest handler is installed	oracle:signals
+_abort	real	man:abort(3); oracle:signals, oracle:sigmisc. Unblocks SIGABRT, lets a handler run, then resets to the default action and dies by SIGABRT (also when blocked or ignored)	oracle:sigmisc
 _accept	unreviewed		
 _access	unreviewed		
 _add_history	soft-stub	trivial body empty	
 _adler32	unreviewed		
-_alarm	partial	man:alarm(3). One-shot ITIMER_REAL, returns the rounded-up remainder; exercised through sleep/setitimer only	oracle:sigrestart
+_alarm	real	man:alarm(3); oracle:sigmisc, oracle:sigrestart. One-shot ITIMER_REAL; returns the rounded-up remainder	oracle:sigmisc
 _analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success	
 _arc4random	unreviewed		
 _arc4random_buf	unreviewed		
@@ -322,7 +322,7 @@ _backtrace_symbols	soft-stub	null = failure
 _backtrace_symbols_fd	soft-stub	trivial body empty	
 _basename	unreviewed		
 _bind	unreviewed		
-_bsd_signal	partial	same as signal	oracle:signals
+_bsd_signal	real	same as signal; oracle:sigmisc	oracle:sigmisc
 _bsearch	unreviewed		
 _btowc	unreviewed		
 _bzero	unreviewed		
@@ -507,7 +507,7 @@ _getgroups	unreviewed
 _gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
 _gethostname	unreviewed		
 _getifaddrs	unreviewed		
-_getitimer	partial	man:getitimer(2). Real host timer; exercised through alarm/setitimer only	oracle:sigrestart
+_getitimer	real	man:getitimer(2); oracle:sigmisc, oracle:sigrestart. Real host timer; EINVAL for a bad which	oracle:sigmisc
 _getline	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _getlogin	unreviewed		
 _getmode	unreviewed		
@@ -605,7 +605,8 @@ _kh_openat_impl	unreviewed
 _kh_pthread_start	unreviewed		
 _kh_stream_write	soft-stub	kh-internal: buffered write used by the printf family (not a Darwin symbol)	
 _kh_tlv_bootstrap_impl	unreviewed		
-_kill	partial	man:kill(2); oracle:signals. Targets: self and own unreaped children (others EPERM); handlers run via cpu/guest_signals	kh-runtime syscall::tests::kill_*; oracle:signals
+_kill	partial	man:kill(2); oracle:signals, oracle:sigmisc. Targets: self, own children, own process group (others EPERM, missing pids ESRCH, signal 0 checks any pid); sandbox policy, not a macOS rule	oracle:signals; oracle:sigmisc
+_killpg	real	man:killpg(3). pgrp 0 is the caller's group; oracle:sigmisc	oracle:sigmisc
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
@@ -705,6 +706,7 @@ _os_unfair_lock_lock_with_options	unreviewed
 _os_unfair_lock_trylock	unreviewed		
 _os_unfair_lock_unlock	unreviewed		
 _pathconf	unreviewed		
+_pause	real	man:pause(3). Suspends with the current mask; oracle:sigmisc	oracle:sigmisc
 _perror	unreviewed		
 _pipe	unreviewed		
 _poll	unreviewed		
@@ -729,6 +731,7 @@ _printf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positi
 _proc_name	unreviewed		
 _proc_pidinfo	unreviewed		
 _proc_pidpath	unreviewed		
+_psignal	real	man:psignal(3). Writes to stderr; oracle:sigmisc	oracle:sigmisc
 _pthread_attr_destroy	soft-stub	trivial body const	
 _pthread_attr_init	soft-stub	trivial body const	
 _pthread_attr_setdetachstate	soft-stub	trivial body const	
@@ -750,7 +753,7 @@ _pthread_getspecific	unreviewed
 _pthread_join	unreviewed		
 _pthread_key_create	partial	man:pthread_key_create(3); oracle:tlv. Destructors run at thread exit (4 rounds, after thread-locals); the main thread does not run them at exit; 64 keys	oracle:tlv
 _pthread_key_delete	unreviewed		
-_pthread_kill	partial	man:pthread_kill(3); oracle:sigfault. Only the calling thread (via raise); other threads return ENOTSUP	oracle:sigfault
+_pthread_kill	real	man:pthread_kill(3); oracle:sigfault, oracle:sigmisc. Any thread of the process (tgkill); the handler runs on the target, a signal blocked there stays pending until unblocked; ESRCH for a thread that is gone	oracle:sigmisc
 _pthread_mutex_destroy	unreviewed		
 _pthread_mutex_init	unreviewed		
 _pthread_mutex_lock	unreviewed		
@@ -770,7 +773,7 @@ _pthread_setcancelstate	unreviewed
 _pthread_setcanceltype	unreviewed		
 _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
 _pthread_setspecific	unreviewed		
-_pthread_sigmask	partial	same as sigprocmask	oracle:sigfault
+_pthread_sigmask	real	man:pthread_sigmask(3); oracle:sigmisc. Returns the error number and leaves errno alone	oracle:sigmisc
 _pthread_threadid_np	unreviewed		
 _putc	real	oracle:stdioalias, oracle:stdiobuf. function form; EBADF on a read-only stream	oracle:stdioalias
 _putchar	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -782,7 +785,7 @@ _pwrite	unreviewed
 _qsort	unreviewed		
 _qsort_b	unreviewed		
 _qsort_r	unreviewed		
-_raise	partial	man:raise(3); kill(getpid(), sig)	oracle:signals
+_raise	real	man:raise(3); oracle:signals, oracle:sigmisc. Values and errno for 0, invalid numbers and ignored signals	oracle:sigmisc
 _rand	unreviewed		
 _read	unreviewed		
 _readdir	unreviewed		
@@ -842,17 +845,21 @@ _setvbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files
 _setxattr	soft-stub	soft success	
 _shutdown	unreviewed		
 _si_destination_compare	unreviewed		
-_sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals. Handlers for all catchable signals incl. SEGV/BUS/ILL/FPE (Darwin signal+si_code translated), SA_ONSTACK, SA_RESTART (read/write/wait4/accept/... retried after the handler; poll/select/nanosleep stay EINTR), real ucontext. Gaps: the fault signal is not shown blocked inside its own handler; no NEON state in ucontext; SIGTRAP is reserved for the translator (EPERM); a signal that arrives just before a blocking call starts is delivered after it	oracle:sigfault; oracle:sigrestart; oracle:signals
+_sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals, oracle:sigmisc. All catchable signals incl. SEGV/BUS/ILL/FPE (si_code translated), SA_ONSTACK, SA_RESTART, SA_NODEFER, SA_RESETHAND, handler masks; readback matches (no SA_RESETHAND, NOCLDSTOP only for SIGCHLD). Gaps: a fault signal is not blocked inside its own handler; ucontext has no NEON state	oracle:sigmisc
 _sigaddset	unreviewed		
 _sigaltstack	real	man:sigaltstack(2); oracle:sigfault. Per-thread stack in the guest TLS block; ENOMEM/EINVAL/EPERM as on Darwin; SS_ONSTACK reported inside a handler	oracle:sigfault
 _sigdelset	unreviewed		
 _sigemptyset	unreviewed		
 _sigfillset	unreviewed		
+_siginterrupt	real	man:siginterrupt(3). Toggles SA_RESTART; oracle:sigmisc	oracle:sigmisc
 _sigismember	unreviewed		
 _siglongjmp	real	man:siglongjmp(3); oracle:sigfault. Restores the mask, also out of fault handlers and alternate stacks	oracle:sigfault
-_signal	partial	man:signal(3); header:signal.h; oracle:sigfault, oracle:signals. Via sigaction; same gaps	oracle:sigfault; oracle:signals
-_sigprocmask	partial	man:sigprocmask(2); oracle:sigfault. Reports the real thread mask (handler masks visible); fault signals are never blocked on the host	oracle:sigfault; oracle:signals
+_signal	real	man:signal(3); oracle:signals, oracle:sigmisc. Via sigaction; SA_RESTART like BSD; SIGKILL/SIGSTOP/bad numbers give SIG_ERR/EINVAL	oracle:sigmisc
+_sigpending	real	man:sigpending(2); oracle:sigmisc	oracle:sigmisc
+_sigprocmask	real	man:sigprocmask(2); oracle:sigfault, oracle:sigmisc. Reports the real thread mask; SIGKILL/SIGSTOP are never blocked; fault signals stay unblocked on the host	oracle:sigmisc
 _sigsetjmp	real	man:sigsetjmp(3); oracle:sigfault. Saves/restores the mask (used across fault handlers)	oracle:sigfault
+_sigsuspend	real	man:sigsuspend(2). Always -1/EINTR; a pending signal returns at once; oracle:sigmisc	oracle:sigmisc
+_sigwait	real	man:sigwait(3). Returns 0 or an error number; oracle:sigmisc	oracle:sigmisc
 _sleep	real	man:sleep(3); oracle:sigrestart. Really sleeps; returns the remaining seconds rounded up after a handler	oracle:sigrestart
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _socket	unreviewed		
@@ -884,6 +891,7 @@ _strnlen	unreviewed
 _strpbrk	unreviewed		
 _strrchr	unreviewed		
 _strsep	unreviewed		
+_strsignal	real	man:strsignal(3). Darwin texts include the number ("Hangup: 1"); "Unknown signal: N" otherwise; oracle:sigmisc	oracle:sigmisc
 _strspn	unreviewed		
 _strstr	unreviewed		
 _strtod	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
@@ -935,7 +943,7 @@ _ungetwc	unreviewed
 _unlink	unreviewed		
 _unsetenv	unreviewed		
 _uselocale	soft-stub	no thread locales; return null	
-_usleep	partial	man:usleep(3). Really sleeps (was a no-op yield); -1/EINTR after a handler	oracle:sigrestart
+_usleep	real	man:usleep(3); oracle:sigmisc, oracle:sigrestart. Really sleeps; -1/EINTR after a handler	oracle:sigmisc
 _utime	soft-stub	soft success; Apple git add index refresh. Older libc API struct utimbuf *; siblings utimes	
 _utimensat	soft-stub	soft success; mtime not applied	
 _utimes	soft-stub	soft success; curl -R / --remote-time	

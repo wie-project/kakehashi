@@ -22,7 +22,7 @@ use crate::kh_core::sys::{
     SYS_GETEUID, SYS_GETGID, SYS_GETPGRP, SYS_GETPID, SYS_GETPPID, SYS_GETTIMEOFDAY, SYS_GETUID,
     SYS_IOCTL, SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT,
     SYS_MUNMAP, SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME,
-    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPROCMASK, SYS_STAT64, SYS_SYMLINK,
+    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPENDING, SYS_SIGPROCMASK, SYS_SIGSUSPEND, SYS_SIGWAIT, SYS_STAT64, SYS_SYMLINK,
     SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK, SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
 use crate::kh_core::trace;
@@ -2439,9 +2439,15 @@ pub(crate) unsafe extern "C" fn pthread_sigmask(
     set: *const c_void,
     oset: *mut c_void,
 ) -> c_int {
-    // Darwin returns 0 / errno as int (not pthread-error style for this wrapper
-    // when implemented via sigprocmask in libSystem).
-    unsafe { sigprocmask(how, set, oset) }
+    // Returns the error number itself and leaves `errno` alone.
+    let saved = errno::get_errno();
+    let r = unsafe { sigprocmask(how, set, oset) };
+    if r == 0 {
+        return 0;
+    }
+    let e = errno::get_errno();
+    errno::set_errno(saved);
+    e
 }
 
 /// C `sigaction` → nlist `_sigaction` (BSD #46; soft state in runtime).
@@ -2528,6 +2534,168 @@ pub(crate) unsafe extern "C" fn sigismember(set: *const c_void, signo: c_int) ->
     let bit = 1_u32.wrapping_shl(signo.cast_unsigned().saturating_sub(1));
     let cur = unsafe { set.cast::<u32>().read() };
     i32::from((cur & bit) != 0)
+}
+
+/// C `sigpending` → nlist `_sigpending`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigpending(set: *mut c_void) -> c_int {
+    ret_c_int(unsafe { sys::syscall1(SYS_SIGPENDING, ptr_u64(set.cast_const().cast())) })
+}
+
+/// C `sigsuspend` → nlist `_sigsuspend` (always `-1` / `EINTR`).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigsuspend(mask: *const c_void) -> c_int {
+    if mask.is_null() {
+        errno::set_errno(14); // EFAULT
+        return -1;
+    }
+    let bits = unsafe { mask.cast::<u32>().read() };
+    ret_c_int(unsafe { sys::syscall1(SYS_SIGSUSPEND, u64::from(bits)) })
+}
+
+/// C `pause` → nlist `_pause`: suspends with the current mask.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pause() -> c_int {
+    let mut cur: u32 = 0;
+    unsafe {
+        sigprocmask(1, core::ptr::null(), (&raw mut cur).cast());
+        sigsuspend((&raw const cur).cast())
+    }
+}
+
+/// C `sigwait` → nlist `_sigwait`: returns `0` or an error number.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigwait(set: *const c_void, sig: *mut c_int) -> c_int {
+    let r = unsafe {
+        sys::syscall2(SYS_SIGWAIT, ptr_u64(set), ptr_u64(sig.cast_const().cast()))
+    };
+    if r < 0 { i32::try_from(r.unsigned_abs()).unwrap_or(22) } else { 0 }
+}
+
+/// C `killpg` → nlist `_killpg`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn killpg(pgrp: c_int, sig: c_int) -> c_int {
+    if pgrp == 0 {
+        unsafe { kill(0, sig) }
+    } else {
+        unsafe { kill(pgrp.wrapping_neg(), sig) }
+    }
+}
+
+/// C `siginterrupt` → nlist `_siginterrupt`: toggles `SA_RESTART`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn siginterrupt(sig: c_int, flag: c_int) -> c_int {
+    // Darwin `struct sigaction`: handler(8) mask(4) flags(4).
+    let mut sa = [0_u8; 16];
+    if unsafe { sigaction(sig, core::ptr::null(), sa.as_mut_ptr().cast()) } != 0 {
+        return -1;
+    }
+    let mut flags = i32::from_le_bytes([sa[12], sa[13], sa[14], sa[15]]);
+    if flag != 0 {
+        flags &= !2; // SA_RESTART
+    } else {
+        flags |= 2;
+    }
+    sa[12..16].copy_from_slice(&flags.to_le_bytes());
+    unsafe { sigaction(sig, sa.as_ptr().cast(), core::ptr::null_mut()) }
+}
+
+const SIGNAL_TEXT: [&[u8]; 32] = [
+    b"Unknown signal: 0\0",
+    b"Hangup: 1\0",
+    b"Interrupt: 2\0",
+    b"Quit: 3\0",
+    b"Illegal instruction: 4\0",
+    b"Trace/BPT trap: 5\0",
+    b"Abort trap: 6\0",
+    b"EMT trap: 7\0",
+    b"Floating point exception: 8\0",
+    b"Killed: 9\0",
+    b"Bus error: 10\0",
+    b"Segmentation fault: 11\0",
+    b"Bad system call: 12\0",
+    b"Broken pipe: 13\0",
+    b"Alarm clock: 14\0",
+    b"Terminated: 15\0",
+    b"Urgent I/O condition: 16\0",
+    b"Suspended (signal): 17\0",
+    b"Suspended: 18\0",
+    b"Continued: 19\0",
+    b"Child exited: 20\0",
+    b"Stopped (tty input): 21\0",
+    b"Stopped (tty output): 22\0",
+    b"I/O possible: 23\0",
+    b"Cputime limit exceeded: 24\0",
+    b"Filesize limit exceeded: 25\0",
+    b"Virtual timer expired: 26\0",
+    b"Profiling timer expired: 27\0",
+    b"Window size changes: 28\0",
+    b"Information request: 29\0",
+    b"User defined signal 1: 30\0",
+    b"User defined signal 2: 31\0",
+];
+
+static mut SIGNAL_UNKNOWN: [u8; 32] = [0; 32];
+
+/// C `strsignal` → nlist `_strsignal`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn strsignal(sig: c_int) -> *mut c_char {
+    if let Some(t) = usize::try_from(sig).ok().filter(|&i| i > 0).and_then(|i| SIGNAL_TEXT.get(i)) {
+        return t.as_ptr().cast_mut().cast();
+    }
+    // "Unknown signal: N" in a static buffer, like the platform.
+    let mut text = [0_u8; 32];
+    let prefix = b"Unknown signal: ";
+    text[..prefix.len()].copy_from_slice(prefix);
+    let mut digits = [0_u8; 12];
+    let mut n = sig.unsigned_abs();
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let mut at = prefix.len();
+    if sig < 0 {
+        text[at] = b'-';
+        at += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        text[at] = digits[len];
+        at += 1;
+    }
+    // SAFETY: process static; callers get a pointer valid until the next call.
+    unsafe {
+        let buf = &mut *core::ptr::addr_of_mut!(SIGNAL_UNKNOWN);
+        *buf = text;
+        buf.as_mut_ptr().cast()
+    }
+}
+
+/// C `psignal` → nlist `_psignal`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn psignal(sig: c_int, msg: *const c_char) {
+    let text = unsafe { strsignal(sig) };
+    let mut len = 0;
+    while unsafe { text.add(len).read() } != 0 {
+        len += 1;
+    }
+    unsafe {
+        if !msg.is_null() && msg.read() != 0 {
+            let mut m = 0;
+            while msg.add(m).read() != 0 {
+                m += 1;
+            }
+            super::stdio::write(2, msg.cast(), m);
+            super::stdio::write(2, b": ".as_ptr().cast(), 2);
+        }
+        super::stdio::write(2, text.cast(), len);
+        super::stdio::write(2, b"\n".as_ptr().cast(), 1);
+    }
 }
 
 /// Darwin `___darwin_check_fd_set_overflow` → safe for small FD_SET uses.
