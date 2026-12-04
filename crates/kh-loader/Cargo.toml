@@ -1,6 +1,6 @@
 [package]
 name = "kh-loader"
-version = "0.1.15"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ tracing.workspace = true
 goblin.workspace = true
 scroll = "0.13"
 libc.workspace = true
-kh-runtime = { version = "0.1.0", path = "../kh-runtime" }
+kh-runtime = { version = "0.2.0", path = "../kh-runtime" }
 
 [lints]
 workspace = true
