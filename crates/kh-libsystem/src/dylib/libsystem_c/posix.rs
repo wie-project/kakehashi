@@ -15,17 +15,16 @@ use core::ffi::{c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 
 use crate::kh_core::errno;
-use crate::kh_core::heap::{free, malloc};
+use crate::kh_core::heap::{calloc, free, malloc, realloc};
 use crate::kh_core::sys::{
-    self, SYS_ACCESS, SYS_CHDIR, SYS_CLOSE, SYS_DUP, SYS_DUP2, SYS_EXECVE, SYS_FCNTL, SYS_FCHMOD,
-    SYS_IOCTL,
+    self, SYS_ACCESS, SYS_CHDIR, SYS_CLOSE, SYS_DUP, SYS_DUP2, SYS_EXECVE, SYS_FCHMOD, SYS_FCNTL,
     SYS_FORK, SYS_FSTAT64, SYS_FSTATAT, SYS_FSYNC, SYS_FTRUNCATE, SYS_GETCWD, SYS_GETEGID,
     SYS_GETEUID, SYS_GETGID, SYS_GETPGRP, SYS_GETPID, SYS_GETPPID, SYS_GETTIMEOFDAY, SYS_GETUID,
-    SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT, SYS_MUNMAP,
-    SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME, SYS_RMDIR,
-    SYS_WRITE,
-    SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPROCMASK, SYS_STAT64, SYS_SYMLINK, SYS_SYSCTL,
-    SYS_SYSCTLBYNAME, SYS_UNLINK, SYS_VFORK, SYS_WAIT4,
+    SYS_IOCTL, SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT,
+    SYS_MUNMAP, SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME,
+    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPENDING, SYS_SIGPROCMASK,
+    SYS_SIGSUSPEND, SYS_SIGWAIT, SYS_STAT64, SYS_SYMLINK, SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK,
+    SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
 use crate::kh_core::trace;
 use crate::{
@@ -96,7 +95,6 @@ fn trunc_i64_to_c_int(v: i64) -> c_int {
 
 // ── I/O ─────────────────────────────────────────────────────────────────────
 
-
 /// Impl for C `open` (varargs wrapper in `open_varargs.c` — mode is stack-passed).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn kh_open_impl(
@@ -126,48 +124,62 @@ const O_EXCL: c_int = 0x0800;
 const EEXIST: i32 = 17;
 const MKSTEMP_ALPH: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-/// C `mkstemp` → nlist `_mkstemp` (template ends in `XXXXXX`; rewritten in place).
-///
-/// Used by Apple `git init` for the symlink/case-sensitivity probe.
+/// Start and length of the run of `X`s at the end of `template` (Darwin replaces
+/// every trailing `X`, however many there are); `None` when there is none.
+pub(crate) unsafe fn template_x_run(template: *mut c_char) -> Option<(*mut c_char, usize)> {
+    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
+    let mut n = 0_usize;
+    while n < len && unsafe { *template.add(len - 1 - n) } == b'X'.cast_signed() {
+        n += 1;
+    }
+    (n > 0).then(|| (unsafe { template.add(len - n) }, n))
+}
+
+/// Fills `count` characters at `xs` from the next pseudo-random state.
+pub(crate) unsafe fn fill_random(xs: *mut c_char, count: usize, state: &mut usize) {
+    *state = state
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1);
+    let mut s = *state;
+    for i in 0..count {
+        let ch = MKSTEMP_ALPH.get(s % 62).copied().unwrap_or(b'0');
+        unsafe { *xs.add(i) = ch.cast_signed() };
+        s = if s >> 6 == 0 {
+            s.wrapping_mul(2_862_933_555_777_941_757)
+                .wrapping_add(i + 1)
+        } else {
+            s >> 6
+        };
+    }
+}
+
+/// Seed for the template generators: address, length and pid, so concurrent
+/// processes do not walk the same name sequence.
+pub(crate) unsafe fn template_seed(template: *mut c_char) -> usize {
+    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
+    let pid = usize::try_from(unsafe { getpid() }).unwrap_or(0);
+    template
+        .addr()
+        .wrapping_mul(0x9E37_79B9)
+        .wrapping_add(len)
+        .wrapping_add(pid.wrapping_mul(0x0100_0193))
+}
+
+/// C `mkstemp` → nlist `_mkstemp` (trailing `X`s rewritten in place).
 #[unsafe(no_mangle)]
-#[allow(
-    clippy::arithmetic_side_effects,
-    clippy::as_conversions,
-    clippy::cast_possible_wrap
-)]
+#[allow(clippy::arithmetic_side_effects)]
 pub(crate) unsafe extern "C" fn mkstemp(template: *mut c_char) -> c_int {
     if template.is_null() {
         errno::set_errno(EINVAL);
         return -1;
     }
-    let len = unsafe { crate::dylib::libsystem_c::stdio::strlen(template) };
-    if len < 6 {
+    let Some((xs, count)) = (unsafe { template_x_run(template) }) else {
         errno::set_errno(EINVAL);
         return -1;
-    }
-    let xs = unsafe { template.add(len.saturating_sub(6)) };
-    // Verify trailing XXXXXX.
-    for i in 0..6 {
-        if unsafe { *xs.add(i) } != b'X'.cast_signed() {
-            errno::set_errno(EINVAL);
-            return -1;
-        }
-    }
-    // Cheap LCG seed from address + length.
-    let mut state = template.addr().wrapping_mul(0x9E37_79B9).wrapping_add(len);
+    };
+    let mut state = unsafe { template_seed(template) };
     for _attempt in 0..256 {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        let mut s = state;
-        for i in 0..6 {
-            let idx = s % 62;
-            let ch = MKSTEMP_ALPH.get(idx).copied().unwrap_or(b'0');
-            unsafe {
-                *xs.add(i) = ch.cast_signed();
-            }
-            s >>= 6;
-        }
+        unsafe { fill_random(xs, count, &mut state) };
         let fd = unsafe { kh_open_impl(template, O_RDWR | O_CREAT | O_EXCL, 0o600) };
         if fd >= 0 {
             return fd;
@@ -179,6 +191,148 @@ pub(crate) unsafe extern "C" fn mkstemp(template: *mut c_char) -> c_int {
     }
     errno::set_errno(EEXIST);
     -1
+}
+
+/// C `mktemp` → nlist `_mktemp`: a name that does not exist (not created).
+#[unsafe(no_mangle)]
+#[allow(clippy::arithmetic_side_effects)]
+pub(crate) unsafe extern "C" fn mktemp(template: *mut c_char) -> *mut c_char {
+    if template.is_null() {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    }
+    let Some((xs, count)) = (unsafe { template_x_run(template) }) else {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    };
+    let mut state = unsafe { template_seed(template) };
+    for _attempt in 0..256 {
+        unsafe { fill_random(xs, count, &mut state) };
+        // `access(F_OK)` failing with ENOENT means the name is free.
+        if unsafe { access(template, 0) } != 0 && errno::get_errno() == 2 {
+            return template;
+        }
+    }
+    errno::set_errno(EEXIST);
+    unsafe { *template = 0 };
+    core::ptr::null_mut()
+}
+
+/// C `tmpfile` → nlist `_tmpfile`: an anonymous `w+` file (created with mode
+/// 0600 and unlinked at once).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tmpfile() -> *mut c_void {
+    for dir in [&b"/var/tmp/tmp.XXXXXX\0"[..], &b"/tmp/tmp.XXXXXX\0"[..]] {
+        let mut path = [0_u8; 32];
+        path[..dir.len()].copy_from_slice(dir);
+        let fd = unsafe { mkstemp(path.as_mut_ptr().cast()) };
+        if fd < 0 {
+            continue;
+        }
+        unsafe { unlink(path.as_ptr().cast()) };
+        let f = unsafe { crate::dylib::libsystem_c::stdio::fdopen(fd, c"w+".as_ptr()) };
+        if f.is_null() {
+            unsafe { close(fd) };
+        }
+        return f;
+    }
+    core::ptr::null_mut()
+}
+
+/// C `tmpnam` → nlist `_tmpnam`: `/var/tmp/tmp.<n>.XXXXXX` with a per-process
+/// counter `<n>` that starts at 0 (static buffer when `buf` is null).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tmpnam(buf: *mut c_char) -> *mut c_char {
+    static mut STATIC: [u8; 1024] = [0; 1024];
+    static COUNTER: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+    let out = if buf.is_null() {
+        core::ptr::addr_of_mut!(STATIC).cast::<c_char>()
+    } else {
+        buf
+    };
+    let mut n = COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let mut digits = [0_u8; 10];
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let head = b"/var/tmp/tmp.";
+    let mut at = 0;
+    for &c in head {
+        unsafe { *out.add(at) = c.cast_signed() };
+        at += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        unsafe { *out.add(at) = digits[len].cast_signed() };
+        at += 1;
+    }
+    for &c in b".XXXXXX\0" {
+        unsafe { *out.add(at) = c.cast_signed() };
+        at += 1;
+    }
+    unsafe { mktemp(out) }
+}
+
+/// Whether `dir` names a directory the caller can create files in.
+unsafe fn dir_usable(dir: *const c_char) -> bool {
+    let strlen = crate::dylib::libsystem_c::stdio::strlen;
+    let n = unsafe { strlen(dir) };
+    if n == 0 || n > 1000 {
+        return false;
+    }
+    let mut probe = [0_u8; 1024];
+    unsafe { core::ptr::copy_nonoverlapping(dir.cast::<u8>(), probe.as_mut_ptr(), n) };
+    // `dir/.` fails with ENOTDIR for a file and with EACCES without write access.
+    probe[n] = b'/';
+    probe[n + 1] = b'.';
+    unsafe { access(probe.as_ptr().cast(), 2) == 0 }
+}
+
+/// C `tempnam` → nlist `_tempnam`: `malloc`ed `<dir>/<prefix>XXXXXX`. `dir` is
+/// the argument when it is a writable directory, else `P_tmpdir`, else `/tmp`;
+/// `$TMPDIR` is not consulted (observed). A null prefix means `tmp.`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn tempnam(dir: *const c_char, prefix: *const c_char) -> *mut c_char {
+    let strlen = crate::dylib::libsystem_c::stdio::strlen;
+    let mut d: *const c_char = c"/tmp".as_ptr();
+    for cand in [dir, c"/var/tmp".as_ptr()] {
+        if !cand.is_null() && unsafe { dir_usable(cand) } {
+            d = cand;
+            break;
+        }
+    }
+    let prefix = if prefix.is_null() {
+        c"tmp.".as_ptr()
+    } else {
+        prefix
+    };
+    let dl = unsafe { strlen(d) };
+    let pl = unsafe { strlen(prefix) };
+    let slash = usize::from(unsafe { *d.add(dl - 1) } != b'/'.cast_signed());
+    let out = unsafe { malloc(dl + slash + pl + 7) }.cast::<c_char>();
+    if out.is_null() {
+        errno::set_errno(12);
+        return core::ptr::null_mut();
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(d, out, dl);
+        if slash == 1 {
+            *out.add(dl) = b'/'.cast_signed();
+        }
+        core::ptr::copy_nonoverlapping(prefix, out.add(dl + slash), pl);
+        core::ptr::copy_nonoverlapping(c"XXXXXX".as_ptr(), out.add(dl + slash + pl), 7);
+    }
+    if unsafe { mktemp(out) }.is_null() {
+        unsafe { free(out.cast()) };
+        return core::ptr::null_mut();
+    }
+    out
 }
 
 /// Impl for C `openat` (varargs wrapper in `open_varargs.c`).
@@ -798,6 +952,115 @@ pub(crate) unsafe extern "C" fn setxattr(
     0
 }
 
+// ── ACLs ────────────────────────────────────────────────────────────────────
+//
+// Files have no extended ACLs here: lookups return NULL with `ENOENT`, which is
+// what Darwin reports for a file without one (`ls -l` asks for every entry).
+
+/// C `acl_get_link_np` → nlist `_acl_get_link_np`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_link_np(_path: *const c_char, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_get_file` → nlist `_acl_get_file`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_file(_path: *const c_char, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_get_fd_np` → nlist `_acl_get_fd_np`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_get_fd_np(_fd: c_int, _kind: c_int) -> *mut c_void {
+    errno::set_errno(2);
+    core::ptr::null_mut()
+}
+
+/// C `acl_free` → nlist `_acl_free`: nothing is ever allocated.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn acl_free(_obj: *mut c_void) -> c_int {
+    0
+}
+
+/// Darwin `ENOATTR`.
+const ENOATTR: c_int = 93;
+
+/// C `getxattr` → nlist `_getxattr`: files carry no extended attributes here,
+/// so every lookup says the attribute does not exist (what the Apple linker
+/// and `cp -p` expect on a file without them).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getxattr(
+    _path: *const c_char,
+    _name: *const c_char,
+    _value: *mut c_void,
+    _size: usize,
+    _position: u32,
+    _options: c_int,
+) -> isize {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `fgetxattr` → nlist `_fgetxattr` (see [`getxattr`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fgetxattr(
+    _fd: c_int,
+    _name: *const c_char,
+    _value: *mut c_void,
+    _size: usize,
+    _position: u32,
+    _options: c_int,
+) -> isize {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `listxattr` → nlist `_listxattr`: an empty attribute list.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn listxattr(
+    _path: *const c_char,
+    _list: *mut c_char,
+    _size: usize,
+    _options: c_int,
+) -> isize {
+    0
+}
+
+/// C `flistxattr` → nlist `_flistxattr`: an empty attribute list.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn flistxattr(
+    _fd: c_int,
+    _list: *mut c_char,
+    _size: usize,
+    _options: c_int,
+) -> isize {
+    0
+}
+
+/// C `removexattr` → nlist `_removexattr`: there is never an attribute to remove.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn removexattr(
+    _path: *const c_char,
+    _name: *const c_char,
+    _options: c_int,
+) -> c_int {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `fremovexattr` → nlist `_fremovexattr` (see [`removexattr`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fremovexattr(
+    _fd: c_int,
+    _name: *const c_char,
+    _options: c_int,
+) -> c_int {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
 // ── dirent ──────────────────────────────────────────────────────────────────
 //
 // `opendir` opens the path as a directory FD. `readdir` fills a Darwin-shaped
@@ -1087,10 +1350,58 @@ pub(crate) unsafe extern "C" fn crypt(_key: *const c_char, salt: *const c_char) 
     unsafe { OUT.as_mut_ptr().cast() }
 }
 
-/// C `alarm` → nlist `_alarm` (no real SIGALRM; remaining time always 0).
+/// Private hypercall number for `nanosleep` (`kh-runtime::syscall::table`).
+const SYS_NANOSLEEP: u32 = 0x4B4A_0001;
+/// BSD `setitimer` / `getitimer`.
+const SYS_SETITIMER: u32 = 83;
+const SYS_GETITIMER: u32 = 86;
+
+/// C `setitimer` → nlist `_setitimer` (real interval timers).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn alarm(_seconds: u32) -> u32 {
-    0
+pub(crate) unsafe extern "C" fn setitimer(
+    which: c_int,
+    value: *const c_void,
+    ovalue: *mut c_void,
+) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall3(
+            SYS_SETITIMER,
+            u64::from(which.cast_unsigned()),
+            value as u64,
+            ovalue as u64,
+        )
+    })
+}
+
+/// C `getitimer` → nlist `_getitimer`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getitimer(which: c_int, value: *mut c_void) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall2(
+            SYS_GETITIMER,
+            u64::from(which.cast_unsigned()),
+            value as u64,
+        )
+    })
+}
+
+/// C `alarm` → nlist `_alarm`: one-shot `ITIMER_REAL`; returns the seconds that
+/// were left on the previous alarm (rounded up).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn alarm(seconds: u32) -> u32 {
+    // struct itimerval { interval{sec, usec+pad}, value{sec, usec+pad} }
+    let new: [i64; 4] = [0, 0, i64::from(seconds), 0];
+    let mut old = [0_i64; 4];
+    if unsafe { setitimer(0, new.as_ptr().cast(), old.as_mut_ptr().cast()) } != 0 {
+        return 0;
+    }
+    let left = old[2].max(0);
+    let left = if old[3] & 0xffff_ffff > 0 {
+        left + 1
+    } else {
+        left
+    };
+    u32::try_from(left).unwrap_or(u32::MAX)
 }
 
 /// C `setpriority` → nlist `_setpriority` (soft success).
@@ -1171,11 +1482,7 @@ pub(crate) unsafe extern "C" fn tcgetpgrp(fd: c_int) -> c_int {
             ptr_u64(core::ptr::from_mut(&mut pgrp).cast()),
         )
     };
-    if apply_ret(ret) < 0 {
-        -1
-    } else {
-        pgrp
-    }
+    if apply_ret(ret) < 0 { -1 } else { pgrp }
 }
 
 /// C `tcsetpgrp` → `ioctl(TIOCSPGRP)`.
@@ -1202,6 +1509,13 @@ pub(crate) unsafe extern "C" fn kill(pid: c_int, sig: c_int) -> c_int {
             u64::from(sig.cast_unsigned()),
         )
     })
+}
+
+/// C `raise` → nlist `_raise`: `kill(getpid(), sig)`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn raise(sig: c_int) -> c_int {
+    let pid = unsafe { getpid() };
+    unsafe { kill(pid, sig) }
 }
 
 /// C `dup` → nlist `_dup`.
@@ -1366,7 +1680,8 @@ pub(crate) unsafe extern "C" fn execlp(_file: *const c_char, _arg0: *const c_cha
 
 /// Host-side spawn via `KH_HELPER_SPAWN` (no guest `fork` of large maps).
 ///
-/// Soft: ignore `file_actions` / `attrp` (no chdir/dup2/close list yet).
+/// File actions (`close`, `dup2`, `open`) and attributes (process group, signal
+/// mask / defaults, `RESETIDS`, `SETSID`) are forwarded to the host helper.
 /// Observed: Apple clang G3 compile path hits `_posix_spawn` after G1 works.
 ///
 /// Contract (POSIX / public man): **0** on success, error number on failure
@@ -1388,13 +1703,6 @@ pub(crate) unsafe extern "C" fn posix_spawn(
     if path.is_null() || argv.is_null() {
         return EINVAL;
     }
-    // Soft until a guest fails without redirects / spawn flags.
-    if !file_actions.is_null() {
-        trace::note(b"[kh-libsystem] posix_spawn: file_actions soft-ignored\n");
-    }
-    if !attrp.is_null() {
-        trace::note(b"[kh-libsystem] posix_spawn: attrp soft-ignored\n");
-    }
     let env = if envp.is_null() {
         soft_env_seed_defaults();
         unsafe { environ.cast_const().cast() }
@@ -1402,12 +1710,35 @@ pub(crate) unsafe extern "C" fn posix_spawn(
         envp
     };
     // path / argv / envp are guest VAs (identity map under freestanding).
+    // `file_actions` / `attrp` are `void **` slots; the helper wants the objects
+    // they point at (see `SpawnActions` / `SpawnAttr`). A NULL slot value means
+    // the caller never initialised it: POSIX leaves that undefined, EINVAL here.
+    let actions_obj = if file_actions.is_null() {
+        0
+    } else {
+        let obj = unsafe { *file_actions.cast::<*mut c_void>() };
+        if obj.is_null() {
+            return EINVAL;
+        }
+        u64::try_from(obj.addr()).unwrap_or(0)
+    };
+    let attr_obj = if attrp.is_null() {
+        0
+    } else {
+        let obj = unsafe { *attrp.cast::<*mut c_void>() };
+        if obj.is_null() {
+            return EINVAL;
+        }
+        u64::try_from(obj.addr()).unwrap_or(0)
+    };
     let rc = unsafe {
-        sys::helper3(
+        sys::helper5(
             KH_HELPER_SPAWN,
             u64::try_from(path.addr()).unwrap_or(0),
             u64::try_from(argv.addr()).unwrap_or(0),
             u64::try_from(env.addr()).unwrap_or(0),
+            actions_obj,
+            attr_obj,
         )
     };
     if rc < 0 {
@@ -1536,126 +1867,321 @@ pub(crate) unsafe extern "C" fn posix_spawnp(
     last_err
 }
 
-/// Opaque `posix_spawnattr_t` / `posix_spawn_file_actions_t` are Darwin
-/// pointer typedefs (`void *` style). Soft: zero the caller's slot so destroy
-/// is a no-op; add* helpers no-op. Real apply lives in [`posix_spawn`] later.
+// ── posix_spawn attributes and file actions ─────────────────────────────────
+//
+// Darwin's `posix_spawnattr_t` and `posix_spawn_file_actions_t` are pointer-sized
+// handles. Each handle points at one of the plain structs below. The layouts are
+// a private contract with `kh-runtime` (`syscall/spawn_args.rs`); change both.
+
+/// `SpawnAction::kind` values.
+const SPAWN_ACT_CLOSE: u32 = 1;
+const SPAWN_ACT_DUP2: u32 = 2;
+const SPAWN_ACT_OPEN: u32 = 3;
+
+/// One queued file action (24 bytes).
+#[repr(C)]
+struct SpawnAction {
+    kind: u32,
+    /// `close`: fd. `dup2`: source fd. `open`: target fd.
+    fd: i32,
+    /// `dup2`: target fd. `open`: Darwin `oflag`.
+    arg: i32,
+    /// `open`: mode.
+    mode: u32,
+    /// `open`: owned copy of the path (NUL-terminated), else 0.
+    path: u64,
+}
+
+/// File-action list header (24 bytes): `entries` points at `len` [`SpawnAction`]s.
+#[repr(C)]
+struct SpawnActions {
+    len: u64,
+    cap: u64,
+    entries: u64,
+}
+
+/// Attribute block (16 bytes). Signal sets are Darwin 32-bit `sigset_t`.
+#[repr(C)]
+struct SpawnAttr {
+    flags: i32,
+    pgroup: i32,
+    sigmask: u32,
+    sigdefault: u32,
+}
+
+const ENOMEM_DARWIN: c_int = 12;
+const EBADF_DARWIN: c_int = 9;
+
+unsafe fn spawn_slot(handle: *mut *mut c_void) -> Option<*mut c_void> {
+    if handle.is_null() {
+        return None;
+    }
+    let obj = unsafe { *handle };
+    if obj.is_null() { None } else { Some(obj) }
+}
+
+/// C `posix_spawnattr_init`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_init(attr: *mut *mut c_void) -> c_int {
     if attr.is_null() {
         return EINVAL;
     }
-    unsafe {
-        attr.write(core::ptr::null_mut());
+    let obj = unsafe { calloc(1, core::mem::size_of::<SpawnAttr>()) };
+    if obj.is_null() {
+        return ENOMEM_DARWIN;
     }
+    unsafe { attr.write(obj) };
     0
 }
 
+/// C `posix_spawnattr_destroy`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_destroy(attr: *mut *mut c_void) -> c_int {
-    if attr.is_null() {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
         return EINVAL;
-    }
+    };
     unsafe {
+        free(obj);
         attr.write(core::ptr::null_mut());
     }
     0
 }
 
+/// C `posix_spawnattr_setflags` (`short flags`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setflags(
-    _attr: *mut *mut c_void,
-    _flags: c_int,
+    attr: *mut *mut c_void,
+    flags: i16,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    unsafe { (*obj.cast::<SpawnAttr>()).flags = i32::from(flags) };
     0
 }
 
+/// C `posix_spawnattr_getflags`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_getflags(
-    _attr: *const *mut c_void,
-    flags: *mut c_int,
+    attr: *const *mut c_void,
+    flags: *mut i16,
 ) -> c_int {
-    if !flags.is_null() {
-        unsafe {
-            flags.write(0);
-        }
+    let Some(obj) = (unsafe { spawn_slot(attr.cast_mut()) }) else {
+        return EINVAL;
+    };
+    if flags.is_null() {
+        return EINVAL;
     }
+    let v = unsafe { (*obj.cast::<SpawnAttr>()).flags };
+    unsafe { flags.write(i16::try_from(v).unwrap_or(0)) };
     0
 }
 
+/// C `posix_spawnattr_setpgroup`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setpgroup(
-    _attr: *mut *mut c_void,
-    _pgroup: c_int,
+    attr: *mut *mut c_void,
+    pgroup: c_int,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    unsafe { (*obj.cast::<SpawnAttr>()).pgroup = pgroup };
     0
 }
 
+/// C `posix_spawnattr_setsigmask` (Darwin `sigset_t` = `u32`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setsigmask(
-    _attr: *mut *mut c_void,
-    _mask: *const c_void,
+    attr: *mut *mut c_void,
+    mask: *const c_void,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    if mask.is_null() {
+        return EINVAL;
+    }
+    unsafe { (*obj.cast::<SpawnAttr>()).sigmask = mask.cast::<u32>().read_unaligned() };
     0
 }
 
+/// C `posix_spawnattr_setsigdefault` (Darwin `sigset_t` = `u32`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawnattr_setsigdefault(
-    _attr: *mut *mut c_void,
-    _mask: *const c_void,
+    attr: *mut *mut c_void,
+    mask: *const c_void,
 ) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(attr) }) else {
+        return EINVAL;
+    };
+    if mask.is_null() {
+        return EINVAL;
+    }
+    unsafe { (*obj.cast::<SpawnAttr>()).sigdefault = mask.cast::<u32>().read_unaligned() };
     0
 }
 
+/// C `posix_spawn_file_actions_init`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_init(actions: *mut *mut c_void) -> c_int {
     if actions.is_null() {
         return EINVAL;
     }
-    unsafe {
-        actions.write(core::ptr::null_mut());
+    let obj = unsafe { calloc(1, core::mem::size_of::<SpawnActions>()) };
+    if obj.is_null() {
+        return ENOMEM_DARWIN;
     }
+    unsafe { actions.write(obj) };
     0
 }
 
+/// C `posix_spawn_file_actions_destroy`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_destroy(
     actions: *mut *mut c_void,
 ) -> c_int {
-    if actions.is_null() {
+    let Some(obj) = (unsafe { spawn_slot(actions) }) else {
         return EINVAL;
-    }
+    };
+    let hdr = obj.cast::<SpawnActions>();
     unsafe {
+        let entries = core::ptr::with_exposed_provenance_mut::<SpawnAction>(
+            usize::try_from((*hdr).entries).unwrap_or(0),
+        );
+        if !entries.is_null() {
+            for i in 0..usize::try_from((*hdr).len).unwrap_or(0) {
+                let path = (*entries.add(i)).path;
+                if path != 0 {
+                    free(core::ptr::with_exposed_provenance_mut::<c_void>(
+                        usize::try_from(path).unwrap_or(0),
+                    ));
+                }
+            }
+            free(entries.cast());
+        }
+        free(obj);
         actions.write(core::ptr::null_mut());
     }
     0
 }
 
+/// Appends one action, growing the entry array as needed.
+unsafe fn spawn_actions_push(actions: *mut *mut c_void, action: SpawnAction) -> c_int {
+    let Some(obj) = (unsafe { spawn_slot(actions) }) else {
+        return EINVAL;
+    };
+    let hdr = obj.cast::<SpawnActions>();
+    unsafe {
+        let len = usize::try_from((*hdr).len).unwrap_or(0);
+        let cap = usize::try_from((*hdr).cap).unwrap_or(0);
+        let mut entries = core::ptr::with_exposed_provenance_mut::<SpawnAction>(
+            usize::try_from((*hdr).entries).unwrap_or(0),
+        );
+        if len == cap {
+            let new_cap = if cap == 0 { 4 } else { cap.saturating_mul(2) };
+            let bytes = new_cap.saturating_mul(core::mem::size_of::<SpawnAction>());
+            let grown = realloc(entries.cast(), bytes).cast::<SpawnAction>();
+            if grown.is_null() {
+                return ENOMEM_DARWIN;
+            }
+            entries = grown;
+            (*hdr).entries = u64::try_from(entries.addr()).unwrap_or(0);
+            (*hdr).cap = u64::try_from(new_cap).unwrap_or(0);
+        }
+        entries.add(len).write(action);
+        (*hdr).len = u64::try_from(len.saturating_add(1)).unwrap_or(0);
+    }
+    0
+}
+
+/// C `posix_spawn_file_actions_addclose`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_addclose(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
 ) -> c_int {
-    0
+    if fd < 0 {
+        return EBADF_DARWIN;
+    }
+    unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_CLOSE,
+                fd,
+                arg: 0,
+                mode: 0,
+                path: 0,
+            },
+        )
+    }
 }
 
+/// C `posix_spawn_file_actions_adddup2`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_adddup2(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
-    _newfd: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
+    newfd: c_int,
 ) -> c_int {
-    0
+    if fd < 0 || newfd < 0 {
+        return EBADF_DARWIN;
+    }
+    unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_DUP2,
+                fd,
+                arg: newfd,
+                mode: 0,
+                path: 0,
+            },
+        )
+    }
 }
 
+/// C `posix_spawn_file_actions_addopen` (the path is copied).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn posix_spawn_file_actions_addopen(
-    _actions: *mut *mut c_void,
-    _fd: c_int,
-    _path: *const c_char,
-    _oflag: c_int,
-    _mode: c_int,
+    actions: *mut *mut c_void,
+    fd: c_int,
+    path: *const c_char,
+    oflag: c_int,
+    mode: c_int,
 ) -> c_int {
-    0
+    if fd < 0 {
+        return EBADF_DARWIN;
+    }
+    if path.is_null() {
+        return EINVAL;
+    }
+    let len = soft_env_c_str_len(path);
+    let copy = unsafe { malloc(len.saturating_add(1)) }.cast::<u8>();
+    if copy.is_null() {
+        return ENOMEM_DARWIN;
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(path.cast::<u8>(), copy, len);
+        copy.add(len).write(0);
+    }
+    let rc = unsafe {
+        spawn_actions_push(
+            actions,
+            SpawnAction {
+                kind: SPAWN_ACT_OPEN,
+                fd,
+                arg: oflag,
+                mode: u32::try_from(mode).unwrap_or(0),
+                path: u64::try_from(copy.addr()).unwrap_or(0),
+            },
+        )
+    };
+    if rc != 0 {
+        unsafe { free(copy.cast()) };
+    }
+    rc
 }
 
 /// C `getpid` → nlist `_getpid`.
@@ -1720,9 +2246,7 @@ pub(crate) unsafe extern "C" fn isatty(fd: c_int) -> c_int {
 /// Impl for C `ioctl` (varargs wrapper in `ioctl_varargs.c`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn kh_ioctl_impl(fd: c_int, request: u64, arg: u64) -> c_int {
-    ret_c_int(unsafe {
-        sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), request, arg)
-    })
+    ret_c_int(unsafe { sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), request, arg) })
 }
 
 /// C `sched_yield` → nlist `_sched_yield` (rustup download / thread backoff).
@@ -1732,40 +2256,21 @@ pub(crate) unsafe extern "C" fn sched_yield() -> c_int {
     0
 }
 
-/// C `usleep` → nlist `_usleep` (yield-based soft sleep for curl G3 cleanup).
+/// C `usleep` → nlist `_usleep`: sleeps; `-1` with `EINTR` when a signal
+/// handler interrupted it.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn usleep(usec: u32) -> c_int {
-    // Soft: yield a few times proportional to usec (not wall-accurate).
-    let spins = usec.saturating_div(1000).clamp(1, 50);
-    for _ in 0..spins {
-        let _ = unsafe { sys::helper0(crate::kh_core::helpers::KH_HELPER_YIELD) };
-    }
-    0
+    let ts: [i64; 2] = [
+        i64::from(usec / 1_000_000),
+        i64::from(usec % 1_000_000) * 1000,
+    ];
+    unsafe { nanosleep(ts.as_ptr().cast(), core::ptr::null_mut()) }
 }
 
-/// C `nanosleep` → nlist `_nanosleep` (soft; advances *rem = 0).
+/// C `nanosleep` → nlist `_nanosleep`; `rem` gets the unslept time on `EINTR`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn nanosleep(req: *const c_void, rem: *mut c_void) -> c_int {
-    if req.is_null() {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    // timespec: sec i64 + nsec i64
-    let p = req.cast::<i64>();
-    let sec = unsafe { p.read() };
-    let nsec = unsafe { p.add(1).read() };
-    let usec = sec
-        .saturating_mul(1_000_000)
-        .saturating_add(nsec.saturating_div(1000))
-        .clamp(0, 50_000);
-    let _ = unsafe { usleep(u32::try_from(usec).unwrap_or(1)) };
-    if !rem.is_null() {
-        unsafe {
-            rem.cast::<i64>().write(0);
-            rem.cast::<i64>().add(1).write(0);
-        }
-    }
-    0
+    ret_c_int(unsafe { sys::syscall2(SYS_NANOSLEEP, req as u64, rem as u64) })
 }
 
 /// C `getdtablesize` → nlist `_getdtablesize` (same ceiling as `_SC_OPEN_MAX`).
@@ -1821,9 +2326,7 @@ pub(crate) unsafe extern "C" fn confstr(name: c_int, buf: *mut c_char, len: usiz
     let val: &[u8] = match name {
         CS_DARWIN_USER_TEMP_DIR => DARWIN_USER_TEMP_DIR,
         // Soft: cache dir next to temp (Darwin uses …/C/ vs …/T/).
-        CS_DARWIN_USER_CACHE_DIR => {
-            b"/var/folders/xx/kakehashi_default_user_temp000/C/\0"
-        }
+        CS_DARWIN_USER_CACHE_DIR => b"/var/folders/xx/kakehashi_default_user_temp000/C/\0",
         CS_DARWIN_USER_DIR => b"/var/folders/xx/kakehashi_default_user_temp000/\0",
         _ => {
             errno::set_errno(EINVAL);
@@ -1933,10 +2436,39 @@ pub(crate) unsafe extern "C" fn uname(name: *mut c_void) -> c_int {
     0
 }
 
-/// C `signal` → nlist `_signal` (no-op; returns SIG_DFL).
+/// Darwin `struct sigaction` as the runtime reads it: handler, mask, flags.
+#[repr(C)]
+struct DarwinSigaction {
+    handler: usize,
+    mask: u32,
+    flags: i32,
+}
+
+/// Darwin `SA_RESTART`.
+const DARWIN_SA_RESTART: i32 = 0x0002;
+/// Darwin `SIG_ERR`.
+const DARWIN_SIG_ERR: usize = usize::MAX;
+
+/// C `signal` → nlist `_signal`: `sigaction` with `SA_RESTART`, returns the
+/// previous handler or `SIG_ERR`. `SIG_IGN` / `SIG_DFL` take effect on the host;
+/// a real handler is recorded but not invoked yet (see `compat/FINDINGS.md`).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn signal(_sig: c_int, _handler: *mut c_void) -> *mut c_void {
-    core::ptr::null_mut()
+pub(crate) unsafe extern "C" fn signal(sig: c_int, handler: *mut c_void) -> *mut c_void {
+    let new = DarwinSigaction {
+        handler: handler.addr(),
+        mask: 0,
+        flags: DARWIN_SA_RESTART,
+    };
+    let mut old = DarwinSigaction {
+        handler: 0,
+        mask: 0,
+        flags: 0,
+    };
+    let rc = unsafe { sigaction(sig, (&raw const new).cast(), (&raw mut old).cast()) };
+    if rc < 0 {
+        return core::ptr::with_exposed_provenance_mut(DARWIN_SIG_ERR);
+    }
+    core::ptr::with_exposed_provenance_mut(old.handler)
 }
 
 /// C `bsd_signal` → nlist `_bsd_signal` (POSIX.1-2001; same no-op as `signal`).
@@ -2075,9 +2607,15 @@ pub(crate) unsafe extern "C" fn pthread_sigmask(
     set: *const c_void,
     oset: *mut c_void,
 ) -> c_int {
-    // Darwin returns 0 / errno as int (not pthread-error style for this wrapper
-    // when implemented via sigprocmask in libSystem).
-    unsafe { sigprocmask(how, set, oset) }
+    // Returns the error number itself and leaves `errno` alone.
+    let saved = errno::get_errno();
+    let r = unsafe { sigprocmask(how, set, oset) };
+    if r == 0 {
+        return 0;
+    }
+    let e = errno::get_errno();
+    errno::set_errno(saved);
+    e
 }
 
 /// C `sigaction` → nlist `_sigaction` (BSD #46; soft state in runtime).
@@ -2166,6 +2704,174 @@ pub(crate) unsafe extern "C" fn sigismember(set: *const c_void, signo: c_int) ->
     i32::from((cur & bit) != 0)
 }
 
+/// C `sigpending` → nlist `_sigpending`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigpending(set: *mut c_void) -> c_int {
+    ret_c_int(unsafe { sys::syscall1(SYS_SIGPENDING, ptr_u64(set.cast_const().cast())) })
+}
+
+/// C `sigsuspend` → nlist `_sigsuspend` (always `-1` / `EINTR`).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigsuspend(mask: *const c_void) -> c_int {
+    if mask.is_null() {
+        errno::set_errno(14); // EFAULT
+        return -1;
+    }
+    let bits = unsafe { mask.cast::<u32>().read() };
+    ret_c_int(unsafe { sys::syscall1(SYS_SIGSUSPEND, u64::from(bits)) })
+}
+
+/// C `pause` → nlist `_pause`: suspends with the current mask.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pause() -> c_int {
+    let mut cur: u32 = 0;
+    unsafe {
+        sigprocmask(1, core::ptr::null(), (&raw mut cur).cast());
+        sigsuspend((&raw const cur).cast())
+    }
+}
+
+/// C `sigwait` → nlist `_sigwait`: returns `0` or an error number.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn sigwait(set: *const c_void, sig: *mut c_int) -> c_int {
+    let r = unsafe { sys::syscall2(SYS_SIGWAIT, ptr_u64(set), ptr_u64(sig.cast_const().cast())) };
+    if r < 0 {
+        i32::try_from(r.unsigned_abs()).unwrap_or(22)
+    } else {
+        0
+    }
+}
+
+/// C `killpg` → nlist `_killpg`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn killpg(pgrp: c_int, sig: c_int) -> c_int {
+    if pgrp == 0 {
+        unsafe { kill(0, sig) }
+    } else {
+        unsafe { kill(pgrp.wrapping_neg(), sig) }
+    }
+}
+
+/// C `siginterrupt` → nlist `_siginterrupt`: toggles `SA_RESTART`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn siginterrupt(sig: c_int, flag: c_int) -> c_int {
+    // Darwin `struct sigaction`: handler(8) mask(4) flags(4).
+    let mut sa = [0_u8; 16];
+    if unsafe { sigaction(sig, core::ptr::null(), sa.as_mut_ptr().cast()) } != 0 {
+        return -1;
+    }
+    let mut flags = i32::from_le_bytes([sa[12], sa[13], sa[14], sa[15]]);
+    if flag != 0 {
+        flags &= !2; // SA_RESTART
+    } else {
+        flags |= 2;
+    }
+    sa[12..16].copy_from_slice(&flags.to_le_bytes());
+    unsafe { sigaction(sig, sa.as_ptr().cast(), core::ptr::null_mut()) }
+}
+
+const SIGNAL_TEXT: [&[u8]; 32] = [
+    b"Unknown signal: 0\0",
+    b"Hangup: 1\0",
+    b"Interrupt: 2\0",
+    b"Quit: 3\0",
+    b"Illegal instruction: 4\0",
+    b"Trace/BPT trap: 5\0",
+    b"Abort trap: 6\0",
+    b"EMT trap: 7\0",
+    b"Floating point exception: 8\0",
+    b"Killed: 9\0",
+    b"Bus error: 10\0",
+    b"Segmentation fault: 11\0",
+    b"Bad system call: 12\0",
+    b"Broken pipe: 13\0",
+    b"Alarm clock: 14\0",
+    b"Terminated: 15\0",
+    b"Urgent I/O condition: 16\0",
+    b"Suspended (signal): 17\0",
+    b"Suspended: 18\0",
+    b"Continued: 19\0",
+    b"Child exited: 20\0",
+    b"Stopped (tty input): 21\0",
+    b"Stopped (tty output): 22\0",
+    b"I/O possible: 23\0",
+    b"Cputime limit exceeded: 24\0",
+    b"Filesize limit exceeded: 25\0",
+    b"Virtual timer expired: 26\0",
+    b"Profiling timer expired: 27\0",
+    b"Window size changes: 28\0",
+    b"Information request: 29\0",
+    b"User defined signal 1: 30\0",
+    b"User defined signal 2: 31\0",
+];
+
+static mut SIGNAL_UNKNOWN: [u8; 32] = [0; 32];
+
+/// C `strsignal` → nlist `_strsignal`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn strsignal(sig: c_int) -> *mut c_char {
+    if let Some(t) = usize::try_from(sig)
+        .ok()
+        .filter(|&i| i > 0)
+        .and_then(|i| SIGNAL_TEXT.get(i))
+    {
+        return t.as_ptr().cast_mut().cast();
+    }
+    // "Unknown signal: N" in a static buffer, like the platform.
+    let mut text = [0_u8; 32];
+    let prefix = b"Unknown signal: ";
+    text[..prefix.len()].copy_from_slice(prefix);
+    let mut digits = [0_u8; 12];
+    let mut n = sig.unsigned_abs();
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let mut at = prefix.len();
+    if sig < 0 {
+        text[at] = b'-';
+        at += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        text[at] = digits[len];
+        at += 1;
+    }
+    // SAFETY: process static; callers get a pointer valid until the next call.
+    unsafe {
+        let buf = &mut *core::ptr::addr_of_mut!(SIGNAL_UNKNOWN);
+        *buf = text;
+        buf.as_mut_ptr().cast()
+    }
+}
+
+/// C `psignal` → nlist `_psignal`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn psignal(sig: c_int, msg: *const c_char) {
+    let text = unsafe { strsignal(sig) };
+    let mut len = 0;
+    while unsafe { text.add(len).read() } != 0 {
+        len += 1;
+    }
+    unsafe {
+        if !msg.is_null() && msg.read() != 0 {
+            let mut m = 0;
+            while msg.add(m).read() != 0 {
+                m += 1;
+            }
+            super::stdio::write(2, msg.cast(), m);
+            super::stdio::write(2, b": ".as_ptr().cast(), 2);
+        }
+        super::stdio::write(2, text.cast(), len);
+        super::stdio::write(2, b"\n".as_ptr().cast(), 1);
+    }
+}
+
 /// Darwin `___darwin_check_fd_set_overflow` → safe for small FD_SET uses.
 #[unsafe(export_name = "__darwin_check_fd_set_overflow")]
 pub(crate) unsafe extern "C" fn __darwin_check_fd_set_overflow(
@@ -2175,20 +2881,6 @@ pub(crate) unsafe extern "C" fn __darwin_check_fd_set_overflow(
 ) -> c_int {
     // 0 = OK (no overflow). curl select/poll path only.
     0
-}
-
-/// C `setlocale` → nlist `_setlocale`.
-///
-/// Always reports a UTF-8 locale (macOS interactive default). Returning `"C"`
-/// made Apple `zsh` treat input as US-ASCII (`?<xx>` on Cyrillic, broken spaces).
-///
-/// tcsh/`csh` call this before walking `_environ`; seed so `environ` is not
-/// NULL (`blk2short(environ)` SEGV).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setlocale(_category: c_int, _locale: *const c_char) -> *mut c_char {
-    static mut UTF8_LOCALE: [u8; 12] = *b"en_US.UTF-8\0";
-    soft_env_seed_defaults();
-    core::ptr::addr_of_mut!(UTF8_LOCALE).cast()
 }
 
 // ── Soft process environment (`getenv` / `setenv` / `unsetenv` / `environ`) ─
@@ -2256,12 +2948,11 @@ fn soft_env_rebuild_environ() {
 /// Seeding `TMPDIR=/tmp` made those paths 9–20 chars; freestanding LTO
 /// materialize fails for short `-object_path_lto` / `-o` combinations that
 /// never appear on real Apple. Match Darwin length class (not `/tmp`).
-const DARWIN_USER_TEMP_DIR: &[u8] =
-    b"/var/folders/xx/kakehashi_default_user_temp000/T/\0";
+const DARWIN_USER_TEMP_DIR: &[u8] = b"/var/folders/xx/kakehashi_default_user_temp000/T/\0";
 
 /// Seed PATH/HOME/TMPDIR to match the loader stack env (execute.rs), plus
 /// host `GIT_*` (clone nested re-exec: `GIT_DIR` must reach git-remote-http).
-fn soft_env_seed_defaults() {
+pub(crate) fn soft_env_seed_defaults() {
     // SAFETY: one-shot seed before guest walks environ.
     unsafe {
         if SOFT_ENV_SEEDED {
@@ -2693,7 +3384,11 @@ pub(crate) unsafe extern "C" fn putenv(string: *mut c_char) -> c_int {
     // Temporarily NUL-terminate the key for setenv, then restore '='.
     unsafe {
         string.add(eq).write(0);
-        let rc = setenv(string.cast_const(), string.add(eq.saturating_add(1)).cast_const(), 1);
+        let rc = setenv(
+            string.cast_const(),
+            string.add(eq.saturating_add(1)).cast_const(),
+            1,
+        );
         string.add(eq).write(b'='.cast_signed());
         rc
     }
@@ -2816,17 +3511,6 @@ pub(crate) unsafe extern "C" fn getgroups(gidsetsize: c_int, grouplist: *mut u32
         grouplist.write(getgid());
     }
     1
-}
-
-/// C `setvbuf` → nlist `_setvbuf` (no buffering).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setvbuf(
-    _stream: *mut c_void,
-    _buf: *mut c_char,
-    _mode: c_int,
-    _size: usize,
-) -> c_int {
-    0
 }
 
 /// C `clock_gettime` → nlist `_clock_gettime` (via gettimeofday).
@@ -3217,6 +3901,52 @@ pub(crate) unsafe extern "C" fn getgrgid(_gid: u32) -> *mut c_void {
     core::ptr::null_mut()
 }
 
+/// Decimal text of `id` in a static buffer (what the BSD name caches return for
+/// an id with no database entry).
+unsafe fn id_text(id: u32) -> *mut c_char {
+    static mut BUF: [u8; 12] = [0; 12];
+    let buf = core::ptr::addr_of_mut!(BUF).cast::<u8>();
+    let mut digits = [0_u8; 10];
+    let mut n = id;
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let mut at = 0;
+    while len > 0 {
+        len -= 1;
+        unsafe { *buf.add(at) = digits[len] };
+        at += 1;
+    }
+    unsafe { *buf.add(at) = 0 };
+    buf.cast()
+}
+
+/// C `user_from_uid` → nlist `_user_from_uid`: there is no user database, so a
+/// uid is shown as its number (`NULL` when `nouser` is set), as for an unknown
+/// user. `ls -l` calls this.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn user_from_uid(uid: u32, nouser: c_int) -> *mut c_char {
+    if nouser != 0 {
+        return core::ptr::null_mut();
+    }
+    unsafe { id_text(uid) }
+}
+
+/// C `group_from_gid` → nlist `_group_from_gid` (see [`user_from_uid`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn group_from_gid(gid: u32, nogroup: c_int) -> *mut c_char {
+    if nogroup != 0 {
+        return core::ptr::null_mut();
+    }
+    unsafe { id_text(gid) }
+}
+
 /// C `setpwent` → nlist `_setpwent`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn setpwent() {
@@ -3245,11 +3975,7 @@ pub(crate) unsafe extern "C" fn getpwent() -> *mut c_void {
     passwd_fill_store().cast()
 }
 
-fn passwd_copy_to(
-    dst: *mut Passwd,
-    buf: *mut c_char,
-    buflen: usize,
-) -> Result<(), c_int> {
+fn passwd_copy_to(dst: *mut Passwd, buf: *mut c_char, buflen: usize) -> Result<(), c_int> {
     if dst.is_null() || buf.is_null() {
         return Err(EINVAL);
     }
@@ -3260,7 +3986,10 @@ fn passwd_copy_to(
     let nlen = unsafe { super::stdio::strlen(name) }.saturating_add(1);
     let dlen = unsafe { super::stdio::strlen(dir) }.saturating_add(1);
     let slen = unsafe { super::stdio::strlen(shell) }.saturating_add(1);
-    let need = nlen.saturating_add(dlen).saturating_add(slen).saturating_add(4);
+    let need = nlen
+        .saturating_add(dlen)
+        .saturating_add(slen)
+        .saturating_add(4);
     if buflen < need {
         return Err(34); // ERANGE
     }
@@ -3544,7 +4273,12 @@ pub(crate) unsafe extern "C" fn semaphore_wait(semaphore: u32) -> c_int {
         let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
         if cur > 0
             && MACH_SEM_COUNT[i]
-                .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange(
+                    cur,
+                    cur.saturating_sub(1),
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
                 .is_ok()
         {
             return KERN_SUCCESS;
@@ -3569,7 +4303,12 @@ pub(crate) unsafe extern "C" fn semaphore_timedwait(semaphore: u32, _wait_time: 
     let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
     if cur > 0
         && MACH_SEM_COUNT[i]
-            .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                cur,
+                cur.saturating_sub(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_ok()
     {
         return KERN_SUCCESS;
@@ -3579,7 +4318,12 @@ pub(crate) unsafe extern "C" fn semaphore_timedwait(semaphore: u32, _wait_time: 
     let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
     if cur > 0
         && MACH_SEM_COUNT[i]
-            .compare_exchange(cur, cur.saturating_sub(1), Ordering::AcqRel, Ordering::Acquire)
+            .compare_exchange(
+                cur,
+                cur.saturating_sub(1),
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
             .is_ok()
     {
         return KERN_SUCCESS;
@@ -4592,7 +5336,9 @@ pub(crate) unsafe extern "C" fn setmode(p: *const c_char) -> *mut c_void {
         let mut acc: u16 = 0;
         unsafe {
             while (*s as u8).is_ascii_digit() {
-                acc = acc.saturating_mul(8).saturating_add(u16::from(*s as u8 - b'0'));
+                acc = acc
+                    .saturating_mul(8)
+                    .saturating_add(u16::from(*s as u8 - b'0'));
                 s = s.add(1);
             }
             (*how).abs = acc;
@@ -4981,11 +5727,7 @@ fn parse_blocksize(s: *const c_char) -> Option<i64> {
             return None;
         }
     }
-    if !seen || n <= 0 {
-        None
-    } else {
-        Some(n)
-    }
+    if !seen || n <= 0 { None } else { Some(n) }
 }
 
 fn write_bsize_hdr(bytes: i64) -> usize {
@@ -5258,7 +6000,8 @@ pub(crate) unsafe extern "C" fn proc_pidinfo(
                 crate::dylib::libsystem_c::stdio::bzero(buffer, cap);
             }
             if cap > 152 {
-                let _ = unsafe { copy_pidpath(buffer.cast::<u8>().add(152), cap.saturating_sub(152)) };
+                let _ =
+                    unsafe { copy_pidpath(buffer.cast::<u8>().add(152), cap.saturating_sub(152)) };
             }
             c_int::try_from(cap.min(1024)).unwrap_or(0)
         }

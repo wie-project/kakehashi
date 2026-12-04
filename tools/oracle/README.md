@@ -1,0 +1,55 @@
+# macOS oracle
+
+Small C programs that record **how real macOS behaves**, so the Linux
+implementation can be checked against facts instead of guesses. Results are
+committed under `tests/golden/<scenario>/darwin.json`.
+
+```bash
+./tools/oracle/run.sh          # all scenarios (macOS only)
+./tools/oracle/run.sh errno    # one scenario
+git diff tests/golden/         # review what changed
+```
+
+Rules: scenarios observe behaviour only (return values, errno, struct fields);
+no Apple code is read or copied. Regenerate goldens deliberately and note the
+macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/legal-method.md).
+
+| Scenario | Golden | Checked by |
+| --- | --- | --- |
+| `errno` | Darwin errno constants + 15 failing-call scenarios | `kh_runtime::errno` unit test (constants). Scenario replay on Linux: not yet |
+| `printf` | every conversion, flags, width/precision, float rounding, inf/nan, truncation (in-process `snprintf`) | `replay-docker.sh printf` (122 scenarios) |
+| `wide` | `setlocale` names/categories/env, charsets (UTF-8, ASCII, Latin-1, C), `mbrtowc`/`wcrtomb`/..., wide `printf`/`scanf` with Cyrillic, CJK, emoji, positional args, locale numbers (18 locales) | `replay-docker.sh wide` (138 scenarios) |
+| `localedata` | `localeconv` monetary fields, `nl_langinfo` (time/messages/monetary/numeric items, `CODESET`) per category, 32 locales incl. ISO8859-x/KOI8-R/CP1251, single-byte charsets map bytes to `wchar_t` 1:1, | `replay-docker.sh localedata` (130 scenarios) |
+| `mbcs` | multi-byte charsets (EUC-JP/KR/CN, GB2312, CP949, Big5, Shift-JIS, GBK, GB18030): whole 1- and 2-byte space and 3-/4-byte samples as hashes, `wcrtomb` sweep, split decoding, `mblen`/`btowc`, printf/scanf | `replay-docker.sh mbcs` (136 scenarios) |
+| `ctype` | `isw*`/`isalpha`-family, `towlower`/`towupper`/`towctrans`, `wcwidth`, `nextwctype` in 31 locales (C, ASCII, UTF-8, ISO8859-x, KOI8, CP125x, EUC, Big5, SJIS, GBK, GB18030, ...), as hashes over wchar_t 0..0x40000, the EUC-JP block and a sparse sweep | `replay-docker.sh ctype` (124 scenarios) |
+| `stdioalias` | `getc`/`putc` function forms, `fileno`, `fseeko`/`ftello` past 2 GiB and error codes, `getdelim`, `fopen`/`fdopen`/`freopen` mode strings (`x`, `b`, `+`), `getwchar`/`putwchar` through the locale charset, `__srget`/`__swbuf` | `replay-docker.sh stdioalias` (60 scenarios) |
+| `sigmisc` | `abort` (handler/blocked/ignored), `raise`/`kill` values, `alarm`/`getitimer`/`usleep`/`pause`, `signal`/`bsd_signal`, `sigaction` readback and handler masks, `sigprocmask`/`pthread_sigmask`, `sigpending`/`sigsuspend`/`sigwait`, `killpg`/`siginterrupt`/`strsignal`, `pthread_kill` to other threads | `replay-docker.sh sigmisc` (18 scenarios) |
+| `tmpkey` | `tmpnam` (counter name, static buffer), `tempnam` (directory fallbacks, `$TMPDIR` ignored, prefix rules), `pthread_key_create`/`delete`/`getspecific`/`setspecific` (numbering from 258, 510-key limit, reuse, invalid keys, destructor rounds) | `replay-docker.sh tmpkey` (10 scenarios) |
+| `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
+| `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
+| `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |
+| `signals` | `kill`/`raise`/`abort`/`signal`/SIGPIPE seen through the exit status of children | `replay-docker.sh signals` (24 scenarios, incl. handler delivery) |
+| `sigfault` | `SIGSEGV`/`SIGBUS`/`SIGILL` handlers (signal and `si_code` as Darwin reports them, `si_addr`, `ucontext` registers and write-back, `siglongjmp` out), `sigaltstack` (limits, errors, `SS_ONSTACK`), `SA_ONSTACK`, stack-overflow recovery, handler masks, `si_code` of `kill`/`raise` | `replay-docker.sh sigfault` (28 scenarios) |
+| `sigrestart` | `SIGALRM` (setitimer) interrupting `read`, `waitpid`, `poll`, `select`, `nanosleep`, `sleep`, with and without `SA_RESTART`; handler runs before the call returns | `replay-docker.sh sigrestart` (10 scenarios) |
+| `stdiobuf` | buffer sizes per file type (threshold probes on files and pipes), custom/`setbuffer` buffers, line/unbuffered modes, `fflush`/`fclose`/`freopen`/`fseek` flush points, `exit` vs `_exit`, stdout/stderr ordering, read-ahead (`ftell` vs descriptor offset), sticky EOF, `ungetc` depth, error flags and `errno` for wrong-direction use | `replay-docker.sh stdiobuf` (40 scenarios) |
+| `errmsg` | full `strerror` table (-1..110), `strerror_r`, `warn`/`err` family (program name, errno text, exit status, atexit, long messages), `tmpfile`, `tmpnam`, `tempnam`, `mktemp`, `mkstemp`, `mkdtemp` | `replay-docker.sh errmsg` (22 scenarios) |
+| `tlv` | `_tlv_atexit` (C++ `thread_local` / Rust `thread_local!`) and pthread key destructors at thread return, `pthread_exit`, `exit`; order, nesting, main thread, `_exit` | `replay-docker.sh tlv` (14 scenarios) |
+| `spawnflags` | `POSIX_SPAWN_SETEXEC` (replaces the process, failure returns, exit status, file actions), `POSIX_SPAWN_START_SUSPENDED` (stopped until `SIGCONT`) | `replay-docker.sh spawnflags` (7 scenarios, 1 known diff: pid of a SETEXEC image) |
+| `spawn` | `posix_spawn` file actions on any fd, inheritance/CLOEXEC, CLOEXEC_DEFAULT, process group, signal mask/default, failure return | Host plumbing: `host::spawn_plan_tests`, `spawn_args::tests`. Guest end-to-end replay: see below |
+
+## Replaying a scenario under `kh` (end to end)
+
+Scenario programs are ordinary Mach-O executables, so the same binary runs in the
+Linux guest and its JSON is diffed against the golden file. Needs Docker
+(OrbStack/Colima) and this Mac's `/bin`, `/sbin`, `/usr/bin` (read only, copied
+into a Docker volume, never into the repo):
+
+```bash
+./scripts/docker-smoke.sh                 # builds the kakehashi:smoke image
+./tools/oracle/docker-bottle.sh           # once: bottle + macOS prefix in a volume
+./tools/oracle/replay-docker.sh spawn     # build, run under kh, diff vs golden
+```
+
+Status: `spawn` 14/14 scenarios match; `signals` 23/24 (known diff: default `SIGPIPE`,
+listed in `tests/golden/signals/known-diffs.txt`). Not wired into CI: it needs a
+macOS prefix.

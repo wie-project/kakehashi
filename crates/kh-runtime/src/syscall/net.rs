@@ -11,7 +11,7 @@ use super::common::{
     EBADF, EFAULT, EINVAL, ENOMEM, EPERM, SyscallArgs, SyscallResult, guest_slice, guest_slice_mut,
     guest_write, guest_write_u32, reg_as_i32,
 };
-use super::fd::{alloc_guest_fd, guest_to_host_fd};
+use super::fd::{alloc_guest_fd_inheritable, guest_to_host_fd};
 
 /// Darwin `AF_*` (subset).
 const DARWIN_AF_UNIX: i32 = 1;
@@ -53,60 +53,9 @@ fn net_log(msg: &str) {
     tracing::debug!(target: "kh_runtime::syscall::net", "{msg}");
 }
 
-/// Soft Darwin errno constants we return for network failures.
-const DARWIN_EAGAIN: i64 = 35;
 const DARWIN_EINPROGRESS: i64 = 36;
-const DARWIN_ECONNREFUSED: i64 = 61;
-const DARWIN_ENETUNREACH: i64 = 51;
-const DARWIN_EHOSTUNREACH: i64 = 65;
 const DARWIN_ETIMEDOUT: i64 = 60;
-const DARWIN_ECONNRESET: i64 = 54;
-const DARWIN_EPIPE: i64 = 32;
-const DARWIN_EADDRINUSE: i64 = 48;
-const DARWIN_EISCONN: i64 = 56;
-const DARWIN_ENOTCONN: i64 = 57;
 const DARWIN_EAFNOSUPPORT: i64 = 47;
-
-/// Host errno → Darwin positive errno (subset).
-fn host_errno_to_darwin(e: i32) -> i64 {
-    if e == libc::EAGAIN || e == libc::EWOULDBLOCK {
-        return DARWIN_EAGAIN;
-    }
-    if e == libc::EINPROGRESS {
-        return DARWIN_EINPROGRESS;
-    }
-    if e == libc::ECONNREFUSED {
-        return DARWIN_ECONNREFUSED;
-    }
-    if e == libc::ENETUNREACH {
-        return DARWIN_ENETUNREACH;
-    }
-    if e == libc::EHOSTUNREACH {
-        return DARWIN_EHOSTUNREACH;
-    }
-    if e == libc::ETIMEDOUT {
-        return DARWIN_ETIMEDOUT;
-    }
-    if e == libc::ECONNRESET {
-        return DARWIN_ECONNRESET;
-    }
-    if e == libc::EPIPE {
-        return DARWIN_EPIPE;
-    }
-    if e == libc::EADDRINUSE {
-        return DARWIN_EADDRINUSE;
-    }
-    if e == libc::EISCONN {
-        return DARWIN_EISCONN;
-    }
-    if e == libc::ENOTCONN {
-        return DARWIN_ENOTCONN;
-    }
-    if e == libc::EAFNOSUPPORT {
-        return DARWIN_EAFNOSUPPORT;
-    }
-    i64::from(e).abs().max(1)
-}
 
 fn darwin_af_to_host(af: i32) -> Option<libc::c_int> {
     match af {
@@ -402,12 +351,12 @@ pub(crate) fn handle_pipe(args: SyscallArgs) -> SyscallResult {
     let Some((r, w)) = host::pipe_fds() else {
         return SyscallResult::err(name, EPERM);
     };
-    let Some(gr) = alloc_guest_fd(r) else {
+    let Some(gr) = alloc_guest_fd_inheritable(r) else {
         host::close_fd(r);
         host::close_fd(w);
         return SyscallResult::err(name, ENOMEM);
     };
-    let Some(gw) = alloc_guest_fd(w) else {
+    let Some(gw) = alloc_guest_fd_inheritable(w) else {
         host::close_fd(w);
         process_close_orphan(gr, r);
         return SyscallResult::err(name, ENOMEM);
@@ -439,12 +388,12 @@ pub(crate) fn handle_socketpair(args: SyscallArgs) -> SyscallResult {
     let Some((a, b)) = host::socketpair(host_af, host_ty, protocol) else {
         return SyscallResult::err(name, EPERM);
     };
-    let Some(ga) = alloc_guest_fd(a) else {
+    let Some(ga) = alloc_guest_fd_inheritable(a) else {
         host::close_fd(a);
         host::close_fd(b);
         return SyscallResult::err(name, ENOMEM);
     };
-    let Some(gb) = alloc_guest_fd(b) else {
+    let Some(gb) = alloc_guest_fd_inheritable(b) else {
         host::close_fd(b);
         process_close_orphan(ga, a);
         return SyscallResult::err(name, ENOMEM);
@@ -475,7 +424,7 @@ pub(crate) fn handle_socket(args: SyscallArgs) -> SyscallResult {
     let Some(hfd) = host::socket(host_af, host_ty, protocol) else {
         return SyscallResult::err(name, EPERM);
     };
-    if let Some(g) = alloc_guest_fd(hfd) {
+    if let Some(g) = alloc_guest_fd_inheritable(hfd) {
         // Darwin sockets start blocking. Host fd is O_NONBLOCK; read/write
         // emulate blocking until the guest fcntl's O_NONBLOCK (curl multi).
         // rustup/rust std uses blocking `connect` — do not advertise
@@ -508,7 +457,7 @@ fn with_translated_sockaddr(
     }
     match f(&buf) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -551,10 +500,10 @@ fn complete_blocking_connect(name: &'static str, hfd: std::os::fd::RawFd) -> Sys
                 SyscallResult::ok(name, 0)
             } else {
                 net_log(&format!("connect blocking so_error={e}"));
-                SyscallResult::err(name, host_errno_to_darwin(e))
+                SyscallResult::err(name, crate::errno::host_to_darwin(e))
             }
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -579,7 +528,7 @@ pub(crate) fn handle_listen(args: SyscallArgs) -> SyscallResult {
     let backlog = reg_as_i32(args.x1);
     match host::listen(hfd, backlog) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -619,7 +568,7 @@ pub(crate) fn handle_accept(args: SyscallArgs) -> SyscallResult {
 
     match result {
         Ok(new_h) => {
-            if let Some(g) = alloc_guest_fd(new_h) {
+            if let Some(g) = alloc_guest_fd_inheritable(new_h) {
                 crate::process::fd_set_guest_nonblock(g, false);
                 SyscallResult::ok(name, u64::try_from(g).unwrap_or(0))
             } else {
@@ -627,7 +576,7 @@ pub(crate) fn handle_accept(args: SyscallArgs) -> SyscallResult {
                 SyscallResult::err(name, ENOMEM)
             }
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -655,7 +604,7 @@ pub(crate) fn handle_setsockopt(args: SyscallArgs) -> SyscallResult {
             };
             match host::setsockopt(hfd, hl, ho, value) {
                 Ok(()) => SyscallResult::ok(name, 0),
-                Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+                Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
             }
         }
     }
@@ -697,7 +646,7 @@ pub(crate) fn handle_getsockopt(args: SyscallArgs) -> SyscallResult {
             {
                 let host_e = i32::from_ne_bytes(raw.try_into().unwrap_or([0; 4]));
                 if host_e != 0 {
-                    let dar = i32::try_from(host_errno_to_darwin(host_e)).unwrap_or(host_e);
+                    let dar = i32::try_from(crate::errno::host_to_darwin(host_e)).unwrap_or(host_e);
                     guest_write(args.x3, &dar.to_ne_bytes());
                     net_log(&format!("SO_ERROR host={host_e} darwin={dar}"));
                 } else {
@@ -708,7 +657,7 @@ pub(crate) fn handle_getsockopt(args: SyscallArgs) -> SyscallResult {
             net_log(&format!("getsockopt level={level} opt={optname} n={n}"));
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -721,7 +670,7 @@ pub(crate) fn handle_shutdown(args: SyscallArgs) -> SyscallResult {
     let how = reg_as_i32(args.x1);
     match host::shutdown(hfd, how) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -756,7 +705,7 @@ fn handle_sockname(
             net_log(&format!("{name} ok n={out_len}"));
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -819,7 +768,7 @@ pub(crate) fn handle_sendto(args: SyscallArgs) -> SyscallResult {
         }
         Err(e) => {
             net_log(&format!("sendto err={e}"));
-            SyscallResult::err(name, host_errno_to_darwin(e))
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
         }
     }
 }
@@ -872,7 +821,7 @@ pub(crate) fn handle_recvfrom(args: SyscallArgs) -> SyscallResult {
                 guest_write_u32(args.x5, u32::try_from(out_len).unwrap_or(0));
                 SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
             }
-            Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
         }
     } else {
         match host::recvfrom(hfd, buf, flags, None) {
@@ -882,7 +831,7 @@ pub(crate) fn handle_recvfrom(args: SyscallArgs) -> SyscallResult {
             }
             Err(e) => {
                 net_log(&format!("recvfrom err={e}"));
-                SyscallResult::err(name, host_errno_to_darwin(e))
+                SyscallResult::err(name, crate::errno::host_to_darwin(e))
             }
         }
     }
@@ -1031,7 +980,7 @@ pub(crate) fn handle_sendmsg(args: SyscallArgs) -> SyscallResult {
         }
         Err(e) => {
             net_log(&format!("sendmsg err={e}"));
-            SyscallResult::err(name, host_errno_to_darwin(e))
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
         }
     }
 }
@@ -1110,7 +1059,7 @@ pub(crate) fn handle_recvmsg(args: SyscallArgs) -> SyscallResult {
         }
         Err(e) => {
             net_log(&format!("recvmsg err={e}"));
-            SyscallResult::err(name, host_errno_to_darwin(e))
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
         }
     }
 }
@@ -1127,7 +1076,7 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
     if nfds == 0 {
         return match host::poll(&mut [], timeout) {
             Ok(n) => SyscallResult::ok(name, u64::try_from(n).unwrap_or(0)),
-            Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
         };
     }
     let Ok(n_us) = usize::try_from(nfds) else {
@@ -1181,7 +1130,7 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
             net_log(&format!("poll -> n={n}"));
             SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -1250,7 +1199,7 @@ pub(crate) fn handle_kevent(args: SyscallArgs) -> SyscallResult {
             net_log(&format!("kevent -> n={n}"));
             SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -1299,7 +1248,14 @@ impl HostKqWatch {
     }
 }
 
-fn new_watch(ident: u64, filter: i16, flags: u16, fflags: u32, udata: u64, triggered: bool) -> HostKqWatch {
+fn new_watch(
+    ident: u64,
+    filter: i16,
+    flags: u16,
+    fflags: u32,
+    udata: u64,
+    triggered: bool,
+) -> HostKqWatch {
     let mut bits = W_LIVE | W_ARMED;
     if triggered {
         bits |= W_TRIGGERED;
@@ -1399,9 +1355,7 @@ fn snapshot_rw_watches() -> Vec<HostKqWatch> {
     host_kq_lock()
         .iter()
         .copied()
-        .filter(|w| {
-            w.live() && w.armed() && (w.filter == EVFILT_READ || w.filter == EVFILT_WRITE)
-        })
+        .filter(|w| w.live() && w.armed() && (w.filter == EVFILT_READ || w.filter == EVFILT_WRITE))
         .collect()
 }
 
@@ -1654,7 +1608,7 @@ pub(crate) fn handle_select(args: SyscallArgs) -> SyscallResult {
     if nfds == 0 {
         return match host::poll(&mut [], timeout_ms) {
             Ok(n) => SyscallResult::ok(name, u64::try_from(n).unwrap_or(0)),
-            Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
         };
     }
 
@@ -1723,7 +1677,7 @@ pub(crate) fn handle_select(args: SyscallArgs) -> SyscallResult {
             }
             SyscallResult::ok(name, u64::try_from(ready).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 

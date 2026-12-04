@@ -1,7 +1,6 @@
 //! Soft leftovers that do not map cleanly to a single Darwin dylib name.
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
@@ -19,10 +18,10 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::errno;
-use crate::kh_core::heap::{free, malloc};
 use crate::dylib::libsystem_c::stdio::strlen;
 use crate::dylib::libsystem_c::string::{strcmp, strcpy};
+use crate::kh_core::errno;
+use crate::kh_core::heap::{free, malloc};
 use crate::kh_core::process;
 use crate::kh_core::sys::{self, SYS_IOCTL};
 
@@ -31,8 +30,8 @@ const ENOTTY: i32 = 25;
 const ENOSYS: i32 = 78;
 
 pub(crate) mod coreanalytics_xar;
-pub(crate) mod os_lock_ld;
 pub(crate) mod ld_misc;
+pub(crate) mod os_lock_ld;
 pub(crate) use ld_misc::mkpath_np;
 
 /// C `imaxabs` → nlist `_imaxabs` (`intmax_t` = `i64` on Darwin arm64).
@@ -40,7 +39,6 @@ pub(crate) use ld_misc::mkpath_np;
 pub(crate) unsafe extern "C" fn imaxabs(j: i64) -> i64 {
     j.saturating_abs()
 }
-
 
 /// C `backtrace` → nlist `_backtrace`.
 ///
@@ -68,7 +66,6 @@ pub(crate) unsafe extern "C" fn backtrace_symbols_fd(
     _fd: c_int,
 ) {
 }
-
 
 /// C `kdebug_trace_string` → nlist `_kdebug_trace_string`.
 ///
@@ -273,26 +270,120 @@ pub(crate) unsafe extern "C" fn siglongjmp(env: *mut u64, val: c_int) -> ! {
     }
 }
 
-/// Darwin `SS_DISABLE` (`<signal.h>` / `<sys/signal.h>`).
-const SS_DISABLE: i32 = 0x0004;
+/// Darwin `sigaltstack` flags and limits (`<sys/signal.h>`, arm64).
+const SS_ONSTACK: u32 = 0x0001;
+const SS_DISABLE: u32 = 0x0004;
+const MINSIGSTKSZ: u64 = 32768;
+/// Guest TLS slots written here and read by host signal delivery
+/// (`kh-runtime::thread::tls`).
+const TLS_MAGIC: u64 = 0x4B48_544C_5301;
+const TLS_ALTSTACK_SP_OFF: usize = 48;
+const TLS_ALTSTACK_SIZE_OFF: usize = 56;
+const TLS_ALTSTACK_FLAGS_OFF: usize = 64;
+
+/// Guest TLS block of the calling thread (`None` without one).
+#[cfg(target_arch = "aarch64")]
+fn guest_tls_base() -> Option<usize> {
+    let tp: u64;
+    // SAFETY: pure register read.
+    unsafe { core::arch::asm!("mrs {}, tpidr_el0", out(reg) tp, options(nomem, nostack)) };
+    let base = usize::try_from(tp).ok().filter(|b| *b != 0)?;
+    // SAFETY: TPIDR is either a guest TLS block or the host TCB; both are
+    // mapped and at least 8 bytes long (the same probe `errno` does).
+    let magic = unsafe { core::ptr::with_exposed_provenance::<u64>(base).read_volatile() };
+    (magic == TLS_MAGIC).then_some(base)
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn guest_tls_base() -> Option<usize> {
+    None
+}
 
 /// C `sigaltstack` → nlist `_sigaltstack`.
 ///
-/// Soft success: Rust std installs an alternate signal stack after the main
-/// guard page. We accept the request so init continues; overflow still faults
-/// on the thread stack.
+/// The alternate stack is per thread (guest TLS block); host signal delivery
+/// switches to it for handlers installed with `SA_ONSTACK`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sigaltstack(ss: *const c_void, oss: *mut c_void) -> c_int {
-    if !oss.is_null() {
-        // Darwin `stack_t` on arm64: ss_sp, ss_size, ss_flags (+ pad).
-        let mut buf = [0_u8; 24];
-        buf[16..20].copy_from_slice(&SS_DISABLE.to_ne_bytes());
+    const EPERM: c_int = 1;
+    const ENOMEM: c_int = 12;
+    const EINVAL: c_int = 22;
+    let tls = guest_tls_base();
+    let (mut sp, mut size, mut flags) = (0_u64, 0_u64, SS_DISABLE);
+    if let Some(base) = tls {
+        // SAFETY: slots inside the guest TLS block (see layout above).
         unsafe {
-            core::ptr::copy_nonoverlapping(buf.as_ptr(), oss.cast::<u8>(), buf.len());
+            sp = core::ptr::with_exposed_provenance::<u64>(base + TLS_ALTSTACK_SP_OFF)
+                .read_volatile();
+            size = core::ptr::with_exposed_provenance::<u64>(base + TLS_ALTSTACK_SIZE_OFF)
+                .read_volatile();
+            flags = core::ptr::with_exposed_provenance::<u32>(base + TLS_ALTSTACK_FLAGS_OFF)
+                .read_volatile();
         }
     }
-    let _ = ss;
+    let here: u64;
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: pure register read.
+    unsafe {
+        core::arch::asm!("mov {}, sp", out(reg) here, options(nomem, nostack));
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        here = 0;
+    }
+    let on_stack = flags & SS_DISABLE == 0 && here >= sp && here < sp.saturating_add(size);
+
+    if !ss.is_null() {
+        // Darwin `stack_t` on arm64: ss_sp (8), ss_size (8), ss_flags (4).
+        let (new_sp, new_size, new_flags) = unsafe {
+            (
+                ss.cast::<u64>().read_unaligned(),
+                ss.cast::<u64>().add(1).read_unaligned(),
+                ss.cast::<u8>().add(16).cast::<u32>().read_unaligned(),
+            )
+        };
+        if new_flags & !SS_DISABLE != 0 {
+            errno::set_errno(EINVAL);
+            return -1;
+        }
+        if new_size < MINSIGSTKSZ {
+            errno::set_errno(ENOMEM);
+            return -1;
+        }
+        if on_stack {
+            errno::set_errno(EPERM);
+            return -1;
+        }
+        if !oss.is_null() {
+            unsafe { write_stack_t(oss, sp, size, flags) };
+        }
+        if let Some(base) = tls {
+            // SAFETY: slots inside the guest TLS block.
+            unsafe {
+                core::ptr::with_exposed_provenance_mut::<u64>(base + TLS_ALTSTACK_SP_OFF)
+                    .write_volatile(new_sp);
+                core::ptr::with_exposed_provenance_mut::<u64>(base + TLS_ALTSTACK_SIZE_OFF)
+                    .write_volatile(new_size);
+                core::ptr::with_exposed_provenance_mut::<u32>(base + TLS_ALTSTACK_FLAGS_OFF)
+                    .write_volatile(new_flags);
+            }
+        }
+        return 0;
+    }
+    if !oss.is_null() {
+        let shown = if on_stack { SS_ONSTACK } else { flags };
+        unsafe { write_stack_t(oss, sp, size, shown) };
+    }
     0
+}
+
+/// Writes a Darwin `stack_t` (24 bytes).
+unsafe fn write_stack_t(dst: *mut c_void, sp: u64, size: u64, flags: u32) {
+    let mut buf = [0_u8; 24];
+    buf[0..8].copy_from_slice(&sp.to_ne_bytes());
+    buf[8..16].copy_from_slice(&size.to_ne_bytes());
+    buf[16..20].copy_from_slice(&flags.to_ne_bytes());
+    unsafe { core::ptr::copy_nonoverlapping(buf.as_ptr(), dst.cast::<u8>(), buf.len()) };
 }
 
 /// C `getcontext` → soft ENOSYS.
@@ -318,7 +409,6 @@ pub(crate) unsafe extern "C" fn makecontext(
     // varargs ignored
 ) {
 }
-
 
 /// Darwin `TIOCGETA` (`_IOR('t', 19, struct termios)`, arm64 size 72).
 const TIOCGETA: u64 = 0x4048_7413;
@@ -422,9 +512,7 @@ pub(crate) unsafe extern "C" fn tcsetattr(
 /// C `tcdrain` → `ioctl(TIOCDRAIN)`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tcdrain(fd: c_int) -> c_int {
-    ioctl_ret(unsafe {
-        sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), TIOCDRAIN, 0)
-    })
+    ioctl_ret(unsafe { sys::syscall3(SYS_IOCTL, u64::from(fd.cast_unsigned()), TIOCDRAIN, 0) })
 }
 
 /// C `tcflush` → `ioctl(TIOCFLUSH)` (`TCIFLUSH`/`TCOFLUSH`/`TCIOFLUSH`).
@@ -555,7 +643,6 @@ pub(crate) unsafe extern "C" fn ttyname_r(fd: c_int, buf: *mut c_char, buflen: u
 
 const ERANGE_TTY: i32 = 34;
 
-
 /// C `kqueue` → dummy fd. Interest lives in a process-wide table so a
 /// `dup`'d kqueue (rust std) still sees the same watches. An empty per-fd
 /// table plus `poll([], -1)` hung rustup after "syncing channel updates".
@@ -679,7 +766,11 @@ unsafe fn kevent_local(
                 let filter = read_i16(ev, 8);
                 let fflags = read_u32(ev, 12);
                 let udata = read_u64(ev, 24);
-                let dst = unsafe { eventlist.cast::<u8>().add(receipt_n.saturating_mul(KEV_SIZE)) };
+                let dst = unsafe {
+                    eventlist
+                        .cast::<u8>()
+                        .add(receipt_n.saturating_mul(KEV_SIZE))
+                };
                 write_kevent(dst, ident, filter, EV_ERROR, fflags, 0, udata);
                 receipt_n = receipt_n.saturating_add(1);
             }
@@ -860,7 +951,9 @@ fn timespec_to_ms(timeout: *const c_void) -> c_int {
     let p = timeout.cast::<i64>();
     let sec = unsafe { p.read() };
     let nsec = unsafe { p.add(1).read() };
-    let ms = sec.saturating_mul(1000).saturating_add(nsec.saturating_div(1_000_000));
+    let ms = sec
+        .saturating_mul(1000)
+        .saturating_add(nsec.saturating_div(1_000_000));
     if ms <= 0 {
         0
     } else {
@@ -921,31 +1014,3 @@ fn write_u16(p: *mut u8, off: usize, v: u16) {
 fn write_i16(p: *mut u8, off: usize, v: i16) {
     write_u16(p, off, v.cast_unsigned());
 }
-
-
-/// C `setitimer` → soft success (no real interval timers).
-///
-/// Apple `git` clone uses this for the progress ticker; missing export was a
-/// hard trampoline exit mid-checkout (`index.lock` left behind).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setitimer(
-    _which: c_int,
-    _value: *const c_void,
-    _ovalue: *mut c_void,
-) -> c_int {
-    0
-}
-
-/// C `getitimer` → zeroed soft success.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getitimer(_which: c_int, value: *mut c_void) -> c_int {
-    if !value.is_null() {
-        // struct itimerval { timeval it_interval; timeval it_value; } — 32 bytes on arm64.
-        unsafe {
-            core::ptr::write_bytes(value.cast::<u8>(), 0, 32);
-        }
-    }
-    0
-}
-
-

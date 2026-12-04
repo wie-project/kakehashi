@@ -15,9 +15,9 @@
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 
+use crate::dylib::libsystem_c::stdio::strlen;
 use crate::kh_core::errno;
 use crate::kh_core::heap::{free, malloc};
-use crate::dylib::libsystem_c::stdio::strlen;
 
 const EINVAL: i32 = 22;
 const E2BIG: i32 = 7;
@@ -43,16 +43,8 @@ fn cstr_eq_ignore_case(a: *const c_char, b: &[u8]) -> bool {
         if ac == 0 {
             return bc == 0;
         }
-        let al = if ac.is_ascii_uppercase() {
-            ac + 32
-        } else {
-            ac
-        };
-        let bl = if bc.is_ascii_uppercase() {
-            bc + 32
-        } else {
-            bc
-        };
+        let al = if ac.is_ascii_uppercase() { ac + 32 } else { ac };
+        let bl = if bc.is_ascii_uppercase() { bc + 32 } else { bc };
         if al != bl {
             return false;
         }

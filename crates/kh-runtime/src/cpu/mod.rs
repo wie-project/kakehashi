@@ -2,6 +2,7 @@
 
 mod arch;
 pub mod entry;
+pub mod guest_signals;
 pub mod host_slot;
 pub mod regs;
 pub mod trap;

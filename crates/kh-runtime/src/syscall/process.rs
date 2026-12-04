@@ -12,8 +12,8 @@ use crate::host;
 use crate::mem::registry_check_range;
 
 use super::common::{
-    EFAULT, EINVAL, ENOENT, SyscallArgs, SyscallResult, exit_status, guest_read_u64, guest_write,
-    reg_as_i32,
+    EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, exit_status, guest_read_u64,
+    guest_write, reg_as_i32,
 };
 
 /// `exit`.
@@ -29,11 +29,15 @@ pub(crate) fn handle_fork(_args: SyscallArgs) -> SyscallResult {
         Ok(pid) => {
             if pid > 0 {
                 crate::process::child_born();
+                crate::process::child_pid_add(pid);
+            } else if pid == 0 {
+                // The child starts with no children of its own.
+                crate::process::child_pids_clear();
             }
             tracing::debug!(pid, "fork");
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -50,11 +54,17 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
     match host::wait_pid(pid, options) {
         Ok((wpid, status)) => {
             // wpid == 0 with WNOHANG: no child ready (not a reap).
-            if wpid > 0 {
+            // A stop / continue report (`WUNTRACED`, `WCONTINUED`) is not a reap.
+            let ended = status & 0xff != 0x7f && status != 0xffff;
+            if wpid > 0 && ended {
                 crate::process::child_reaped();
+                crate::process::child_pid_remove(wpid);
             }
             if status_ptr != 0 {
-                guest_write(status_ptr, &status.to_ne_bytes());
+                guest_write(
+                    status_ptr,
+                    &super::signum::host_wait_status_to_darwin(status).to_ne_bytes(),
+                );
             }
             // Soft-zero rusage if requested (guest may only check the pointer).
             if args.x3 != 0 && registry_check_range(args.x3, 128, true) {
@@ -62,7 +72,7 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
             }
             SyscallResult::ok(name, u64::try_from(wpid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -86,6 +96,8 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
     let Some(envp) = read_cstr_array(args.x2, 512) else {
         return SyscallResult::err(name, EFAULT);
     };
+    // `exec` keeps open descriptors (without FD_CLOEXEC) and closed stdio.
+    let envp = with_inherited_fds(envp);
 
     let Ok(host_path) = bottle::translate_path(&path) else {
         return SyscallResult::err(name, ENOENT);
@@ -107,7 +119,7 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
     {
         tracing::debug!(guest = %path, host = %host_ssh.display(), "execve: host OpenSSH bridge");
         let err = reexec_direct(&host_ssh, &argv, &envp);
-        return SyscallResult::err(name, host_errno_to_darwin(err));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(err));
     }
     let err = if is_macho(&host_path) {
         reexec_kh_macho(&host_path, &argv, &envp)
@@ -117,23 +129,38 @@ pub(crate) fn handle_execve(args: SyscallArgs) -> SyscallResult {
         // Last resort: direct host exec (native Linux binary in the bottle/bridge).
         reexec_direct(&host_path, &argv, &envp)
     };
-    SyscallResult::err(name, host_errno_to_darwin(err))
+    SyscallResult::err(name, crate::errno::host_to_darwin(err))
 }
 
-fn host_errno_to_darwin(e: i32) -> i64 {
-    // Common overlap for ENOENT/EACCES/ENOMEM/EINVAL; map a few Linux-only.
-    match e {
-        e if e == libc::ENOENT => ENOENT,
-        e if e == libc::EINVAL => EINVAL,
-        e if e == libc::EFAULT => EFAULT,
-        e if e == libc::ENOMEM => 12,
-        e if e == libc::EACCES => 13,
-        e if e == libc::EPERM => 1,
-        e if e == libc::EAGAIN || e == libc::EWOULDBLOCK => 35,
-        e if e == libc::ENOEXEC => 8,
-        e if e == libc::ECHILD => 10,
-        other => i64::from(other.unsigned_abs().min(u32::from(u16::MAX))),
+/// Env entries telling the next `kh` which descriptors this guest keeps across
+/// `exec` (non-`FD_CLOEXEC` guest fds ≥ 3) and which stdio it has closed.
+fn with_inherited_fds(mut envp: Vec<String>) -> Vec<String> {
+    envp.retain(|e| {
+        !e.starts_with("KAKEHASHI_ADOPT_FDS=") && !e.starts_with("KAKEHASHI_CLOSED_STDIO=")
+    });
+    let mut adopt: Vec<String> = Vec::new();
+    for (g, h) in crate::process::fd_snapshot() {
+        // Pin the guest's view, then make the host flag agree so the host `exec`
+        // keeps exactly the descriptors the guest wants kept.
+        let cloexec = crate::process::fd_is_cloexec(g, h);
+        crate::process::fd_set_cloexec(g, cloexec);
+        let flag = if cloexec { libc::FD_CLOEXEC } else { 0 };
+        let _ = host::fcntl_set(h, libc::F_SETFD, flag);
+        if !cloexec {
+            adopt.push(format!("{g}:{h}"));
+        }
     }
+    if !adopt.is_empty() {
+        envp.push(format!("KAKEHASHI_ADOPT_FDS={}", adopt.join(",")));
+    }
+    let closed: Vec<String> = (0..=2_i32)
+        .filter(|&fd| crate::process::fd_get(fd).is_none())
+        .map(|fd| fd.to_string())
+        .collect();
+    if !closed.is_empty() {
+        envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", closed.join(",")));
+    }
+    envp
 }
 
 fn read_cstr_array(ptr: u64, max: usize) -> Option<Vec<String>> {
@@ -165,7 +192,10 @@ fn host_openssh_for(guest_path: &str) -> Option<std::path::PathBuf> {
     let base = std::path::Path::new(guest_path)
         .file_name()
         .and_then(|s| s.to_str())?;
-    if !matches!(base, "ssh" | "scp" | "sftp" | "ssh-add" | "ssh-agent" | "ssh-keygen") {
+    if !matches!(
+        base,
+        "ssh" | "scp" | "sftp" | "ssh-add" | "ssh-agent" | "ssh-keygen"
+    ) {
         return None;
     }
     Some(std::path::PathBuf::from(format!("/usr/bin/{base}")))
@@ -277,6 +307,7 @@ fn inject_kh_env(envp: &[String], kind: ExecEnvKind) -> Vec<CString> {
         "KAKEHASHI_FUTEX_STATS",
         "KAKEHASHI_HEAP_STATS",
         "KAKEHASHI_LOAD_TIMING",
+        "KAKEHASHI_STRICT",
     ] {
         let prefix = format!("{key}=");
         if envp.iter().any(|e| e.starts_with(&prefix)) {
@@ -380,8 +411,9 @@ fn kh_run_argv_env(
     let kh_c = CString::new(kh.as_os_str().as_bytes()).ok()?;
     let path_c = CString::new(host_path.as_os_str().as_bytes()).ok()?;
     let run = CString::new("run").ok()?;
+    let pass = CString::new("--passthrough-exit").ok()?;
     let dd = CString::new("--").ok()?;
-    let mut args_c: Vec<CString> = vec![kh_c, run, path_c, dd];
+    let mut args_c: Vec<CString> = vec![kh_c, run, path_c, pass, dd];
     for a in argv.iter().skip(1) {
         args_c.push(CString::new(a.as_str()).ok()?);
     }
@@ -397,6 +429,7 @@ pub(crate) fn spawn_kh_macho(
     host_path: &Path,
     argv: &[String],
     envp: &[String],
+    plan: Option<&host::SpawnPlan>,
 ) -> Result<i32, i32> {
     let (args_c, env_c) = kh_run_argv_env(host_path, argv, envp).ok_or(libc::EINVAL)?;
     let mut argv_ptrs: Vec<*const libc::c_char> = args_c.iter().map(|c| c.as_ptr()).collect();
@@ -404,9 +437,11 @@ pub(crate) fn spawn_kh_macho(
     let env_ptrs = env_ptrs(&env_c);
     let path0 = args_c.first().ok_or(libc::EINVAL)?;
     // SAFETY: NUL-terminated argv/envp live for the call; owned by `args_c`/`env_c`.
-    let pid = unsafe { host::posix_spawn_host(path0.as_c_str(), &argv_ptrs, &env_ptrs) }?;
+    let pid =
+        unsafe { host::posix_spawn_host_with(path0.as_c_str(), &argv_ptrs, &env_ptrs, plan) }?;
     if pid > 0 {
         crate::process::child_born();
+        crate::process::child_pid_add(pid);
     }
     Ok(pid)
 }
@@ -434,6 +469,38 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     if !host_path.is_file() {
         return SyscallResult::err(name, ENOENT);
     }
+    // x3 = file actions object, x4 = attribute object (0 = none).
+    let mut spawn_flags = 0;
+    let setup = match super::spawn_args::read_actions(args.x3).and_then(|actions| {
+        let attr = super::spawn_args::read_attr(args.x4)?;
+        spawn_flags = attr.map_or(0, |a| a.flags);
+        super::spawn_args::build_plan(&actions, attr.as_ref())
+    }) {
+        Ok(s) => s,
+        Err(errno) => return SyscallResult::err(name, errno),
+    };
+    let plan = setup.plan;
+    // Tell a nested `kh` which stdio the guest closed (replaces any inherited value).
+    let mut envp = envp;
+    envp.retain(|e| !e.starts_with("KAKEHASHI_CLOSED_STDIO="));
+    if !setup.closed_stdio.is_empty() {
+        let list: Vec<String> = setup.closed_stdio.iter().map(i32::to_string).collect();
+        envp.push(format!("KAKEHASHI_CLOSED_STDIO={}", list.join(",")));
+    }
+    // Descriptors ≥ 3 the nested `kh` adopts under their guest numbers.
+    envp.retain(|e| !e.starts_with(crate::process::START_SUSPENDED_ENV));
+    if spawn_flags & super::spawn_args::DARWIN_SPAWN_START_SUSPENDED != 0 {
+        envp.push(format!("{}=1", crate::process::START_SUSPENDED_ENV));
+    }
+    envp.retain(|e| !e.starts_with("KAKEHASHI_ADOPT_FDS="));
+    if !setup.adopt.is_empty() {
+        let list: Vec<String> = setup
+            .adopt
+            .iter()
+            .map(|(g, h)| format!("{g}:{h}"))
+            .collect();
+        envp.push(format!("KAKEHASHI_ADOPT_FDS={}", list.join(",")));
+    }
     tracing::debug!(
         guest = %path,
         host = %host_path.display(),
@@ -443,11 +510,24 @@ pub(crate) fn handle_spawn_helper(args: SyscallArgs) -> SyscallResult {
     if !is_macho(&host_path) {
         // Non-Mach-O: fall back to host posix_spawn of the path directly
         // (script / ELF). Nested shell scripts still get HostNative env.
-        return spawn_host_path(&host_path, &argv, &envp, name);
+        return spawn_host_path(&host_path, &argv, &envp, plan.as_ref(), name);
     }
-    match spawn_kh_macho(&host_path, &argv, &envp) {
+    match spawn_kh_macho(&host_path, &argv, &envp, plan.as_ref()) {
+        Ok(pid) if spawn_flags & super::spawn_args::DARWIN_SPAWN_SETEXEC != 0 => {
+            // `POSIX_SPAWN_SETEXEC` replaces this process. The new image runs as a
+            // child here; we wait for it and end exactly as it does. (Only the
+            // pid differs from a real exec.)
+            let status = loop {
+                match host::wait_pid(pid, 0) {
+                    Ok((_, st)) => break st,
+                    Err(e) if e == libc::EINTR => {}
+                    Err(_) => host::exit_like(127 << 8),
+                }
+            };
+            host::exit_like(status)
+        }
         Ok(pid) => SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0)),
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -455,6 +535,7 @@ fn spawn_host_path(
     host_path: &Path,
     argv: &[String],
     envp: &[String],
+    plan: Option<&host::SpawnPlan>,
     name: &'static str,
 ) -> SyscallResult {
     let Ok(path_c) = CString::new(host_path.as_os_str().as_bytes()) else {
@@ -475,14 +556,15 @@ fn spawn_host_path(
     let mut argv_ptrs: Vec<*const libc::c_char> = args_c.iter().map(|c| c.as_ptr()).collect();
     argv_ptrs.push(core::ptr::null());
     let env_ptrs = env_ptrs(&env_c);
-    match unsafe { host::posix_spawn_host(path_c.as_c_str(), &argv_ptrs, &env_ptrs) } {
+    match unsafe { host::posix_spawn_host_with(path_c.as_c_str(), &argv_ptrs, &env_ptrs, plan) } {
         Ok(pid) => {
             if pid > 0 {
                 crate::process::child_born();
+                crate::process::child_pid_add(pid);
             }
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
         }
-        Err(e) => SyscallResult::err(name, host_errno_to_darwin(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -598,7 +680,9 @@ pub(crate) fn handle_setsid() -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0))
@@ -615,7 +699,9 @@ pub(crate) fn handle_setpgid(args: SyscallArgs) -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, 0)
@@ -630,41 +716,84 @@ pub(crate) fn handle_getpgrp() -> SyscallResult {
     if rc < 0 {
         SyscallResult::err(
             name,
-            host_errno_to_darwin(std::io::Error::last_os_error().raw_os_error().unwrap_or(1)),
+            crate::errno::host_to_darwin(
+                std::io::Error::last_os_error().raw_os_error().unwrap_or(1),
+            ),
         )
     } else {
         SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0))
     }
 }
 
-/// `kill` — pid `x0`, sig `x1`.
+/// `kill` — pid `x0`, Darwin signal `x1`.
+///
+/// Delivery is real: the Darwin signal is translated and sent through the host,
+/// so blocked / ignored / default-action semantics, and the exit status the
+/// parent sees, come from the kernel. Targets are limited to this process and
+/// its own unreaped children (and their process groups).
+///
+/// Not supported yet: guest signal handlers are never invoked, so a
+/// `kill(getpid(), sig)` with a guest handler installed is a logged no-op.
 pub(crate) fn handle_kill(args: SyscallArgs) -> SyscallResult {
     let name = "kill";
     let pid = reg_as_i32(args.x0);
     let sig = reg_as_i32(args.x1);
-    // SAFETY: compare against this process only; never signal the host.
+    if !(0..32).contains(&sig) {
+        return SyscallResult::err(name, EINVAL);
+    }
+    let host_sig = if sig == 0 {
+        0
+    } else if let Some(h) = super::signum::darwin_sig_to_host(sig) {
+        h
+    } else if sig == 29 {
+        return SyscallResult::ok(name, 0); // SIGINFO: ignored by default
+    } else {
+        return SyscallResult::err(name, EINVAL); // SIGEMT: no host equivalent
+    };
+    let to_errno = |e: i32| crate::errno::host_to_darwin(e);
+
+    // SAFETY: plain libc query.
     let self_pid = unsafe { libc::getpid() };
     if pid == self_pid || pid == 0 {
         if sig == 0 {
             return SyscallResult::ok(name, 0);
         }
-        // rustup `abort` is kill(getpid(), SIGABRT). Delivering that to the
-        // host `kh` process was guest exit 134 / "Aborted" with no panic text.
-        let fatal = sig == libc::SIGABRT
-            || sig == libc::SIGKILL
-            || sig == libc::SIGTERM
-            || sig == libc::SIGINT
-            || sig == libc::SIGQUIT
-            || sig == libc::SIGBUS
-            || sig == libc::SIGSEGV;
-        if fatal {
-            tracing::warn!(sig, "guest kill(self) → exit");
-            return SyscallResult::exit(128_i32.saturating_add(sig));
+        // The translator owns SIGTRAP; raising it would look like a guest `brk`.
+        if host_sig == libc::SIGTRAP {
+            return SyscallResult::ok(name, 0);
         }
-        return SyscallResult::ok(name, 0);
+        let handler = crate::process::with_mut(|p| {
+            p.sigaction(usize::try_from(sig).unwrap_or(0))
+                .map_or(0, |a| a.handler)
+        });
+        // A caught signal reaches the guest handler on return from this call.
+        if handler <= 1 {
+            host::disable_core_dumps();
+        }
+        return match host::raise_signal(host_sig) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, to_errno(e)),
+        };
     }
-    // Guest must not signal arbitrary host PIDs.
-    SyscallResult::err(name, EINVAL)
+    let own_group = pid < -1 && pid.saturating_neg() == host::own_pgrp();
+    let owned = own_group
+        || (pid > 0 && crate::process::child_pid_known(pid))
+        || (pid < -1 && crate::process::child_pid_known(pid.saturating_neg()));
+    if !owned {
+        // Existence checks are harmless; a missing process is `ESRCH`.
+        if sig == 0 || host::kill_pid(pid, 0).is_err_and(|e| e == libc::ESRCH) {
+            return match host::kill_pid(pid, 0) {
+                Ok(()) => SyscallResult::ok(name, 0),
+                Err(e) => SyscallResult::err(name, to_errno(e)),
+            };
+        }
+        // Guest must not signal arbitrary host processes.
+        return SyscallResult::err(name, EPERM);
+    }
+    match host::kill_pid(pid, host_sig) {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(e) => SyscallResult::err(name, to_errno(e)),
+    }
 }
 
 /// `getuid` — host real user id (must match file owners for git safe.directory).

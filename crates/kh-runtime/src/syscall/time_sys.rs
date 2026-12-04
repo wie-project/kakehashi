@@ -102,3 +102,97 @@ fn write_darwin_timespec(addr: u64, sec: i64, nsec: i64) {
     }
     guest_write(addr, &raw);
 }
+
+/// `struct itimerval` on Darwin arm64: two `timeval` (16 bytes each).
+const ITIMERVAL_SIZE: usize = 32;
+
+fn read_i64(addr: u64) -> i64 {
+    i64::from_ne_bytes(super::common::guest_read_u64(addr).to_ne_bytes())
+}
+
+fn read_timeval(addr: u64) -> (i64, i64) {
+    (
+        read_i64(addr),
+        i64::from(super::common::guest_read_i32(addr.wrapping_add(8))),
+    )
+}
+
+fn write_itimerval(addr: u64, v: host::ItimerSpec) {
+    write_darwin_timeval(addr, v.0, v.1);
+    write_darwin_timeval(addr.wrapping_add(16), v.2, v.3);
+}
+
+/// `setitimer(which, new, old)` — real interval timers (`SIGALRM`, `SIGVTALRM`,
+/// `SIGPROF` are delivered by the host kernel).
+pub(crate) fn handle_setitimer(args: SyscallArgs) -> SyscallResult {
+    let name = "setitimer";
+    let which = reg_as_i32(args.x0);
+    if args.x1 != 0 && !registry_check_range(args.x1, ITIMERVAL_SIZE, false) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    if args.x2 != 0 && !registry_check_range(args.x2, ITIMERVAL_SIZE, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let new = (args.x1 != 0).then(|| {
+        let (is, iu) = read_timeval(args.x1);
+        let (vs, vu) = read_timeval(args.x1.wrapping_add(16));
+        (is, iu, vs, vu)
+    });
+    // A null `new` only queries on Darwin as well (`getitimer` semantics).
+    match host::itimer(which, new) {
+        Ok(old) => {
+            if args.x2 != 0 {
+                write_itimerval(args.x2, old);
+            }
+            SyscallResult::ok(name, 0)
+        }
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
+}
+
+/// `getitimer(which, value)`.
+pub(crate) fn handle_getitimer(args: SyscallArgs) -> SyscallResult {
+    let name = "getitimer";
+    if args.x1 == 0 || !registry_check_range(args.x1, ITIMERVAL_SIZE, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    match host::itimer(reg_as_i32(args.x0), None) {
+        Ok(cur) => {
+            write_itimerval(args.x1, cur);
+            SyscallResult::ok(name, 0)
+        }
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
+}
+
+/// `nanosleep(req, rem)` (private hypercall; Darwin's libc uses a Mach wait).
+pub(crate) fn handle_nanosleep(args: SyscallArgs) -> SyscallResult {
+    let name = "nanosleep";
+    if args.x0 == 0 || !registry_check_range(args.x0, TIMESPEC_SIZE, false) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    if args.x1 != 0 && !registry_check_range(args.x1, TIMESPEC_SIZE, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let (sec, nsec) = (read_i64(args.x0), read_i64(args.x0.wrapping_add(8)));
+    if sec < 0 || !(0..1_000_000_000).contains(&nsec) {
+        return SyscallResult::err(name, EINVAL);
+    }
+    match host::nanosleep(sec, nsec) {
+        Ok(()) => {
+            if args.x1 != 0 {
+                guest_write(args.x1, &[0_u8; TIMESPEC_SIZE]);
+            }
+            SyscallResult::ok(name, 0)
+        }
+        Err((e, rs, rn)) => {
+            if args.x1 != 0 {
+                let mut raw = [0_u8; TIMESPEC_SIZE];
+                raw[..8].copy_from_slice(&rs.to_ne_bytes());
+                raw[8..].copy_from_slice(&rn.to_ne_bytes());
+                guest_write(args.x1, &raw);
+            }
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
+        }
+    }
+}

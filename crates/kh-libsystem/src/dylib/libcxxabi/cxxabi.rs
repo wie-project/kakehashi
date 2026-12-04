@@ -9,12 +9,12 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
+use crate::dylib::libsystem_pthread;
 use crate::kh_core::heap::{allocate_aligned, free, malloc};
 use crate::kh_core::helpers::KH_HELPER_TLV_COPY;
 use crate::kh_core::process::exit_now;
 use crate::kh_core::sys;
 use crate::kh_core::trace;
-use crate::dylib::libsystem_pthread;
 
 /// Soft `std::exception::what()` function pointer type (Itanium vtable slot).
 type ExceptionWhatFn = unsafe extern "C" fn(*mut c_void) -> *const u8;
@@ -456,28 +456,31 @@ pub(crate) unsafe extern "C" fn cxa_guard_abort(guard: *mut u64) {
     trace::note(b"[kh-libsystem] ___cxa_guard_abort\n");
 }
 
-/// `__tlv_atexit` → nlist `__tlv_atexit` (no TLS dtor list yet).
-///
-/// Rust std registers thread-local destructors at startup. Soft success is
-/// enough for single-shot CLIs (`rustup-init`); we do not run `dtor` at exit.
+/// `__tlv_atexit` → nlist `__tlv_atexit`: run `dtor(obj)` when the calling thread
+/// exits (what C++ `thread_local` and Rust `thread_local!` register).
 #[unsafe(export_name = "_tlv_atexit")]
 pub(crate) unsafe extern "C" fn tlv_atexit(
-    _dtor: Option<unsafe extern "C" fn(*mut c_void)>,
-    _obj: *mut c_void,
-    _mkey: *mut c_void,
-) -> c_int {
-    0
+    dtor: Option<unsafe extern "C" fn(*mut c_void)>,
+    obj: *mut c_void,
+) {
+    if let Some(d) = dtor {
+        // SAFETY: forwarded; a failed registration only skips the destructor.
+        let _ = unsafe { crate::kh_core::process::register_tlv_dtor(d, obj) };
+    }
 }
 
-/// `___cxa_atexit` → nlist `___cxa_atexit` (no dtor registration yet).
+/// `__cxa_atexit`: run `func(arg)` at `exit`, in reverse registration order
+/// (shared list with `atexit`); `__cxa_finalize(dso_handle)` runs one library's.
 #[unsafe(export_name = "__cxa_atexit")]
 pub(crate) unsafe extern "C" fn cxa_atexit(
-    _func: Option<unsafe extern "C" fn(*mut c_void)>,
-    _arg: *mut c_void,
-    _dso_handle: *mut c_void,
+    func: Option<unsafe extern "C" fn(*mut c_void)>,
+    arg: *mut c_void,
+    dso_handle: *mut c_void,
 ) -> c_int {
-    trace::note(b"[kh-libsystem] ___cxa_atexit (no-op)\n");
-    0
+    match func {
+        Some(f) => crate::kh_core::process::register_exit_handler(f, arg, dso_handle),
+        None => -1,
+    }
 }
 
 // ── libc++ chrono (Apple period = micro for system_clock) ────────────────────

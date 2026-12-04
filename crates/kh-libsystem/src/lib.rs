@@ -20,10 +20,10 @@
 #![allow(unsafe_code)]
 #![allow(clippy::missing_safety_doc)]
 
-#[path = "core/mod.rs"]
-mod kh_core;
 mod dylib;
 mod frameworks;
+#[path = "core/mod.rs"]
+mod kh_core;
 
 /// Route Rust `alloc` (miniz_oxide) through freestanding `malloc`/`free`.
 struct KhGlobalAlloc;
@@ -55,11 +55,13 @@ unsafe impl core::alloc::GlobalAlloc for KhGlobalAlloc {
 #[global_allocator]
 static KH_ALLOC: KhGlobalAlloc = KhGlobalAlloc;
 
+pub use crate::dylib::libsystem_c::stdio::{bzero, memcpy, memmove, memset, puts, strlen, write};
 pub use crate::kh_core::errno::__error;
-pub use crate::kh_core::heap::{calloc, free, kh_heap_stats_dump, kh_heap_stats_enable, malloc, realloc};
+pub use crate::kh_core::heap::{
+    calloc, free, kh_heap_stats_dump, kh_heap_stats_enable, malloc, realloc,
+};
 pub use crate::kh_core::helpers::*;
 pub use crate::kh_core::process::{exit, exit_now, kh_bottle_mark};
-pub use crate::dylib::libsystem_c::stdio::{bzero, memcpy, memmove, memset, puts, strlen, write};
 
 /// Return value of [`kh_bottle_mark`] (fixture / smoke probe).
 pub const KH_BOTTLE_MARK_VALUE: i32 = 77;

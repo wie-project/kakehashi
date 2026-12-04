@@ -9,8 +9,8 @@ use crate::mem::registry_check_range;
 use crate::process;
 
 use super::common::{
-    EBADF, EEXIST, EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, guest_write,
-    reg_as_i32, reg_as_i64,
+    EBADF, EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, guest_write, reg_as_i32,
+    reg_as_i64,
 };
 
 /// Darwin `AT_FDCWD` for `openat`.
@@ -59,6 +59,14 @@ fn guest_to_host_fd_i32(gfd: i32) -> Option<RawFd> {
 /// Allocates a new guest FD bound to `host_fd` (lock-free).
 pub(crate) fn alloc_guest_fd(host_fd: RawFd) -> Option<i32> {
     process::fd_alloc(host_fd)
+}
+
+/// Like [`alloc_guest_fd`] for pipes and sockets: the runtime makes the host
+/// descriptor `CLOEXEC`, but the guest sees an ordinary inheritable one.
+pub(crate) fn alloc_guest_fd_inheritable(host_fd: RawFd) -> Option<i32> {
+    let g = process::fd_alloc(host_fd)?;
+    process::fd_set_cloexec(g, false);
+    Some(g)
 }
 
 fn take_guest_fd(gfd: i32) -> Option<RawFd> {
@@ -116,30 +124,11 @@ fn open_path(path_ptr: u64, flags: u64, mode: u32, name: &'static str) -> Syscal
     open_translated(&path, flags, mode, name)
 }
 
-/// Map host `errno` after a failed `open`/`openat` to Darwin errno.
-///
-/// Important for curl `--no-clobber` (`O_CREAT|O_EXCL`): must surface `EEXIST`,
-/// not a blanket `ENOENT` (that made curl report write error 23).
-fn map_open_errno(host_err: i32) -> i64 {
-    if host_err == libc::ENOENT {
-        ENOENT
-    } else if host_err == libc::EEXIST {
-        EEXIST
-    } else if host_err == libc::EACCES || host_err == libc::EPERM {
-        EPERM
-    } else if host_err == libc::EINVAL || host_err == libc::EISDIR || host_err == libc::ENOTDIR {
-        EINVAL
-    } else {
-        // Preserve positive host errno when it overlaps Darwin; else ENOENT.
-        i64::from(host_err).abs().max(1)
-    }
-}
-
 fn open_fail(name: &'static str, path: &str, why: &str) -> SyscallResult {
     let host_err = std::io::Error::last_os_error()
         .raw_os_error()
         .unwrap_or(libc::ENOENT);
-    let darwin = map_open_errno(host_err);
+    let darwin = crate::errno::host_to_darwin(host_err);
     log_open_fail(
         path,
         host_err,
@@ -206,10 +195,10 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
                 first_err,
                 &format!(
                     "openat host_errno={first_err} darwin={}",
-                    map_open_errno(first_err)
+                    crate::errno::host_to_darwin(first_err)
                 ),
             );
-            return SyscallResult::err(name, map_open_errno(first_err));
+            return SyscallResult::err(name, crate::errno::host_to_darwin(first_err));
         }
         return open_fail(name, path, "openat");
     }
@@ -246,10 +235,10 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
             first_err,
             &format!(
                 "open host_errno={first_err} darwin={}",
-                map_open_errno(first_err)
+                crate::errno::host_to_darwin(first_err)
             ),
         );
-        return SyscallResult::err(name, map_open_errno(first_err));
+        return SyscallResult::err(name, crate::errno::host_to_darwin(first_err));
     }
     open_fail(name, path, "open")
 }
@@ -423,10 +412,10 @@ pub(crate) fn handle_lseek(args: SyscallArgs) -> SyscallResult {
         SEEK_END => libc::SEEK_END,
         _ => return SyscallResult::err(name, EINVAL),
     };
-    let Some(rc) = host::lseek_fd(h, offset, host_whence) else {
-        return SyscallResult::err(name, EBADF);
-    };
-    SyscallResult::ok(name, u64::from_ne_bytes(rc.to_ne_bytes()))
+    match host::lseek_fd(h, offset, host_whence) {
+        Ok(rc) => SyscallResult::ok(name, u64::from_ne_bytes(rc.to_ne_bytes())),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
 }
 
 /// `fcntl` — fd `x0`, cmd `x1`, arg `x2`.
@@ -438,14 +427,25 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
     let cmd = reg_as_i32(args.x1);
     let arg = reg_as_i32(args.x2);
     match cmd {
-        F_GETFD => match host::fcntl_get(h, libc::F_GETFD) {
-            Some(rc) => SyscallResult::ok(name, u64::try_from(rc).unwrap_or(0)),
-            None => SyscallResult::err(name, EBADF),
-        },
-        F_SETFD => match host::fcntl_set(h, libc::F_SETFD, arg) {
-            Some(_) => SyscallResult::ok(name, 0),
-            None => SyscallResult::err(name, EBADF),
-        },
+        F_GETFD => {
+            if host::fcntl_get(h, libc::F_GETFD).is_none() {
+                return SyscallResult::err(name, EBADF);
+            }
+            let set = process::fd_is_cloexec(reg_as_i32(args.x0), h);
+            SyscallResult::ok(name, u64::from(set))
+        }
+        F_SETFD => {
+            let want = arg & 1 != 0;
+            // Keep the host flag in step so a later exec of the runtime honours it.
+            let flag = if want { libc::FD_CLOEXEC } else { 0 };
+            match host::fcntl_set(h, libc::F_SETFD, flag) {
+                Some(_) => {
+                    process::fd_set_cloexec(reg_as_i32(args.x0), want);
+                    SyscallResult::ok(name, 0)
+                }
+                None => SyscallResult::err(name, EBADF),
+            }
+        }
         F_GETFL => {
             let Some(rc) = host::fcntl_get(h, libc::F_GETFL) else {
                 return SyscallResult::err(name, EBADF);
@@ -648,7 +648,7 @@ fn darwin_open_flags(raw: u64) -> OpenFlags {
     OpenFlags(bits)
 }
 
-fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
+pub(crate) fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
     let of = darwin_open_flags(raw);
     let mut f = 0;
     if of.has(OpenFlags::READ) && of.has(OpenFlags::WRITE) {

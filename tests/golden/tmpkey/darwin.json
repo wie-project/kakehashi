@@ -1,0 +1,14 @@
+{
+  "scenarios": [
+    {"scenario": "tmpnam_shape", "rc": 0, "output": "buf: len=21 head=/var/tmp/tmp.0. tail_len=6\nsame_buf=1 L_tmpnam=1024 P_tmpdir=/var/tmp/\nstatic_same=1 distinct_buf=1\nstatic: len=21 head=/var/tmp/tmp.2. tail_len=6\nexists=0\nbuf_names_differ=1\n", "exit": 0},
+    {"scenario": "tempnam_dirs", "rc": 0, "output": "null_dir: len=17 head=/var/tmp/ tail_len=8\nempty_dir: len=17 head=/var/tmp/ tail_len=8\nnull_prefix: len=15 head=/tmp/tmp. tail_len=6\nempty_prefix: len=11 head=/tmp/ tail_len=6\nslash_dir: len=13 head=/tmp/ tail_len=8\nmissing_dir: len=17 head=/var/tmp/ tail_len=8\nfile_dir: len=17 head=/var/tmp/ tail_len=8\nlong_prefix: len=27 head=/tmp/ab tail_len=20\nenv_dir: len=17 head=/var/tmp/ tail_len=8\nenv_missing: len=17 head=/var/tmp/ tail_len=8\nenv_slash: len=17 head=/var/tmp/ tail_len=8\n", "exit": 0},
+    {"scenario": "tempnam_unique", "rc": 0, "output": "distinct=1\nexists=0\n", "exit": 0},
+    {"scenario": "key_numbers", "rc": 0, "output": "rc=0,0,0 first=258 step=1,1\n", "exit": 0},
+    {"scenario": "key_limit", "rc": 0, "output": "created=510 rc=35 lo=258 hi=767 max=512\nafter_delete rc=0 reused=1\n", "exit": 0},
+    {"scenario": "key_values", "rc": 0, "output": "initial=0\nset=0 get=5\nother_thread_sees=0\nmain_after_thread_set=5\n", "exit": 0},
+    {"scenario": "key_invalid", "rc": 0, "output": "set_big=22 get_big=0 del_big=22\nkey 0: set=22 del=22\nkey 258: set=22 del=22\nkey 767: set=22 del=22\nkey 768: set=22 del=22\nkey 100000: set=22 del=22\nset_unused=22 get_unused=0 del_unused=22\ndel=0 del_again=22 set_deleted=22 get_deleted=0 errno_untouched=1\n", "exit": 0},
+    {"scenario": "key_reuse", "rc": 0, "output": "reused=1 value_after_reuse=0\nk4_same=1\nother_thread_sees=0\n", "exit": 0},
+    {"scenario": "key_destructor", "rc": 0, "output": "dtor 9\nafter_join dtors=1\ndelete_does_not_call dtors=1\nother_thread_sees=0\nnull_value_skipped dtors=1\n", "exit": 0},
+    {"scenario": "key_dtor_rounds", "rc": 0, "output": "round 1 val 1\nround 2 val 2\nround 3 val 3\nround 4 val 4\nrounds=4 iterations=4\n", "exit": 0}
+  ]
+}

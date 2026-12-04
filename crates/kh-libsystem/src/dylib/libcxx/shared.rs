@@ -59,8 +59,7 @@ unsafe fn vcall0(this: *mut SharedWeakCount, slot: usize) {
     if fptr.is_null() {
         return;
     }
-    let f: unsafe extern "C" fn(*mut SharedWeakCount) =
-        unsafe { core::mem::transmute(fptr) };
+    let f: unsafe extern "C" fn(*mut SharedWeakCount) = unsafe { core::mem::transmute(fptr) };
     unsafe {
         f(this);
     }

@@ -7,8 +7,7 @@
 //!   and installs guest `libSystem.B.dylib` from disk discovery or the
 //!   crate-embedded freestanding dylib (`resources/libSystem.B.dylib`,
 //!   published on crates.io).
-//! * **Guest tools** — host path discovery for integration binaries (`7zz`,
-//!   `curl`, Apple CLT / `git`). Guest `/bin`, `/sbin`, `/usr/bin` are not
+//! * **Guest tools** — host path discovery for Apple CLT (`git`, `clang`). Guest `/bin`, `/sbin`, `/usr/bin` are not
 //!   synthesized: the user copies those trees from macOS 26+ Apple Silicon.
 
 mod ca_bundle;
@@ -29,9 +28,8 @@ pub use ca_bundle::{
 };
 pub use download_cache::{ENV_CACHE_DIR, ENV_FORCE_DOWNLOAD};
 pub use guest_tools::{
-    DARWIN_7ZZ_URL, DARWIN_CURL_URL, DEFAULT_7ZZ_PATH, ENV_7ZZ, ENV_CURL, GUEST_7ZZ_REL,
-    GUEST_CURL_REL, GUEST_PATH_DIRS, InstallPackage, InstallReport, ToolError, discover_7zz,
-    discover_curl, guest_path_to_host, install_package, package_host_path, resolve_guest_program,
+    GUEST_PATH_DIRS, InstallPackage, InstallReport, ToolError, guest_path_to_host, install_package,
+    package_host_path, resolve_guest_program,
 };
 pub use layout::{
     GUEST_LIBCURL_REL, GUEST_LIBCURL_TARGET, GUEST_LIBCXX_REL, GUEST_LIBCXX_TARGET, GUEST_SSH_REL,

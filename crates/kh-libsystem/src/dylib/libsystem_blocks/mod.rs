@@ -2,7 +2,6 @@
 
 #![allow(
     dead_code,
-    
     static_mut_refs,
     non_snake_case,
     clippy::arithmetic_side_effects,
@@ -58,4 +57,3 @@ pub(crate) unsafe extern "C" fn block_object_assign(
 /// `_Block_object_dispose` — soft no-op.
 #[unsafe(export_name = "_Block_object_dispose")]
 pub(crate) unsafe extern "C" fn block_object_dispose(_object: *const c_void, _flags: c_int) {}
-

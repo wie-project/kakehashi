@@ -7,19 +7,6 @@ use crate::dylib::libsystem_c::stdio::{memcpy, memmove};
 /// Darwin `wchar_t` is 32-bit on arm64.
 type Wchar = i32;
 
-/// `___toupper` (ASCII) → nlist `___toupper`.
-#[unsafe(export_name = "__toupper")]
-pub(crate) unsafe extern "C" fn __toupper(c: c_int) -> c_int {
-    let lower_a = c_int::from(b'a');
-    let lower_z = c_int::from(b'z');
-    let upper_a = c_int::from(b'A');
-    if (lower_a..=lower_z).contains(&c) {
-        c.wrapping_sub(lower_a).wrapping_add(upper_a)
-    } else {
-        c
-    }
-}
-
 /// C `memcmp` → nlist `_memcmp`.
 ///
 /// **Null handling:** `nbytes == 0` is equal (POSIX). If `nbytes > 0` and either
@@ -197,9 +184,10 @@ pub(crate) unsafe extern "C" fn strstr(
     core::ptr::null_mut()
 }
 
-/// Static English errno messages (shared by `strerror` / `strerror_r`).
-fn strerror_msg(errnum: c_int) -> &'static [u8] {
-    match errnum {
+/// Darwin errno messages (recorded from macOS, `tests/golden/errmsg`); `None`
+/// for numbers Darwin has no text for.
+fn strerror_known(errnum: c_int) -> Option<&'static [u8]> {
+    Some(match errnum {
         0 => b"Undefined error: 0\0",
         1 => b"Operation not permitted\0",
         2 => b"No such file or directory\0",
@@ -211,19 +199,30 @@ fn strerror_msg(errnum: c_int) -> &'static [u8] {
         8 => b"Exec format error\0",
         9 => b"Bad file descriptor\0",
         10 => b"No child processes\0",
-        // Darwin: EDEADLK=11; Linux EAGAIN=11 — either is fine as text.
         11 => b"Resource deadlock avoided\0",
         12 => b"Cannot allocate memory\0",
         13 => b"Permission denied\0",
         14 => b"Bad address\0",
+        15 => b"Block device required\0",
+        16 => b"Resource busy\0",
         17 => b"File exists\0",
+        18 => b"Cross-device link\0",
+        19 => b"Operation not supported by device\0",
         20 => b"Not a directory\0",
         21 => b"Is a directory\0",
         22 => b"Invalid argument\0",
+        23 => b"Too many open files in system\0",
         24 => b"Too many open files\0",
+        25 => b"Inappropriate ioctl for device\0",
+        26 => b"Text file busy\0",
+        27 => b"File too large\0",
         28 => b"No space left on device\0",
+        29 => b"Illegal seek\0",
+        30 => b"Read-only file system\0",
+        31 => b"Too many links\0",
         32 => b"Broken pipe\0",
-        // Darwin EAGAIN / EWOULDBLOCK
+        33 => b"Numerical argument out of domain\0",
+        34 => b"Result too large\0",
         35 => b"Resource temporarily unavailable\0",
         36 => b"Operation now in progress\0",
         37 => b"Operation already in progress\0",
@@ -248,34 +247,114 @@ fn strerror_msg(errnum: c_int) -> &'static [u8] {
         56 => b"Socket is already connected\0",
         57 => b"Socket is not connected\0",
         58 => b"Can't send after socket shutdown\0",
+        59 => b"Too many references: can't splice\0",
         60 => b"Operation timed out\0",
         61 => b"Connection refused\0",
+        62 => b"Too many levels of symbolic links\0",
+        63 => b"File name too long\0",
         64 => b"Host is down\0",
         65 => b"No route to host\0",
+        66 => b"Directory not empty\0",
+        67 => b"Too many processes\0",
+        68 => b"Too many users\0",
+        69 => b"Disc quota exceeded\0",
+        70 => b"Stale NFS file handle\0",
+        71 => b"Too many levels of remote in path\0",
+        72 => b"RPC struct is bad\0",
+        73 => b"RPC version wrong\0",
+        74 => b"RPC prog. not avail\0",
+        75 => b"Program version wrong\0",
+        76 => b"Bad procedure for program\0",
+        77 => b"No locks available\0",
         78 => b"Function not implemented\0",
-        _ => b"Unknown error\0",
-    }
+        79 => b"Inappropriate file type or format\0",
+        80 => b"Authentication error\0",
+        81 => b"Need authenticator\0",
+        82 => b"Device power is off\0",
+        83 => b"Device error\0",
+        84 => b"Value too large to be stored in data type\0",
+        85 => b"Bad executable (or shared library)\0",
+        86 => b"Bad CPU type in executable\0",
+        87 => b"Shared library version mismatch\0",
+        88 => b"Malformed Mach-o file\0",
+        89 => b"Operation canceled\0",
+        90 => b"Identifier removed\0",
+        91 => b"No message of desired type\0",
+        92 => b"Illegal byte sequence\0",
+        93 => b"Attribute not found\0",
+        94 => b"Bad message\0",
+        95 => b"EMULTIHOP (Reserved)\0",
+        96 => b"No message available on STREAM\0",
+        97 => b"ENOLINK (Reserved)\0",
+        98 => b"No STREAM resources\0",
+        99 => b"Not a STREAM\0",
+        100 => b"Protocol error\0",
+        101 => b"STREAM ioctl timeout\0",
+        102 => b"Operation not supported on socket\0",
+        103 => b"Policy not found\0",
+        104 => b"State not recoverable\0",
+        105 => b"Previous owner died\0",
+        106 => b"Interface output queue is full\0",
+        107 => b"Capabilities insufficient\0",
+        _ => return None,
+    })
 }
 
-/// C `strerror` → nlist `_strerror` (static English stubs).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strerror(errnum: c_int) -> *mut c_char {
-    // Minimal static messages; not thread-safe by design of classic strerror.
-    static mut BUF: [u8; 64] = [0; 64];
-    let msg = strerror_msg(errnum);
-    // SAFETY: single static buffer for scaffold guests.
-    unsafe {
-        let dst = core::ptr::addr_of_mut!(BUF).cast::<u8>();
-        let mut i = 0_usize;
-        while i < 63 {
-            let b = msg.get(i).copied().unwrap_or(0);
-            dst.add(i).write(b);
-            if b == 0 {
+/// Writes the message for `errnum` (`Unknown error: N` when Darwin has none)
+/// into `out`; returns its length without the NUL.
+fn strerror_text(errnum: c_int, out: &mut [u8; 64]) -> usize {
+    let mut n = 0_usize;
+    let mut push = |b: u8, n: &mut usize| {
+        if let Some(slot) = out.get_mut(*n) {
+            *slot = b;
+            *n = n.saturating_add(1);
+        }
+    };
+    if let Some(msg) = strerror_known(errnum) {
+        for &b in msg.iter().take_while(|b| **b != 0) {
+            push(b, &mut n);
+        }
+    } else {
+        for &b in b"Unknown error: " {
+            push(b, &mut n);
+        }
+        if errnum < 0 {
+            push(b'-', &mut n);
+        }
+        let mut digits = [0_u8; 10];
+        let mut v = errnum.unsigned_abs();
+        let mut d = 0_usize;
+        loop {
+            if let Some(slot) = digits.get_mut(d) {
+                *slot = b'0'.saturating_add(u8::try_from(v % 10).unwrap_or(0));
+            }
+            d = d.saturating_add(1);
+            v /= 10;
+            if v == 0 {
                 break;
             }
-            i = i.saturating_add(1);
         }
-        dst.add(63).write(0);
+        while d > 0 {
+            d = d.saturating_sub(1);
+            push(digits.get(d).copied().unwrap_or(b'0'), &mut n);
+        }
+    }
+    if let Some(slot) = out.get_mut(n) {
+        *slot = 0;
+    }
+    n
+}
+
+/// C `strerror` → nlist `_strerror` (one static buffer, as on Darwin).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn strerror(errnum: c_int) -> *mut c_char {
+    static mut BUF: [u8; 64] = [0; 64];
+    let mut text = [0_u8; 64];
+    let n = strerror_text(errnum, &mut text);
+    // SAFETY: single static buffer, like classic `strerror`.
+    unsafe {
+        let dst = core::ptr::addr_of_mut!(BUF).cast::<u8>();
+        core::ptr::copy_nonoverlapping(text.as_ptr(), dst, n.saturating_add(1).min(64));
         dst.cast()
     }
 }
@@ -292,12 +371,10 @@ pub(crate) unsafe extern "C" fn strerror_r(
     if buf.is_null() || buflen == 0 {
         return 22; // EINVAL
     }
-    let msg = strerror_msg(errnum);
-    // Message length excluding trailing NUL.
-    let mut msg_len = 0_usize;
-    while msg.get(msg_len).copied().unwrap_or(0) != 0 {
-        msg_len = msg_len.saturating_add(1);
-    }
+    let mut msg_buf = [0_u8; 64];
+    let msg_len = strerror_text(errnum, &mut msg_buf);
+    let msg = &msg_buf;
+    let unknown = strerror_known(errnum).is_none();
     if buflen <= msg_len {
         // Truncate and NUL-terminate; report ERANGE (34 on Darwin).
         unsafe {
@@ -321,7 +398,9 @@ pub(crate) unsafe extern "C" fn strerror_r(
         }
         buf.add(msg_len).write(0);
     }
-    0
+    // Darwin reports EINVAL (with the "Unknown error: N" text) for numbers it
+    // has no message for.
+    if unknown { 22 } else { 0 }
 }
 
 /// Darwin `memset_pattern16` → nlist `_memset_pattern16`.
@@ -369,7 +448,7 @@ pub(crate) unsafe extern "C" fn mbstowcs(pwcs: *mut Wchar, s: *const c_char, n: 
         let rem = unsafe { cstr_avail(src) };
         // SAFETY: `rem` bytes until (and including) the first NUL.
         let bytes = unsafe { core::slice::from_raw_parts(src.cast::<u8>(), rem) };
-        let (r, wc) = super::utf8::mbrtowc(bytes, &mut st);
+        let (r, wc) = super::locale_state::decode(bytes, &mut st);
         if r == super::utf8::MB_ILLEGAL || r == super::utf8::MB_INCOMPLETE {
             return usize::MAX;
         }
@@ -431,7 +510,7 @@ pub(crate) unsafe extern "C" fn wcstombs(
             return bo;
         }
         let mut buf = [0_u8; 4];
-        let Some(need) = super::utf8::encode(wide, &mut buf) else {
+        let Some(need) = super::locale_state::encode(wide, &mut buf) else {
             return usize::MAX;
         };
         if !out.is_null() {
@@ -495,11 +574,7 @@ pub(crate) unsafe extern "C" fn wcscmp(s1: *const Wchar, s2: *const Wchar) -> c_
 
 /// C `wcsncmp` → nlist `_wcsncmp` (tcsh/`csh` wide env compare).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn wcsncmp(
-    s1: *const Wchar,
-    s2: *const Wchar,
-    n: usize,
-) -> c_int {
+pub(crate) unsafe extern "C" fn wcsncmp(s1: *const Wchar, s2: *const Wchar, n: usize) -> c_int {
     if n == 0 || s1.is_null() || s2.is_null() {
         return 0;
     }
@@ -632,12 +707,6 @@ pub(crate) unsafe extern "C" fn wcsrchr(s: *const Wchar, c: Wchar) -> *mut Wchar
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcscoll(s1: *const Wchar, s2: *const Wchar) -> c_int {
     unsafe { wcscmp(s1, s2) }
-}
-
-/// C `atof` → nlist `_atof`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atof(s: *const c_char) -> f64 {
-    unsafe { strtod(s, core::ptr::null_mut()) }
 }
 
 /// C `wcsstr` → nlist `_wcsstr`.
@@ -919,49 +988,6 @@ pub(crate) unsafe extern "C" fn atoi(s: *const c_char) -> c_int {
     }
 }
 
-/// C `isdigit` → nlist `_isdigit`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isdigit(c: c_int) -> c_int {
-    let u = c.cast_unsigned();
-    c_int::from((u >= u32::from(b'0')) && (u <= u32::from(b'9')))
-}
-
-/// C `isspace` → nlist `_isspace`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isspace(c: c_int) -> c_int {
-    if c < 0 {
-        return 0;
-    }
-    let u = c.cast_unsigned();
-    c_int::from(
-        u == u32::from(b' ')
-            || u == u32::from(b'\t')
-            || u == u32::from(b'\n')
-            || u == u32::from(b'\r')
-            || u == u32::from(b'\x0b')
-            || u == u32::from(b'\x0c'),
-    )
-}
-
-/// C `isupper` → nlist `_isupper`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isupper(c: c_int) -> c_int {
-    let u = c.cast_unsigned();
-    c_int::from((u >= u32::from(b'A')) && (u <= u32::from(b'Z')))
-}
-
-/// C `tolower` → nlist `_tolower`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn tolower(c: c_int) -> c_int {
-    let upper_a = c_int::from(b'A');
-    let upper_z = c_int::from(b'Z');
-    if (upper_a..=upper_z).contains(&c) {
-        c.wrapping_sub(upper_a).wrapping_add(c_int::from(b'a'))
-    } else {
-        c
-    }
-}
-
 /// C `strcasecmp` → nlist `_strcasecmp`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strcasecmp(s1: *const c_char, s2: *const c_char) -> c_int {
@@ -972,8 +998,8 @@ pub(crate) unsafe extern "C" fn strcasecmp(s1: *const c_char, s2: *const c_char)
         let mut left = s1;
         let mut right = s2;
         loop {
-            let a = tolower(c_int::from(left.read().cast_unsigned()));
-            let b = tolower(c_int::from(right.read().cast_unsigned()));
+            let a = super::ctype_narrow::tolower(c_int::from(left.read().cast_unsigned()));
+            let b = super::ctype_narrow::tolower(c_int::from(right.read().cast_unsigned()));
             if a != b {
                 return a.wrapping_sub(b);
             }
@@ -999,8 +1025,8 @@ pub(crate) unsafe extern "C" fn strncasecmp(
     unsafe {
         let mut i = 0_usize;
         while i < n {
-            let a = tolower(c_int::from(s1.add(i).read().cast_unsigned()));
-            let b = tolower(c_int::from(s2.add(i).read().cast_unsigned()));
+            let a = super::ctype_narrow::tolower(c_int::from(s1.add(i).read().cast_unsigned()));
+            let b = super::ctype_narrow::tolower(c_int::from(s2.add(i).read().cast_unsigned()));
             if a != b {
                 return a.wrapping_sub(b);
             }
@@ -1121,7 +1147,7 @@ unsafe fn strto_i64(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> i6
                 }
                 return 0;
             }
-            if isspace(c_int::from(b)) != 0 {
+            if super::ctype_narrow::isspace(c_int::from(b)) != 0 {
                 p = p.add(1);
                 continue;
             }
@@ -1192,131 +1218,6 @@ unsafe fn strto_i64(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> i6
             endp.write(p.cast_mut());
         }
         acc.saturating_mul(sign)
-    }
-}
-
-/// C `strtod` → nlist `_strtod` (decimal; enough for YAML/tapi numbers).
-///
-/// Observed: Apple `libtapi` undefined import (G4 TBD parse).
-#[allow(clippy::many_single_char_names)]
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtod(s: *const c_char, endp: *mut *mut c_char) -> f64 {
-    if s.is_null() {
-        if !endp.is_null() {
-            unsafe {
-                endp.write(core::ptr::null_mut());
-            }
-        }
-        return 0.0;
-    }
-    let mut p = s;
-    unsafe {
-        // skip whitespace
-        loop {
-            let b = p.read().cast_unsigned();
-            if b == 0 {
-                if !endp.is_null() {
-                    endp.write(p.cast_mut());
-                }
-                return 0.0;
-            }
-            if isspace(c_int::from(b)) != 0 {
-                p = p.add(1);
-                continue;
-            }
-            break;
-        }
-        let start = p;
-        let mut sign = 1.0_f64;
-        let b0 = p.read().cast_unsigned();
-        if b0 == b'+' {
-            p = p.add(1);
-        } else if b0 == b'-' {
-            sign = -1.0;
-            p = p.add(1);
-        }
-        let mut int_part = 0.0_f64;
-        let mut any = false;
-        loop {
-            let b = p.read().cast_unsigned();
-            if !b.is_ascii_digit() {
-                break;
-            }
-            any = true;
-            int_part = int_part * 10.0 + f64::from(b.wrapping_sub(b'0'));
-            p = p.add(1);
-        }
-        let mut frac = 0.0_f64;
-        let mut scale = 1.0_f64;
-        if p.read().cast_unsigned() == b'.' {
-            p = p.add(1);
-            loop {
-                let b = p.read().cast_unsigned();
-                if !b.is_ascii_digit() {
-                    break;
-                }
-                any = true;
-                scale *= 10.0;
-                frac = frac * 10.0 + f64::from(b.wrapping_sub(b'0'));
-                p = p.add(1);
-            }
-        }
-        let mut exp_sign = 1_i32;
-        let mut exp_val = 0_i32;
-        let e = p.read().cast_unsigned();
-        if e == b'e' || e == b'E' {
-            let after_e = p.add(1);
-            let mut q = after_e;
-            let eb = q.read().cast_unsigned();
-            if eb == b'+' {
-                q = q.add(1);
-            } else if eb == b'-' {
-                exp_sign = -1;
-                q = q.add(1);
-            }
-            let mut exp_any = false;
-            loop {
-                let b = q.read().cast_unsigned();
-                if !b.is_ascii_digit() {
-                    break;
-                }
-                exp_any = true;
-                exp_val = exp_val
-                    .saturating_mul(10)
-                    .saturating_add(i32::from(b.wrapping_sub(b'0')));
-                q = q.add(1);
-            }
-            if exp_any {
-                p = q;
-            }
-        }
-        if !any {
-            if !endp.is_null() {
-                endp.write(s.cast_mut());
-            }
-            return 0.0;
-        }
-        if !endp.is_null() {
-            endp.write(p.cast_mut());
-        }
-        let mut v = (int_part + frac / scale) * sign;
-        let e_tot = exp_val.saturating_mul(exp_sign);
-        if e_tot != 0 {
-            // pow10 via multiply loop (small exponents from YAML).
-            let mut eabs = e_tot.unsigned_abs().min(308);
-            let mut p10 = 1.0_f64;
-            while eabs > 0 {
-                p10 *= 10.0;
-                eabs = eabs.saturating_sub(1);
-            }
-            if e_tot > 0 {
-                v *= p10;
-            } else {
-                v /= p10;
-            }
-        }
-        let _ = start;
-        v
     }
 }
 

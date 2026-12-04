@@ -193,16 +193,13 @@ fn assign_bytes(this: *mut c_void, s: *const u8, len: usize) {
     }
     // If `s` aliases this string's current buffer, copy first — `dispose`
     // would free the source (self-assign / append-from-self / grow edge cases).
-    let alias = !s.is_null()
-        && len > 0
-        && !this.is_null()
-        && {
-            let data = current_data(this);
-            let dlen = current_len(this);
-            let s_addr = s.addr();
-            let d_addr = data.addr();
-            !data.is_null() && s_addr >= d_addr && s_addr < d_addr.saturating_add(dlen.max(1))
-        };
+    let alias = !s.is_null() && len > 0 && !this.is_null() && {
+        let data = current_data(this);
+        let dlen = current_len(this);
+        let s_addr = s.addr();
+        let d_addr = data.addr();
+        !data.is_null() && s_addr >= d_addr && s_addr < d_addr.saturating_add(dlen.max(1))
+    };
     if alias {
         let tmp = unsafe { malloc(len.saturating_add(1)) }.cast::<u8>();
         if tmp.is_null() {
@@ -236,11 +233,7 @@ fn assign_bytes(this: *mut c_void, s: *const u8, len: usize) {
 
 /// Length of a freestanding `basic_string` (for `std::filesystem::path`).
 pub(crate) fn string_len(this: *const c_void) -> usize {
-    if this.is_null() {
-        0
-    } else {
-        current_len(this)
-    }
+    if this.is_null() { 0 } else { current_len(this) }
 }
 
 /// Data pointer (not necessarily NUL-terminated beyond `string_len`).
@@ -1118,11 +1111,7 @@ pub(crate) unsafe extern "C" fn to_string_float(v: f32) -> StringRep {
 ///
 /// Mangled: `_ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi`
 #[unsafe(export_name = "_ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi")]
-pub(crate) unsafe extern "C" fn stoi_string(
-    s: *const c_void,
-    idx: *mut usize,
-    base: i32,
-) -> i32 {
+pub(crate) unsafe extern "C" fn stoi_string(s: *const c_void, idx: *mut usize, base: i32) -> i32 {
     if s.is_null() {
         return 0;
     }

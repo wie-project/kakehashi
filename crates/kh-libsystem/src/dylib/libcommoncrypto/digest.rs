@@ -1,7 +1,6 @@
 //! CommonCrypto / corecrypto soft digests (ld-classic UUID path).
 
 #![allow(unused_imports)]
-
 #![allow(
     static_mut_refs,
     non_snake_case,
@@ -24,8 +23,8 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use crate::kh_core::heap::malloc;
 use crate::dylib::libsystem_c::stdio::memcpy;
+use crate::kh_core::heap::malloc;
 
 //
 // Apple `ld-classic` `OutputFile::computeContentUUID`:
@@ -168,4 +167,3 @@ pub(crate) unsafe extern "C" fn CCDigest(
     }
     0
 }
-

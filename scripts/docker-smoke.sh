@@ -7,9 +7,7 @@
 #   - kh run --dry-load smoke
 #
 # This script is pass/fail in the terminal only — it does not leave large
-# artifacts. For inspectable .7z archives see:
-#   ./scripts/docker-kh.sh 7zz --        →  .tmp/kh-out/
-#   ./scripts/bench-fair-local.sh  →  .tmp/kh-bench-fair/artifacts/
+# artifacts.
 #
 set -euo pipefail
 
@@ -134,9 +132,5 @@ echo
 echo "================================================================"
 echo " smoke ok  (image: ${IMAGE})"
 echo "  checked: bottle lifecycle, clang probes (if present), dry-load"
-echo "  no host artifacts  — for .7z you can open yourself:"
-echo "    ./scripts/docker-kh.sh 7zz -- a /Volumes/linux/out/demo.7z \\"
-echo "        /Volumes/linux/src/README.md"
-echo "    ls -lh .tmp/kh-out/"
-echo "    ./scripts/bench-fair-local.sh   # → .tmp/kh-bench-fair/artifacts/"
+echo "  no host artifacts"
 echo "================================================================"

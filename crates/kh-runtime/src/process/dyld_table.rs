@@ -34,26 +34,56 @@ struct ImageEntry {
     exports: HashMap<String, u64>,
 }
 
+#[cfg(not(test))]
 static TABLE: Mutex<Vec<ImageEntry>> = Mutex::new(Vec::new());
 
 /// When set, `dlsym` of executable VAs is signed IA / disc 0 (arm64e `braaz`).
+#[cfg(not(test))]
 static DLSYM_SIGN_IA: AtomicBool = AtomicBool::new(false);
+
+// Unit tests run in parallel threads and `reset_run` (called by many of them)
+// clears the table, so under test every thread gets its own table and flag.
+#[cfg(test)]
+thread_local! {
+    static TABLE: &'static Mutex<Vec<ImageEntry>> = Box::leak(Box::new(Mutex::new(Vec::new())));
+    static DLSYM_SIGN_IA: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+}
+
+#[cfg(not(test))]
+fn table() -> &'static Mutex<Vec<ImageEntry>> {
+    &TABLE
+}
+
+#[cfg(test)]
+fn table() -> &'static Mutex<Vec<ImageEntry>> {
+    TABLE.with(|t| *t)
+}
+
+#[cfg(not(test))]
+fn sign_flag() -> &'static AtomicBool {
+    &DLSYM_SIGN_IA
+}
+
+#[cfg(test)]
+fn sign_flag() -> &'static AtomicBool {
+    DLSYM_SIGN_IA.with(|t| *t)
+}
 
 /// Enable or disable IA signing of `dlsym` function results for this guest run.
 pub fn set_dlsym_sign_ia(on: bool) {
-    DLSYM_SIGN_IA.store(on, Ordering::Release);
+    sign_flag().store(on, Ordering::Release);
 }
 
 /// True when this guest's main image is arm64e (`dlsym` must return PAC'd FPs).
 #[must_use]
 pub fn dlsym_sign_ia() -> bool {
-    DLSYM_SIGN_IA.load(Ordering::Acquire)
+    sign_flag().load(Ordering::Acquire)
 }
 
 /// Drop all registered images (start of each `kh run`).
 pub fn clear() {
-    DLSYM_SIGN_IA.store(false, Ordering::Release);
-    if let Ok(mut g) = TABLE.lock() {
+    sign_flag().store(false, Ordering::Release);
+    if let Ok(mut g) = table().lock() {
         g.clear();
     }
 }
@@ -70,8 +100,7 @@ pub fn register_image(
     let install_name = install_name.into();
     let basename = host_path
         .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|s| s.to_string_lossy().into_owned());
     let mut map = HashMap::new();
     for (name, va) in exports {
         map.insert(name, va);
@@ -82,7 +111,7 @@ pub fn register_image(
         basename,
         exports: map,
     };
-    if let Ok(mut g) = TABLE.lock() {
+    if let Ok(mut g) = table().lock() {
         g.push(entry);
     }
 }
@@ -98,7 +127,7 @@ pub fn handle_basename_is(handle: u64, base: &str) -> bool {
     let Some(idx) = index_from_handle(handle) else {
         return false;
     };
-    TABLE
+    table()
         .lock()
         .ok()
         .and_then(|g| g.get(idx).map(|img| img.basename == base))
@@ -130,9 +159,8 @@ fn index_from_handle(handle: u64) -> Option<usize> {
 pub fn dlopen_lookup(host_path: Option<&Path>, guest_path: &str) -> Option<u64> {
     let guest_base = Path::new(guest_path)
         .file_name()
-        .map(|s| s.to_string_lossy())
-        .unwrap_or_default();
-    let g = TABLE.lock().ok()?;
+        .map_or_default(|s| s.to_string_lossy());
+    let g = table().lock().ok()?;
     for (idx, img) in g.iter().enumerate() {
         if let Some(hp) = host_path {
             if paths_equal(&img.host_path, hp) {
@@ -177,7 +205,7 @@ fn paths_equal(a: &Path, b: &Path) -> bool {
 /// libc++ without remapping those dylibs.
 #[must_use]
 pub fn exports_flat() -> Vec<(String, u64)> {
-    let Ok(g) = TABLE.lock() else {
+    let Ok(g) = table().lock() else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -195,7 +223,7 @@ pub fn dlsym_lookup(handle: u64, name: &str) -> Option<u64> {
     if name.is_empty() {
         return None;
     }
-    let g = TABLE.lock().ok()?;
+    let g = table().lock().ok()?;
     if handle == RTLD_DEFAULT || handle == RTLD_NEXT || handle == RTLD_SELF {
         // Search last-registered first (closer to dyld "default" scan order).
         for img in g.iter().rev() {

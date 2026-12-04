@@ -115,6 +115,20 @@ pub enum BsdSyscall {
     Sysctlbyname,
     /// `sigprocmask`.
     Sigprocmask,
+    /// `sigpending`.
+    Sigpending,
+    /// `sigsuspend`.
+    Sigsuspend,
+    /// `__pthread_kill`.
+    PthreadKill,
+    /// `__sigwait`.
+    Sigwait,
+    /// `setitimer`.
+    Setitimer,
+    /// `getitimer`.
+    Getitimer,
+    /// Private `nanosleep` hypercall ([`NANOSLEEP_NUMBER`]).
+    Nanosleep,
     /// `sigaction`.
     Sigaction,
     /// `bsdthread_create`.
@@ -168,6 +182,9 @@ pub enum BsdSyscall {
     /// `getpeername`.
     Getpeername,
 }
+
+/// Private (non-Darwin) syscall number the guest libc uses for `nanosleep`.
+pub(crate) const NANOSLEEP_NUMBER: u32 = 0x4B4A_0001;
 
 impl BsdSyscall {
     /// Trace / CLI label.
@@ -230,6 +247,13 @@ impl BsdSyscall {
             Self::Sysctl => "sysctl",
             Self::Sysctlbyname => "sysctlbyname",
             Self::Sigprocmask => "sigprocmask",
+            Self::Sigpending => "sigpending",
+            Self::Sigsuspend => "sigsuspend",
+            Self::PthreadKill => "__pthread_kill",
+            Self::Sigwait => "__sigwait",
+            Self::Setitimer => "setitimer",
+            Self::Getitimer => "getitimer",
+            Self::Nanosleep => "nanosleep",
             Self::Sigaction => "sigaction",
             Self::BsdthreadCreate => "bsdthread_create",
             Self::BsdthreadTerminate => "bsdthread_terminate",
@@ -292,6 +316,13 @@ impl BsdSyscall {
             Self::Readlink => 58,
             Self::Sigaction => 46,
             Self::Sigprocmask => 48,
+            Self::Sigpending => 52,
+            Self::Sigsuspend => 111,
+            Self::PthreadKill => 328,
+            Self::Sigwait => 330,
+            Self::Setitimer => 83,
+            Self::Getitimer => 86,
+            Self::Nanosleep => NANOSLEEP_NUMBER,
             Self::Msync => 65,
             Self::Munmap => 73,
             Self::Mprotect => 74,
@@ -383,6 +414,13 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         42 | 405 => Some(BsdSyscall::Pipe), // pipe / nocancel-ish
         46 => Some(BsdSyscall::Sigaction),
         48 => Some(BsdSyscall::Sigprocmask),
+        52 => Some(BsdSyscall::Sigpending),
+        111 | 436 => Some(BsdSyscall::Sigsuspend), // sigsuspend / nocancel
+        328 => Some(BsdSyscall::PthreadKill),
+        330 => Some(BsdSyscall::Sigwait),
+        83 => Some(BsdSyscall::Setitimer),
+        86 => Some(BsdSyscall::Getitimer),
+        NANOSLEEP_NUMBER => Some(BsdSyscall::Nanosleep),
         54 | 423 => Some(BsdSyscall::Ioctl), // ioctl / ioctl_nocancel
         57 => Some(BsdSyscall::Symlink),
         58 => Some(BsdSyscall::Readlink),
@@ -402,8 +440,8 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         105 => Some(BsdSyscall::Setsockopt),
         106 => Some(BsdSyscall::Listen),
         116 => Some(BsdSyscall::Gettimeofday),
-        120 | 411 => Some(BsdSyscall::Readv),   // readv / nocancel
-        121 | 412 => Some(BsdSyscall::Writev),  // writev / nocancel
+        120 | 411 => Some(BsdSyscall::Readv), // readv / nocancel
+        121 | 412 => Some(BsdSyscall::Writev), // writev / nocancel
         118 => Some(BsdSyscall::Getsockopt),
         124 => Some(BsdSyscall::Fchmod),
         128 => Some(BsdSyscall::Rename),
@@ -469,6 +507,10 @@ pub fn known_syscalls() -> &'static [(u32, &'static str)] {
         (41, "dup"),
         (46, "sigaction"),
         (48, "sigprocmask"),
+        (52, "sigpending"),
+        (111, "sigsuspend"),
+        (328, "__pthread_kill"),
+        (330, "__sigwait"),
         (57, "symlink"),
         (58, "readlink"),
         (65, "msync"),

@@ -29,17 +29,20 @@ use crate::kh_core::heap::malloc;
 
 const EINVAL: i32 = 22;
 
-/// C `sleep` → nlist `_sleep` (seconds).
+/// C `sleep` → nlist `_sleep`: returns the seconds left (rounded up) when a
+/// signal handler cut the sleep short.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sleep(seconds: u32) -> u32 {
-    // nanosleep soft via usleep loop if available.
-    let mut left = seconds;
-    while left > 0 {
-        // usleep max ~1s chunks
-        let _ = unsafe { crate::dylib::libsystem_c::posix::usleep(1_000_000) };
-        left = left.saturating_sub(1);
+    let ts: [i64; 2] = [i64::from(seconds), 0];
+    let mut rem = [0_i64; 2];
+    let rc = unsafe {
+        crate::dylib::libsystem_c::posix::nanosleep(ts.as_ptr().cast(), rem.as_mut_ptr().cast())
+    };
+    if rc == 0 {
+        return 0;
     }
-    0
+    let left = rem[0].max(0) + i64::from(rem[1] > 0);
+    u32::try_from(left).unwrap_or(u32::MAX)
 }
 
 /// C `truncate`.
@@ -66,34 +69,14 @@ pub(crate) unsafe extern "C" fn mkdtemp(template: *mut c_char) -> *mut c_char {
     if template.is_null() {
         return core::ptr::null_mut();
     }
-    let len = unsafe { strlen(template) };
-    if len < 6 {
+    let Some((xs, count)) = (unsafe { crate::dylib::libsystem_c::posix::template_x_run(template) })
+    else {
         errno::set_errno(EINVAL);
         return core::ptr::null_mut();
-    }
-    let xs = unsafe { template.add(len.saturating_sub(6)) };
-    for i in 0..6 {
-        if unsafe { xs.add(i).read() }.cast_unsigned() != b'X' {
-            errno::set_errno(EINVAL);
-            return core::ptr::null_mut();
-        }
-    }
-    // Same alphabet / LCG shape as freestanding `mkstemp`.
-    const ALPH: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
-    let mut state = template.addr().wrapping_mul(0x9E37_79B9).wrapping_add(len);
+    };
+    let mut state = unsafe { crate::dylib::libsystem_c::posix::template_seed(template) };
     for _attempt in 0..256 {
-        state = state
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(1);
-        let mut s = state;
-        for i in 0..6 {
-            let idx = s % 62;
-            let ch = ALPH.get(idx).copied().unwrap_or(b'0');
-            unsafe {
-                xs.add(i).write(ch.cast_signed());
-            }
-            s >>= 6;
-        }
+        unsafe { crate::dylib::libsystem_c::posix::fill_random(xs, count, &mut state) };
         // Darwin mkdir mode is often 0700 for mkdtemp.
         let rc = unsafe { crate::dylib::libsystem_c::posix::mkdir(template, 0o700) };
         if rc == 0 {
@@ -161,19 +144,6 @@ pub(crate) unsafe extern "C" fn mkpath_np(path: *const c_char, mode: u16) -> c_i
         }
     }
     0
-}
-
-/// `___tolower` (ASCII).
-#[unsafe(export_name = "__tolower")]
-pub(crate) unsafe extern "C" fn __tolower(c: c_int) -> c_int {
-    let upper_a = c_int::from(b'A');
-    let upper_z = c_int::from(b'Z');
-    let lower_a = c_int::from(b'a');
-    if (upper_a..=upper_z).contains(&c) {
-        c.wrapping_sub(upper_a).wrapping_add(lower_a)
-    } else {
-        c
-    }
 }
 
 /// `pthread_attr_setstacksize` soft success.

@@ -1,0 +1,2 @@
+# Scenarios that differ under kh today (excluded by replay-docker.sh).
+setexec_pid_kept  # kh runs the new image as a child and ends like it; the pid differs from a real exec

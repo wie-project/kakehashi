@@ -221,30 +221,7 @@ const _: () = assert!(core::mem::offset_of!(RuneLocale, maplower) == 1084);
 const _: () = assert!(core::mem::offset_of!(RuneLocale, runetype_ext) == 3136);
 
 fn rune_bits(c: c_int) -> u32 {
-    if c < 0 {
-        return 0;
-    }
-    let idx = usize::try_from(c.cast_unsigned()).unwrap_or(usize::MAX);
-    if let Some(bits) = DEFAULT_RUNE_LOCALE.runetype.get(idx).copied() {
-        return bits;
-    }
-    let mut f = 0_u32;
-    if utf8::is_print(c) {
-        f |= CTYPE_R | CTYPE_G;
-    }
-    if utf8::is_alpha(c) {
-        f |= CTYPE_A;
-        if utf8::to_lower(c) != c {
-            f |= CTYPE_U;
-        }
-        if utf8::to_upper(c) != c {
-            f |= CTYPE_L;
-        }
-    }
-    if utf8::is_digit(c) {
-        f |= CTYPE_D | CTYPE_X;
-    }
-    f
+    super::wide_ctype::flags(c)
 }
 
 /// Darwin `___maskrune` → nlist `___maskrune` (ctype backend).
@@ -262,37 +239,55 @@ pub(crate) unsafe extern "C" fn __maskrune(c: c_int, f: usize) -> c_int {
 #[unsafe(no_mangle)]
 #[used]
 #[allow(non_upper_case_globals)]
-pub(crate) static mut __mb_cur_max: c_int = 6;
+pub(crate) static mut __mb_cur_max: c_int = 1;
 
 /// Darwin `___mb_cur_max_l` → nlist `____mb_cur_max_l`.
 #[unsafe(export_name = "___mb_cur_max_l")]
 pub(crate) unsafe extern "C" fn ___mb_cur_max_l(_locale: *mut core::ffi::c_void) -> c_int {
-    6
+    super::locale_state::mb_cur_max()
 }
 
 /// Darwin `___mb_cur_max` → nlist `____mb_cur_max` (callers that use a fn).
 #[unsafe(export_name = "___mb_cur_max")]
 pub(crate) unsafe extern "C" fn ___mb_cur_max() -> c_int {
-    6
+    super::locale_state::mb_cur_max()
 }
 
 /// C `mblen` → nlist `_mblen`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mblen(s: *const c_char, n: usize) -> c_int {
-    unsafe { mbtowc(core::ptr::null_mut(), s, n) }
+    unsafe {
+        restart_free(
+            core::ptr::addr_of_mut!(MBLEN_STATE),
+            core::ptr::null_mut(),
+            s,
+            n,
+        )
+    }
+}
+
+/// Conversion states `mbtowc` and `mblen` keep between calls (macOS keeps one
+/// each: a cut-off character stays pending and joins the next call's bytes).
+static mut MBTOWC_STATE: [u64; 16] = [0; 16];
+static mut MBLEN_STATE: [u64; 16] = [0; 16];
+
+unsafe fn restart_free(state: *mut [u64; 16], pwc: *mut i32, s: *const c_char, n: usize) -> c_int {
+    if s.is_null() {
+        // SAFETY: process static, single-threaded locale state.
+        unsafe { state.write([0; 16]) };
+        return 0;
+    }
+    let r = unsafe { mbrtowc(pwc, s, n, state.cast()) };
+    if r == utf8::MB_ILLEGAL || r == utf8::MB_INCOMPLETE {
+        return -1;
+    }
+    c_int::try_from(r).unwrap_or(-1)
 }
 
 /// C `mbtowc` → nlist `_mbtowc` (UTF-8, non-restartable).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mbtowc(pwc: *mut i32, s: *const c_char, n: usize) -> c_int {
-    if s.is_null() {
-        return 0;
-    }
-    let r = unsafe { mbrtowc(pwc, s, n, core::ptr::null_mut()) };
-    if r == utf8::MB_ILLEGAL || r == utf8::MB_INCOMPLETE {
-        return -1;
-    }
-    c_int::try_from(r).unwrap_or(-1)
+    unsafe { restart_free(core::ptr::addr_of_mut!(MBTOWC_STATE), pwc, s, n) }
 }
 
 /// C `wctomb` → nlist `_wctomb` (UTF-8).
@@ -326,7 +321,10 @@ pub(crate) unsafe extern "C" fn mbrtowc(
     let mut st = utf8::MbState::load(ps);
     // SAFETY: caller guarantees `n` readable bytes at `s`.
     let bytes = unsafe { core::slice::from_raw_parts(s.cast::<u8>(), n) };
-    let (r, wc) = utf8::mbrtowc(bytes, &mut st);
+    let (r, wc) = super::locale_state::decode(bytes, &mut st);
+    if r == utf8::MB_ILLEGAL {
+        set_eilseq();
+    }
     st.store(ps);
     if let Some(w) = wc
         && !pwc.is_null()
@@ -336,6 +334,14 @@ pub(crate) unsafe extern "C" fn mbrtowc(
         }
     }
     r
+}
+
+/// Darwin `EILSEQ`.
+const EILSEQ: c_int = 92;
+
+fn set_eilseq() {
+    // SAFETY: `__error` returns the calling thread's errno cell.
+    unsafe { crate::kh_core::errno::__error().write(EILSEQ) };
 }
 
 /// C `mbrlen` → nlist `_mbrlen`.
@@ -362,13 +368,19 @@ pub(crate) unsafe extern "C" fn mbsinit(ps: *const c_void) -> c_int {
 /// C `btowc` → nlist `_btowc` (UTF-8: only 0..=127).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn btowc(c: c_int) -> Wchar {
-    if (0..=127).contains(&c) { c } else { -1 }
+    match u8::try_from(c) {
+        Ok(b) if super::locale_state::single_byte(b) => c,
+        _ => -1,
+    }
 }
 
 /// C `wctob` → nlist `_wctob`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wctob(c: Wchar) -> c_int {
-    if (0..=127).contains(&c) { c } else { -1 }
+    match u8::try_from(c) {
+        Ok(b) if super::locale_state::single_byte(b) => c,
+        _ => -1,
+    }
 }
 
 /// C `wcrtomb` → nlist `_wcrtomb` (UTF-8).
@@ -379,7 +391,8 @@ pub(crate) unsafe extern "C" fn wcrtomb(s: *mut c_char, wc: Wchar, ps: *mut c_vo
         return 1;
     }
     let mut buf = [0_u8; 4];
-    let Some(n) = utf8::encode(wc, &mut buf) else {
+    let Some(n) = super::locale_state::encode(wc, &mut buf) else {
+        set_eilseq();
         return utf8::MB_ILLEGAL;
     };
     unsafe {
@@ -483,7 +496,6 @@ const CRNCYSTR: c_int = 56;
 const D_MD_ORDER: c_int = 57;
 
 const EMPTY: &[u8] = b"\0";
-const CODESET_UTF8: &[u8] = b"UTF-8\0";
 const DT_FMT: &[u8] = b"%a %b %e %H:%M:%S %Y\0";
 const DATE_FMT: &[u8] = b"%m/%d/%y\0";
 const TIME_FMT: &[u8] = b"%H:%M:%S\0";
@@ -532,7 +544,13 @@ const ABMONTHS: [&[u8]; 12] = [
 
 fn c_locale_nl(item: c_int) -> &'static [u8] {
     if item == CODESET {
-        return CODESET_UTF8;
+        return super::locale_state::codeset();
+    }
+    if item == RADIXCHAR || item == THOUSEP {
+        return super::locale_state::numeric_item(item == THOUSEP);
+    }
+    if let Some(v) = super::locale_state::langinfo(item) {
+        return v;
     }
     if item == D_T_FMT {
         return DT_FMT;
@@ -717,7 +735,8 @@ pub(crate) unsafe extern "C" fn iswcntrl(wc: Wchar) -> c_int {
 /// C `iswdigit` → nlist `_iswdigit`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswdigit(wc: Wchar) -> c_int {
-    unsafe { __maskrune(wc, usize::try_from(CTYPE_D).unwrap_or(0)) }
+    // ASCII digits only, in every locale (unlike `iswctype(.., "digit")`).
+    c_int::from((0x30..=0x39).contains(&wc))
 }
 
 /// C `iswgraph` → nlist `_iswgraph`.
@@ -735,7 +754,7 @@ pub(crate) unsafe extern "C" fn iswlower(wc: Wchar) -> c_int {
 /// C `iswprint` → nlist `_iswprint`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswprint(wc: Wchar) -> c_int {
-    c_int::from(utf8::is_print(wc))
+    unsafe { __maskrune(wc, usize::try_from(CTYPE_R).unwrap_or(0)) }
 }
 
 /// C `iswpunct` → nlist `_iswpunct`.
@@ -759,19 +778,21 @@ pub(crate) unsafe extern "C" fn iswupper(wc: Wchar) -> c_int {
 /// C `iswxdigit` → nlist `_iswxdigit`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswxdigit(wc: Wchar) -> c_int {
-    unsafe { __maskrune(wc, usize::try_from(CTYPE_X).unwrap_or(0)) }
+    c_int::from(
+        (0x30..=0x39).contains(&wc) || (0x41..=0x46).contains(&wc) || (0x61..=0x66).contains(&wc),
+    )
 }
 
 /// C `towlower` → nlist `_towlower`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towlower(wc: Wchar) -> Wchar {
-    utf8::to_lower(wc)
+    super::wide_ctype::lower(wc)
 }
 
 /// C `towupper` → nlist `_towupper`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towupper(wc: Wchar) -> Wchar {
-    utf8::to_upper(wc)
+    super::wide_ctype::upper(wc)
 }
 
 /// C `wctrans` → nlist `_wctrans`.
@@ -786,67 +807,85 @@ pub(crate) unsafe extern "C" fn wctrans(property: *const c_char) -> usize {
     }
 }
 
-/// C `getwchar` → nlist `_getwchar` ("C" locale: one byte from stdin).
+/// Reads one wide character from `stream` in the current `LC_CTYPE`. A bad or
+/// cut-off sequence sets `EILSEQ` and the stream's error flag.
+unsafe fn get_wide(stream: *mut c_void) -> Wchar {
+    let mut buf = [0_u8; 4];
+    let mut n = 0_usize;
+    loop {
+        let c = unsafe { crate::dylib::libsystem_c::stdio::fgetc(stream) };
+        if c < 0 {
+            if n > 0 {
+                set_eilseq();
+                unsafe { crate::dylib::libsystem_c::stdio_buf::mark_error(stream) };
+            }
+            return -1;
+        }
+        if let Some(slot) = buf.get_mut(n) {
+            *slot = c.to_le_bytes()[0];
+        }
+        n = n.saturating_add(1);
+        let mut st = utf8::MbState::initial();
+        let (r, wc) = super::locale_state::decode(buf.get(..n).unwrap_or(&[]), &mut st);
+        if r == utf8::MB_ILLEGAL || (r == utf8::MB_INCOMPLETE && n >= buf.len()) {
+            set_eilseq();
+            unsafe { crate::dylib::libsystem_c::stdio_buf::mark_error(stream) };
+            return -1;
+        }
+        if let Some(w) = wc {
+            return w;
+        }
+    }
+}
+
+/// Writes `wc` to `stream` in the current `LC_CTYPE`.
+unsafe fn put_wide(wc: Wchar, stream: *mut c_void) -> Wchar {
+    let mut buf = [0_u8; 4];
+    let Some(len) = super::locale_state::encode(wc, &mut buf) else {
+        // macOS reports EILSEQ but does not flag the stream.
+        set_eilseq();
+        return -1;
+    };
+    let n = unsafe {
+        crate::dylib::libsystem_c::stdio_buf::kh_stream_write(stream, buf.as_ptr().cast(), len)
+    };
+    if n < 0 { -1 } else { wc }
+}
+
+/// C `getwchar` → nlist `_getwchar`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getwchar() -> Wchar {
-    let mut b = 0_u8;
-    let n = unsafe {
-        crate::kh_core::sys::syscall3(
-            crate::kh_core::sys::SYS_READ,
-            0,
-            u64::try_from(core::ptr::from_mut(&mut b).addr()).unwrap_or(0),
-            1,
-        )
-    };
-    if n <= 0 {
-        -1
-    } else {
-        i32::from(b)
-    }
+    unsafe { get_wide(crate::dylib::libsystem_c::stdio_buf::stdin_stream()) }
 }
 
 /// C `putwchar` → nlist `_putwchar`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn putwchar(wc: Wchar) -> Wchar {
-    let mut buf = [0_u8; 4];
-    let Some(len) = utf8::encode(wc, &mut buf) else {
-        return -1;
-    };
-    let n = unsafe {
-        crate::kh_core::sys::syscall3(
-            crate::kh_core::sys::SYS_WRITE,
-            1,
-            u64::try_from(core::ptr::from_ref(&buf).addr()).unwrap_or(0),
-            u64::try_from(len).unwrap_or(0),
-        )
-    };
-    if n <= 0 { -1 } else { wc }
+    unsafe { put_wide(wc, crate::dylib::libsystem_c::stdio_buf::stdout_stream()) }
 }
 
 /// C `getwc` → nlist `_getwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getwc(stream: *mut c_void) -> Wchar {
-    let c = unsafe { crate::dylib::libsystem_c::stdio::fgetc(stream) };
-    if c < 0 { -1 } else { c }
+    unsafe { get_wide(stream) }
 }
 
 /// C `putwc` → nlist `_putwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn putwc(wc: Wchar, stream: *mut c_void) -> Wchar {
-    let c = unsafe { crate::dylib::libsystem_c::stdio::fputc(wc, stream) };
-    if c < 0 { -1 } else { wc }
+    unsafe { put_wide(wc, stream) }
 }
 
 /// C `fgetwc` → nlist `_fgetwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fgetwc(stream: *mut c_void) -> Wchar {
-    unsafe { getwc(stream) }
+    unsafe { get_wide(stream) }
 }
 
 /// C `fputwc` → nlist `_fputwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fputwc(wc: Wchar, stream: *mut c_void) -> Wchar {
-    unsafe { putwc(wc, stream) }
+    unsafe { put_wide(wc, stream) }
 }
 
 /// C `ungetwc` → nlist `_ungetwc`.
@@ -859,7 +898,7 @@ pub(crate) unsafe extern "C" fn ungetwc(wc: Wchar, stream: *mut c_void) -> Wchar
 /// C `wcwidth` → nlist `_wcwidth`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcwidth(wc: Wchar) -> c_int {
-    utf8::width(wc)
+    super::wide_ctype::width(wc)
 }
 
 /// C `wcswidth` → nlist `_wcswidth`.
@@ -885,30 +924,24 @@ pub(crate) unsafe extern "C" fn wcswidth(pwcs: *const Wchar, n: usize) -> c_int 
     w
 }
 
-/// C `nextwctype` → nlist `_nextwctype` (next rune in `charclass`, or −1).
+/// C `nextwctype` → nlist `_nextwctype` (next rune in `charclass` up to U+10FFFF, or −1).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn nextwctype(wc: Wchar, charclass: Wctype) -> Wchar {
     if charclass == 0 {
         return -1;
     }
-    let start = if wc < 0 { 0 } else { wc.saturating_add(1) };
-    let mut c = start;
-    while c <= 255 {
-        if unsafe { iswctype(c, charclass) } != 0 {
-            return c;
-        }
-        c = c.saturating_add(1);
-    }
-    -1
+    super::wide_ctype::next_in_class(wc, charclass)
+        .and_then(|c| Wchar::try_from(c).ok())
+        .unwrap_or(-1)
 }
 
 /// C `towctrans` → nlist `_towctrans`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towctrans(wc: Wchar, desc: usize) -> Wchar {
     if desc == WCTRANS_TOLOWER {
-        unsafe { towlower(wc) }
+        super::wide_ctype::trans_lower(wc)
     } else if desc == WCTRANS_TOUPPER {
-        unsafe { towupper(wc) }
+        super::wide_ctype::trans_upper(wc)
     } else {
         wc
     }

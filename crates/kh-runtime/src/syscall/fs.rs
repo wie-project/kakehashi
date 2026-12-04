@@ -272,7 +272,7 @@ pub(crate) fn handle_getcwd(args: SyscallArgs) -> SyscallResult {
     };
     tracing::debug!(
         guest = %guest,
-        host = %std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default(),
+        host = %std::env::current_dir().map_or_default(|p| p.display().to_string()),
         "getcwd"
     );
     let bytes = guest.as_bytes();
@@ -302,11 +302,20 @@ pub(crate) fn handle_mkdir(args: SyscallArgs) -> SyscallResult {
     let Ok(host_path) = translate_path(&path) else {
         return SyscallResult::err(name, ENOENT);
     };
-    match std::fs::create_dir(&host_path) {
+    // The guest passes the mode in `x1`; the process umask applies as usual.
+    let mode = u32::try_from(args.x1 & 0o7777).unwrap_or(0o777);
+    let made = {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(mode).create(&host_path)
+    };
+    match made {
         Ok(()) => SyscallResult::ok(name, 0),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => SyscallResult::err(name, EEXIST),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => SyscallResult::err(name, ENOENT),
-        Err(_) => SyscallResult::err(name, EPERM),
+        Err(e) => match e.raw_os_error() {
+            Some(os) => SyscallResult::err(name, crate::errno::host_to_darwin(os)),
+            None => SyscallResult::err(name, EPERM),
+        },
     }
 }
 
@@ -354,18 +363,6 @@ pub(crate) fn handle_rename(args: SyscallArgs) -> SyscallResult {
     }
 }
 
-/// Map common host `errno` values to Darwin numbers we surface.
-fn map_host_errno(host: i32) -> i64 {
-    match host {
-        e if e == libc::ENOENT => ENOENT,
-        e if e == libc::EINVAL => EINVAL,
-        e if e == libc::EEXIST => EEXIST,
-        e if e == libc::EFAULT => EFAULT,
-        e if e == libc::EPERM || e == libc::EACCES => EPERM,
-        _ => EPERM,
-    }
-}
-
 /// `readlink` — path `x0`, buf `x1`, count `x2` (no trailing NUL).
 pub(crate) fn handle_readlink(args: SyscallArgs) -> SyscallResult {
     let name = "readlink";
@@ -402,7 +399,7 @@ pub(crate) fn handle_readlink(args: SyscallArgs) -> SyscallResult {
                 errno = e,
                 "readlink err"
             );
-            SyscallResult::err(name, map_host_errno(e))
+            SyscallResult::err(name, crate::errno::host_to_darwin(e))
         }
     }
 }
@@ -441,7 +438,7 @@ pub(crate) fn handle_symlink(args: SyscallArgs) -> SyscallResult {
     };
     match host::symlink_path(&c_target, &c_link) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -472,7 +469,7 @@ pub(crate) fn handle_link(args: SyscallArgs) -> SyscallResult {
     };
     match host::link_path(&c_existing, &c_new) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 

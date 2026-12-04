@@ -1,0 +1,28 @@
+{
+  "scenarios": [
+    {"scenario": "self_kill_hup", "rc": 0, "output": "", "signal": 1},
+    {"scenario": "self_kill_int", "rc": 0, "output": "", "signal": 2},
+    {"scenario": "self_kill_quit", "rc": 0, "output": "", "signal": 3},
+    {"scenario": "self_kill_abrt", "rc": 0, "output": "", "signal": 6},
+    {"scenario": "self_kill_alrm", "rc": 0, "output": "", "signal": 14},
+    {"scenario": "self_kill_term", "rc": 0, "output": "", "signal": 15},
+    {"scenario": "self_kill_usr1", "rc": 0, "output": "", "signal": 30},
+    {"scenario": "self_kill_usr2", "rc": 0, "output": "", "signal": 31},
+    {"scenario": "self_kill_ignored_by_trap", "rc": 0, "output": "survived\n", "exit": 0},
+    {"scenario": "self_kill_zero", "rc": 0, "output": "alive\n", "exit": 0},
+    {"scenario": "self_kill_chld_default_ignored", "rc": 0, "output": "survived\n", "exit": 0},
+    {"scenario": "libc_abort", "rc": 0, "output": "", "signal": 6},
+    {"scenario": "libc_signal_ignore", "rc": 0, "output": "old_is_dfl=1 survived\n", "exit": 0},
+    {"scenario": "libc_signal_returns_previous", "rc": 0, "output": "previous_is_ign=1\n", "exit": 0},
+    {"scenario": "sigpipe_ignored_gives_epipe", "rc": 0, "output": "write=-1 errno=32\n", "exit": 0},
+    {"scenario": "sigpipe_default_kills", "rc": 0, "output": "", "signal": 13},
+    {"scenario": "handler_raise", "rc": 0, "output": "hits=1 sig=31\n", "exit": 0},
+    {"scenario": "handler_kill_self_twice", "rc": 0, "output": "hits=2\n", "exit": 0},
+    {"scenario": "handler_siginfo", "rc": 0, "output": "hits=1 sig=30 signo_field=30 pid_ok=1\n", "exit": 0},
+    {"scenario": "handler_blocked_then_unblocked", "rc": 0, "output": "while_blocked=0\nafter_unblock=1\n", "exit": 0},
+    {"scenario": "handler_resethand", "rc": 0, "output": "hits=1 reset_to_dfl=1\n", "signal": 30},
+    {"scenario": "handler_old_action_returned", "rc": 0, "output": "handler_ok=1 restart=1\n", "exit": 0},
+    {"scenario": "handler_from_other_thread", "rc": 0, "output": "hits=1\n", "exit": 0},
+    {"scenario": "kill_foreign_pid_denied", "rc": 0, "output": "rc=1\n", "exit": 0}
+  ]
+}

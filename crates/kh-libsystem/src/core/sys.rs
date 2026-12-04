@@ -152,6 +152,10 @@ pub(crate) const SYS_ACCESS: u32 = 33;
 pub(crate) const SYS_SIGACTION: u32 = 46;
 /// BSD `sigprocmask`.
 pub(crate) const SYS_SIGPROCMASK: u32 = 48;
+pub(crate) const SYS_SIGPENDING: u32 = 52;
+pub(crate) const SYS_SIGSUSPEND: u32 = 111;
+pub(crate) const SYS_PTHREAD_KILL: u32 = 328;
+pub(crate) const SYS_SIGWAIT: u32 = 330;
 
 /// Invokes a Darwin BSD syscall with zero arguments.
 ///
@@ -225,6 +229,49 @@ pub(crate) unsafe fn syscall6(
     unsafe { syscall7(number, a0, a1, a2, a3, a4, a5, 0) }
 }
 
+/// Darwin `EINTR`.
+const EINTR: u64 = 4;
+
+/// Guest TLS slot written by host signal delivery (`kh-runtime::thread::tls`).
+const TLS_MAGIC: u64 = 0x4B48_544C_5301;
+const TLS_RESTART_OFF: usize = 68;
+
+/// Reads and clears the "retry the interrupted call" request.
+#[cfg(target_arch = "aarch64")]
+fn take_restart() -> bool {
+    let tp: u64;
+    // SAFETY: pure register read.
+    unsafe { core::arch::asm!("mrs {}, tpidr_el0", out(reg) tp, options(nomem, nostack)) };
+    let Some(base) = usize::try_from(tp).ok().filter(|b| *b != 0) else {
+        return false;
+    };
+    // SAFETY: TPIDR is a guest TLS block (checked by magic) or the host TCB.
+    unsafe {
+        if core::ptr::with_exposed_provenance::<u64>(base).read_volatile() != TLS_MAGIC {
+            return false;
+        }
+        let slot =
+            core::ptr::with_exposed_provenance_mut::<u32>(base.saturating_add(TLS_RESTART_OFF));
+        let on = slot.read_volatile() != 0;
+        slot.write_volatile(0);
+        on
+    }
+}
+
+#[cfg(not(target_arch = "aarch64"))]
+fn take_restart() -> bool {
+    false
+}
+
+/// Calls Darwin restarts after a handler with `SA_RESTART` (slow, interruptible
+/// calls); `poll`, `select`, `nanosleep`, `kevent` always return `EINTR`.
+fn restartable(number: u32) -> bool {
+    matches!(
+        number,
+        3 | 4 | 5 | 7 | 27 | 28 | 29 | 30 | 54 | 92 | 98 | 120 | 121 | 131 | 133 | 153 | 154 | 463
+    )
+}
+
 /// Return of the Kakehashi BSD hypercall (matches `kh_trampoline_dispatch`).
 #[repr(C)]
 struct HyperRet {
@@ -275,7 +322,13 @@ pub(crate) unsafe fn syscall7(
         // SAFETY: slot is process-local; runtime writes once before guest entry.
         let hyper = unsafe { core::ptr::addr_of!(KH_BSD_HYPERCALL).read_volatile() };
         if hyper != 0 {
-            let r = unsafe { hypercall_thin(hyper, a0, a1, a2, a3, a4, a5, a6, u64::from(number)) };
+            let mut r =
+                unsafe { hypercall_thin(hyper, a0, a1, a2, a3, a4, a5, a6, u64::from(number)) };
+            // A handler installed with `SA_RESTART` ran while the call was
+            // interrupted: retry the calls Darwin restarts.
+            while r.error != 0 && r.retval == EINTR && take_restart() && restartable(number) {
+                r = unsafe { hypercall_thin(hyper, a0, a1, a2, a3, a4, a5, a6, u64::from(number)) };
+            }
             if r.error != 0 {
                 let err = isize::try_from(r.retval).unwrap_or(1);
                 if err > 0 {
@@ -447,6 +500,17 @@ pub(crate) unsafe fn helper2(number: u32, a0: u64, a1: u64) -> isize {
 pub(crate) unsafe fn helper3(number: u32, a0: u64, a1: u64, a2: u64) -> isize {
     // SAFETY: forwarded to syscall3.
     unsafe { syscall3(number, a0, a1, a2) }
+}
+
+/// Host helper with five arguments.
+///
+/// # Safety
+///
+/// Helper id must match `kh-runtime`.
+#[inline]
+pub(crate) unsafe fn helper5(number: u32, a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> isize {
+    // SAFETY: forwarded to syscall6.
+    unsafe { syscall6(number, a0, a1, a2, a3, a4, 0) }
 }
 
 /// Host helper with zero arguments.

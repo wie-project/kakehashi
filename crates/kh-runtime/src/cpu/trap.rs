@@ -528,7 +528,7 @@ kh_hypercall_entry:
     msr fpsr, x10
     ldr x29, [sp, #0]
     add sp, sp, #640
-    ret
+    b kh_sig_check_ret
 1:
     // No alt stack: dispatch on the guest stack (ST / fallback only).
     // Already on host TLS from the enter above; guest_va at [sp, #80].
@@ -567,7 +567,7 @@ kh_hypercall_entry:
     msr fpsr, x10
     ldp x29, x30, [sp, #0]
     add sp, sp, #640
-    ret
+    b kh_sig_check_ret
     .size kh_hypercall_entry, .-kh_hypercall_entry
     "#
 );
@@ -734,6 +734,10 @@ pub fn install_trap_handlers(config: &TrapConfig) -> Result<(), TrapError> {
 
     #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
     {
+        // Rust's runtime starts with SIGPIPE ignored; a Darwin process starts with
+        // the default action (death by SIGPIPE), which guests rely on in pipelines.
+        // A guest that wants EPIPE ignores it itself (`signal(SIGPIPE, SIG_IGN)`).
+        crate::host::set_signal_ignored(libc::SIGPIPE, false);
         if HANDLER_INSTALLED.swap(true, Ordering::SeqCst) {
             reset_trap_state();
             syscall::reset_syscall_state(config.max_syscalls);
@@ -769,7 +773,7 @@ pub fn install_trap_handlers(config: &TrapConfig) -> Result<(), TrapError> {
                 fault.sa_sigaction = guest_fault_sigaction as *const () as usize;
             }
             libc::sigemptyset(std::ptr::addr_of_mut!(fault.sa_mask));
-            for sig in [libc::SIGSEGV, libc::SIGBUS] {
+            for sig in [libc::SIGSEGV, libc::SIGBUS, libc::SIGILL, libc::SIGFPE] {
                 if libc::sigaction(sig, std::ptr::addr_of!(fault), std::ptr::null_mut()) != 0 {
                     HANDLER_INSTALLED.store(false, Ordering::SeqCst);
                     return Err(TrapError::SignalSetup(io::Error::last_os_error()));
@@ -822,6 +826,10 @@ fn disable_core_dumps() {
     }
 }
 
+/// Linux `SEGV_ACCERR` (protection fault); not exported by `libc`.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+const SEGV_ACCERR: i32 = 2;
+
 /// Logs guest `SIGSEGV` / `SIGBUS` (PC, fault address, key regs) then exits.
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 unsafe extern "C" fn guest_fault_sigaction(
@@ -829,11 +837,18 @@ unsafe extern "C" fn guest_fault_sigaction(
     info: *mut libc::siginfo_t,
     ctx: *mut libc::c_void,
 ) {
+    // A guest handler (`sigaction(SIGSEGV, ...)`) gets the fault first. This
+    // runs under guest TPIDR and must not touch host TLS, locks or the heap.
+    if crate::cpu::guest_signals::deliver_fault(signo, info, ctx) {
+        return;
+    }
     // May run under guest TPIDR; restore host before formatting / write.
     crate::tls::enter_host_tls();
     let name = match signo {
         libc::SIGSEGV => "SIGSEGV",
         libc::SIGBUS => "SIGBUS",
+        libc::SIGILL => "SIGILL",
+        libc::SIGFPE => "SIGFPE",
         _ => "FAULT",
     };
     let mut pc = 0_u64;
@@ -907,15 +922,15 @@ unsafe extern "C" fn guest_fault_sigaction(
     );
     drop(io::stderr().write_all(msg.as_bytes()));
     // Best-effort: dump AArch64 insn at PC via /proc/self/mem (no raw guest deref).
-    if pc != 0 {
-        if let Ok(mut f) = std::fs::File::open("/proc/self/mem") {
-            use std::io::{Read, Seek, SeekFrom};
-            let mut insn = [0_u8; 4];
-            if f.seek(SeekFrom::Start(pc)).is_ok() && f.read_exact(&mut insn).is_ok() {
-                let w = u32::from_le_bytes(insn);
-                let m = format!("  insn@{pc:#x} = {w:#010x} bytes={insn:02x?}\n");
-                drop(io::stderr().write_all(m.as_bytes()));
-            }
+    if pc != 0
+        && let Ok(mut f) = std::fs::File::open("/proc/self/mem")
+    {
+        use std::io::{Read, Seek, SeekFrom};
+        let mut insn = [0_u8; 4];
+        if f.seek(SeekFrom::Start(pc)).is_ok() && f.read_exact(&mut insn).is_ok() {
+            let w = u32::from_le_bytes(insn);
+            let m = format!("  insn@{pc:#x} = {w:#010x} bytes={insn:02x?}\n");
+            drop(io::stderr().write_all(m.as_bytes()));
         }
     }
     // Best-effort: which mapping owns PC / fault address / key regs.
@@ -948,8 +963,27 @@ unsafe extern "C" fn guest_fault_sigaction(
     if TRACE_ON_EXIT.load(Ordering::SeqCst) {
         dump_events_before_exit();
     }
-    // SAFETY: hard-stop after unrecoverable guest fault.
-    unsafe { libc::_exit(128_i32.saturating_add(signo)) };
+    // Die the way the guest would on Darwin: by the signal itself, so a parent's
+    // `waitpid` sees `WIFSIGNALED`. Darwin reports a protection fault as `SIGBUS`.
+    // SAFETY: restoring the default action and re-raising on this thread; falls
+    // back to `_exit` if the signal does not terminate us.
+    unsafe {
+        let mut die = signo;
+        if signo == libc::SIGSEGV && !info.is_null() && (*info).si_code == SEGV_ACCERR {
+            die = libc::SIGBUS;
+        }
+        libc::signal(die, libc::SIG_DFL);
+        let mut set: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(std::ptr::addr_of_mut!(set));
+        libc::sigaddset(std::ptr::addr_of_mut!(set), die);
+        libc::pthread_sigmask(
+            libc::SIG_UNBLOCK,
+            std::ptr::addr_of!(set),
+            std::ptr::null_mut(),
+        );
+        libc::raise(die);
+        libc::_exit(128_i32.saturating_add(die))
+    };
 }
 
 /// Drains recorded trap events.
@@ -957,8 +991,7 @@ unsafe extern "C" fn guest_fault_sigaction(
 pub fn take_trace_events() -> Vec<TrapEvent> {
     EVENTS
         .lock()
-        .map(|mut g| std::mem::take(&mut *g))
-        .unwrap_or_default()
+        .map_or_default(|mut g| std::mem::take(&mut *g))
 }
 
 /// Whether the guest requested exit.
@@ -1123,7 +1156,7 @@ fn dump_events_before_exit() {
     use std::fmt::Write as _;
 
     let json = TRACE_JSON.load(Ordering::SeqCst);
-    let events = EVENTS.lock().map(|g| g.clone()).unwrap_or_default();
+    let events = EVENTS.lock().map_or_default(|g| g.clone());
     if json {
         let mut out = String::from("{\"events\":[");
         for (i, e) in events.iter().enumerate() {

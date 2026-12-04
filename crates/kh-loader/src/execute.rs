@@ -208,6 +208,12 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
         if k.len().saturating_add(v.len()) > 512 {
             continue;
         }
+        // Linux spells the codeset `.utf8`; macOS only knows `.UTF-8`.
+        let v = if k == "LANG" || k.starts_with("LC_") {
+            v.replace(".utf8", ".UTF-8").replace(".UTF8", ".UTF-8")
+        } else {
+            v
+        };
         env_owned.push(format!("{k}={v}"));
     }
     let env_refs: Vec<&str> = env_owned.iter().map(String::as_str).collect();
@@ -235,7 +241,10 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     });
     // Darwin `pthread_get_stackaddr_np` must report this mapping so Rust std
     // can MAP_FIXED a PROT_NONE guard at the low end (not a fake BSS slab).
-    proc_state::set_main_stack(stack.guest_addr, u64::try_from(stack.host_len()).unwrap_or(0));
+    proc_state::set_main_stack(
+        stack.guest_addr,
+        u64::try_from(stack.host_len()).unwrap_or(0),
+    );
 
     // Wire freestanding libSystem → `kh_hypercall_entry` (sole production BSD path).
     // Residual Darwin `svc` is always rewritten to `brk` below;
@@ -304,6 +313,7 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     // `getprogname()` match the invoked basename. CLT multi-call tools
     // (`ranlib` → `libtool`) branch on progname; freestanding default
     // `"kh-guest"` made `ar`'s internal `ranlib -q` fail with "unknown option -q".
+    let exit_va = freestanding_export_va(&session, "_exit");
     let setprogname_va = freestanding_export_va(&session, "_setprogname")
         .or_else(|| freestanding_export_va(&session, "setprogname"));
 
@@ -350,6 +360,13 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     let guest_ns = u64::try_from(guest_t0.elapsed().as_nanos()).unwrap_or(u64::MAX);
     crate::load_timing::record("guest_main_return", guest_ns);
     crate::load_timing::dump("post-return");
+
+    // dyld: `exit(main(...))` — run the guest's `atexit` handlers via its own
+    // `exit` (which ends the process; control only returns if it is missing).
+    if let Some(va) = exit_va {
+        // SAFETY: freestanding C `exit` (nlist `_exit`), stack still mapped.
+        let _ = unsafe { call_guest(va, sp, status & 0xffff_ffff) };
+    }
 
     // Dump freestanding heap stats (guest stderr) before host process exit.
     if let Some(va) = heap_dump_va {
@@ -469,9 +486,8 @@ fn liblto_install_name_for_otool(otool: &Path) -> Option<String> {
     if !lib.is_file() {
         return None;
     }
-    kh_runtime::bottle::host_path_to_guest(&lib).or_else(|| {
-        Some("/Library/Developer/CommandLineTools/usr/lib/libLTO.dylib".to_owned())
-    })
+    kh_runtime::bottle::host_path_to_guest(&lib)
+        .or_else(|| Some("/Library/Developer/CommandLineTools/usr/lib/libLTO.dylib".to_owned()))
 }
 
 /// Late `dlopen` of a dylib that was not in the startup image set.
@@ -515,11 +531,10 @@ fn load_dylib_on_demand_inner(host: &Path, guest: &str) -> Result<u64, LoadError
         }
     }
 
-    let host_pages = kh_runtime::HostPageSize::detect()
-        .map_err(|err| LoadError::PageLayout(err.to_string()))?;
-    let ctor_stack = map_stack(host_pages, 1024 * 1024).map_err(|err| {
-        LoadError::PageLayout(format!("dlopen ctor stack: {err}"))
-    })?;
+    let host_pages =
+        kh_runtime::HostPageSize::detect().map_err(|err| LoadError::PageLayout(err.to_string()))?;
+    let ctor_stack = map_stack(host_pages, 1024 * 1024)
+        .map_err(|err| LoadError::PageLayout(format!("dlopen ctor stack: {err}")))?;
     kh_runtime::register_borrowed(&ctor_stack);
     let sp = ctor_stack
         .guest_addr
@@ -531,8 +546,9 @@ fn load_dylib_on_demand_inner(host: &Path, guest: &str) -> Result<u64, LoadError
 
     register_dyld_images(&session);
     std::mem::forget(session);
-    kh_runtime::dlopen_lookup(Some(host), guest)
-        .ok_or(LoadError::NotImplemented("dlopen: image not in table after map"))
+    kh_runtime::dlopen_lookup(Some(host), guest).ok_or(LoadError::NotImplemented(
+        "dlopen: image not in table after map",
+    ))
 }
 
 /// Guest `HOME=…` for the bootstrap env block.

@@ -255,7 +255,9 @@ fn soft_env_seed_heap_flag() {
         return;
     }
     let val = b"1\0";
-    let _ = unsafe { crate::dylib::libsystem_c::posix::setenv(key.as_ptr().cast(), val.as_ptr().cast(), 1) };
+    let _ = unsafe {
+        crate::dylib::libsystem_c::posix::setenv(key.as_ptr().cast(), val.as_ptr().cast(), 1)
+    };
 }
 
 fn soft_env_heap_stats_requested() -> bool {
@@ -389,7 +391,7 @@ fn note_live_arena_sub(bytes: usize) {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_LIVE_ARENA.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_LIVE_ARENA.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(bytes))
     });
 }
@@ -412,7 +414,7 @@ fn note_live_mmap_sub(bytes: usize) {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_LIVE_MMAP.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_LIVE_MMAP.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(bytes))
     });
 }
@@ -442,7 +444,7 @@ fn freelist_pop_note() {
     if !stats_on_fast() {
         return;
     }
-    let _ = STAT_FREELIST_LEN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+    let _ = STAT_FREELIST_LEN.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
         Some(v.saturating_sub(1))
     });
 }
@@ -786,9 +788,7 @@ fn allocate_mmap_aligned(need: usize, user_align: usize) -> *mut c_void {
     let user_align = user_align.max(ALIGN).next_power_of_two();
     // Worst-case pad to user_align, then round map length to PAGE for host.
     let total = align_up(
-        HDR_SIZE
-            .saturating_add(need)
-            .saturating_add(user_align),
+        HDR_SIZE.saturating_add(need).saturating_add(user_align),
         PAGE,
     );
     let prot = 3_u64; // PROT_READ | PROT_WRITE

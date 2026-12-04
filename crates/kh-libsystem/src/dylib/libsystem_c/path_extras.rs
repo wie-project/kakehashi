@@ -1,7 +1,6 @@
 //! Extra path/string surface used by Apple `ld` / tapi.
 
 #![allow(unused_imports, dead_code)]
-
 #![allow(
     static_mut_refs,
     non_snake_case,
@@ -24,9 +23,9 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
+use crate::dylib::libsystem_c::stdio::{memcpy, strlen};
 use crate::kh_core::errno;
 use crate::kh_core::heap::malloc;
-use crate::dylib::libsystem_c::stdio::{memcpy, strlen};
 
 const EINVAL: i32 = 22;
 
@@ -415,4 +414,3 @@ pub(crate) unsafe extern "C" fn dirname_r(
         result
     }
 }
-

@@ -22,6 +22,10 @@ static NEXT_TID: AtomicU64 = AtomicU64::new(1);
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 const HOST_ALT_STACK_SIZE: usize = 512 * 1024;
 
+/// Same size as `u64`, for stack-range checks from signal delivery.
+#[cfg(all(target_arch = "aarch64", target_os = "linux"))]
+pub const HOST_ALT_STACK_BYTES: u64 = 512 * 1024;
+
 /// Returns a 16-byte-aligned host SP for freestanding hypercall dispatch.
 ///
 /// Prefer calling [`ensure_host_alt_stack`] while host `TPIDR_EL0` is live
@@ -411,7 +415,7 @@ mod linux {
     }
 
     fn worker_finished() {
-        let _ = LIVE_WORKERS.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+        let _ = LIVE_WORKERS.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
             Some(n.saturating_sub(1))
         });
     }

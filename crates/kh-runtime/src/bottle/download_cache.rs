@@ -105,13 +105,6 @@ pub(crate) fn ensure_url(url: &str, dest: &Path) -> Result<(), CacheError> {
     Ok(())
 }
 
-/// Ensure a named download under `downloads/`. Returns the host path.
-pub(crate) fn ensure_named_url(url: &str, name: &str) -> Result<PathBuf, CacheError> {
-    let dest = download_path(name)?;
-    ensure_url(url, &dest)?;
-    Ok(dest)
-}
-
 /// Download with host `curl` (wget fallback).
 pub(crate) fn download_url(url: &str, dest: &Path) -> Result<(), CacheError> {
     if let Some(parent) = dest.parent() {
@@ -179,7 +172,11 @@ pub(crate) enum CacheError {
 #[allow(clippy::expect_used, clippy::panic, unsafe_code)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Tests that read or write `KAKEHASHI_FORCE_DOWNLOAD` must not overlap.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn unique(prefix: &str) -> PathBuf {
         static N: AtomicU64 = AtomicU64::new(0);
@@ -189,6 +186,9 @@ mod tests {
 
     #[test]
     fn force_download_parses() {
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // SAFETY: test-only env mutation for this key.
         unsafe {
             std::env::remove_var(ENV_FORCE_DOWNLOAD);
@@ -205,6 +205,9 @@ mod tests {
 
     #[test]
     fn ensure_url_keeps_existing_file() {
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = unique("keep");
         fs::create_dir_all(&dir).expect("dir");
         let dest = dir.join("blob.bin");

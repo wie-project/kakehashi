@@ -25,12 +25,14 @@ mod common;
 mod fd;
 mod fs;
 mod helpers;
-mod ioctl;
 mod io;
+mod ioctl;
 mod mem_sys;
 mod net;
 mod process;
 mod signal;
+pub(crate) mod signum;
+mod spawn_args;
 mod sysctl;
 mod table;
 mod thread_sys;
@@ -151,6 +153,13 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Sysctl) => sysctl::handle_sysctl(args),
         Some(BsdSyscall::Sysctlbyname) => sysctl::handle_sysctlbyname(args),
         Some(BsdSyscall::Sigprocmask) => signal::handle_sigprocmask(args),
+        Some(BsdSyscall::Sigpending) => signal::handle_sigpending(args),
+        Some(BsdSyscall::Sigsuspend) => signal::handle_sigsuspend(args),
+        Some(BsdSyscall::PthreadKill) => signal::handle_pthread_kill(args),
+        Some(BsdSyscall::Sigwait) => signal::handle_sigwait(args),
+        Some(BsdSyscall::Setitimer) => time_sys::handle_setitimer(args),
+        Some(BsdSyscall::Getitimer) => time_sys::handle_getitimer(args),
+        Some(BsdSyscall::Nanosleep) => time_sys::handle_nanosleep(args),
         Some(BsdSyscall::Sigaction) => signal::handle_sigaction(args),
         Some(BsdSyscall::BsdthreadCreate) => thread_sys::handle_bsdthread_create(args),
         Some(BsdSyscall::BsdthreadTerminate) => thread_sys::handle_bsdthread_terminate(args),
@@ -179,9 +188,36 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
             // Rate-limited diagnostic so hangs (e.g. 7zz archive) show the
             // missing Darwin number without flooding when guests spin.
             log_unknown_syscall(args);
+            if strict_mode() {
+                eprintln!(
+                    "kh: unimplemented BSD syscall {} ({:#x}) at pc={:#x} (KAKEHASHI_STRICT=1)",
+                    args.number, args.number, args.pc
+                );
+                return SyscallResult {
+                    name: "unknown",
+                    outcome: TrapOutcome::Exit {
+                        code: STRICT_EXIT_CODE,
+                    },
+                    retval: Some(u64::from(args.number)),
+                    error: false,
+                };
+            }
             SyscallResult::err("unknown", ENOSYS)
         }
     }
+}
+
+/// Exit status used when `KAKEHASHI_STRICT=1` stops the guest on a gap in
+/// the translator (`EX_SOFTWARE` from `sysexits.h`).
+pub const STRICT_EXIT_CODE: i32 = 70;
+
+/// `KAKEHASHI_STRICT=1`: an unimplemented syscall stops the guest instead of
+/// returning `ENOSYS`, so a missing feature is a loud failure, not a guest
+/// that quietly takes its fallback path. Read once per process.
+pub(crate) fn strict_mode() -> bool {
+    static STRICT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *STRICT
+        .get_or_init(|| std::env::var("KAKEHASHI_STRICT").is_ok_and(|v| !v.is_empty() && v != "0"))
 }
 
 fn log_unknown_syscall(args: SyscallArgs) {
@@ -327,6 +363,41 @@ mod tests {
         assert_eq!(r.name, "unknown");
         assert!(r.error);
         assert_eq!(r.retval, Some(u64::try_from(ENOSYS).unwrap_or(0)));
+    }
+
+    #[test]
+    fn kill_rejects_bad_signal_and_unowned_pids() {
+        let _g = lock_syscalls();
+        reset_syscall_state(256);
+        let bad_sig = dispatch(args(37, 1, 99, 0));
+        assert!(bad_sig.error);
+        assert_eq!(bad_sig.retval, Some(u64::try_from(EINVAL).unwrap_or(0)));
+        // pid 1 is not a child of this guest.
+        let foreign = dispatch(args(37, 1, 30, 0));
+        assert!(foreign.error);
+        assert_eq!(foreign.retval, Some(1)); // EPERM
+        // sig 0 on self is an existence check.
+        let me = u64::from(std::process::id());
+        assert!(!dispatch(args(37, me, 0, 0)).error);
+    }
+
+    #[test]
+    fn kill_signals_an_owned_child_using_darwin_numbers() {
+        use std::os::unix::process::ExitStatusExt;
+        let _g = lock_syscalls();
+        reset_syscall_state(256);
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .expect("spawn sleep");
+        let pid = i32::try_from(child.id()).expect("pid");
+        proc_state::child_pid_add(pid);
+        // Darwin SIGUSR1 is 30; the host child must die from the host SIGUSR1.
+        let r = dispatch(args(37, u64::try_from(pid).unwrap_or(0), 30, 0));
+        assert!(!r.error, "kill of the owned child failed");
+        let status = child.wait().expect("wait");
+        assert_eq!(status.signal(), Some(libc::SIGUSR1));
+        proc_state::child_pid_remove(pid);
     }
 
     #[test]

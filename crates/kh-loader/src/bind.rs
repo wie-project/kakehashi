@@ -83,11 +83,7 @@ impl BindResolveCache {
         let mut deps = Vec::with_capacity(images.len());
 
         for (idx, img) in images.iter().enumerate() {
-            let dep_list = img
-                .image
-                .as_ref()
-                .map(dependent_dylib_names)
-                .unwrap_or_default();
+            let dep_list = img.image.as_ref().map_or_default(dependent_dylib_names);
             deps.push(dep_list);
 
             match &img.status {
@@ -224,11 +220,7 @@ pub fn bind_process_with_flat(
         {
             b
         } else {
-            let path = session
-                .images
-                .get(idx)
-                .map(|i| i.path.clone())
-                .unwrap_or_default();
+            let path = session.images.get(idx).map_or_default(|i| i.path.clone());
             if path.as_os_str().is_empty() {
                 continue;
             }

@@ -31,10 +31,10 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicI32, Ordering};
 
-use crate::kh_core::helpers::KH_HELPER_TLS_CONNECT;
-use crate::kh_core::heap::{free, malloc, realloc};
 use crate::dylib::libsystem_c::posix::{close, read};
 use crate::dylib::libsystem_c::stdio::{memcpy, strlen, write};
+use crate::kh_core::heap::{free, malloc, realloc};
+use crate::kh_core::helpers::KH_HELPER_TLS_CONNECT;
 use crate::kh_core::sys;
 
 // ── result codes ─────────────────────────────────────────────────────────────
@@ -493,11 +493,7 @@ fn parse_url(url: *const c_char) -> Option<ParsedUrl> {
         host: [0; 256],
         host_len: host_s.len(),
         port: if port == 0 {
-            if https {
-                443
-            } else {
-                80
-            }
+            if https { 443 } else { 80 }
         } else {
             port
         },
@@ -521,8 +517,7 @@ fn parse_url(url: *const c_char) -> Option<ParsedUrl> {
 
 /// RFC 4648 base64 (no padding strip; always pads). Returns encoded length.
 fn base64_encode(src: &[u8], dst: &mut [u8]) -> Option<usize> {
-    const T: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let n = src.len();
     let out_len = n.div_ceil(3).saturating_mul(4);
     if dst.len() < out_len {
@@ -870,11 +865,7 @@ fn gather_post_body(easy: &Easy) -> Result<PostBody, c_int> {
         return Err(CURLE_OUT_OF_MEMORY);
     }
 
-    let mut cap = if known > 0 {
-        known
-    } else {
-        64 * 1024
-    };
+    let mut cap = if known > 0 { known } else { 64 * 1024 };
     cap = cap.clamp(1, MAX_POST_GATHER);
     let mut buf = unsafe { malloc(cap) }.cast::<u8>();
     if buf.is_null() {
@@ -892,7 +883,10 @@ fn gather_post_body(easy: &Easy) -> Result<PostBody, c_int> {
                 }
                 return Err(CURLE_OUT_OF_MEMORY);
             }
-            let new_cap = cap.saturating_mul(2).min(MAX_POST_GATHER).max(cap.saturating_add(1));
+            let new_cap = cap
+                .saturating_mul(2)
+                .min(MAX_POST_GATHER)
+                .max(cap.saturating_add(1));
             let nbuf = unsafe { realloc(buf.cast(), new_cap) }.cast::<u8>();
             if nbuf.is_null() {
                 unsafe {

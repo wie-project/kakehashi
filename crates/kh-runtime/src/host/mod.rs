@@ -204,20 +204,362 @@ pub unsafe fn posix_spawn_host(
     argv: &[*const libc::c_char],
     envp: &[*const libc::c_char],
 ) -> Result<i32, i32> {
+    // SAFETY: forwarded contract.
+    unsafe { posix_spawn_host_with(path, argv, envp, None) }
+}
+
+/// [`posix_spawn_host`] with optional file actions / attributes.
+///
+/// # Safety
+///
+/// Same as [`posix_spawn_host`].
+pub unsafe fn posix_spawn_host_with(
+    path: &std::ffi::CStr,
+    argv: &[*const libc::c_char],
+    envp: &[*const libc::c_char],
+    plan: Option<&SpawnPlan>,
+) -> Result<i32, i32> {
     let mut pid: libc::pid_t = 0;
+    let (fa, attr) = plan.map_or((core::ptr::null(), core::ptr::null()), |p| {
+        (&raw const p.fa, &raw const p.attr)
+    });
     // Linux libc wants `*const *mut c_char`; our slices are `*const *const`.
-    // SAFETY: argv/envp are live NUL-terminated arrays for the duration of the call.
+    // SAFETY: argv/envp are live NUL-terminated arrays for the duration of the
+    // call; `fa`/`attr` are null or point into a live `SpawnPlan`.
     let rc = unsafe {
         libc::posix_spawn(
             &raw mut pid,
             path.as_ptr(),
-            core::ptr::null(),
-            core::ptr::null(),
+            fa,
+            attr,
             argv.as_ptr().cast_mut().cast(),
             envp.as_ptr().cast_mut().cast(),
         )
     };
     if rc != 0 { Err(rc) } else { Ok(pid) }
+}
+
+/// Applies `how` (`libc::SIG_BLOCK` / `SIG_UNBLOCK` / `SIG_SETMASK`) to the
+/// calling thread's signal mask. Pending unblocked signals are delivered before
+/// this returns.
+pub fn thread_sigmask(how: i32, signals: &[i32]) -> Result<(), i32> {
+    // SAFETY: `set` is a local, filled before use; the old mask is not requested.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        let rc = libc::pthread_sigmask(how, &raw const set, core::ptr::null_mut());
+        if rc == 0 { Ok(()) } else { Err(rc) }
+    }
+}
+
+/// Host signal numbers currently blocked on the calling thread (`None` if the
+/// mask cannot be read).
+pub fn blocked_signals() -> Option<Vec<i32>> {
+    // SAFETY: `cur` is a local; a null `set` only queries the mask.
+    unsafe {
+        let mut cur: libc::sigset_t = core::mem::zeroed();
+        if libc::pthread_sigmask(libc::SIG_BLOCK, core::ptr::null(), &raw mut cur) != 0 {
+            return None;
+        }
+        Some(
+            (1..64)
+                .filter(|&sig| libc::sigismember(&raw const cur, sig) == 1)
+                .collect(),
+        )
+    }
+}
+
+/// Host signal numbers pending for the calling thread or the process.
+pub fn pending_signals() -> Option<Vec<i32>> {
+    // SAFETY: `cur` is a local filled by `sigpending`.
+    unsafe {
+        let mut cur: libc::sigset_t = core::mem::zeroed();
+        if libc::sigpending(&raw mut cur) != 0 {
+            return None;
+        }
+        Some(
+            (1..64)
+                .filter(|&sig| libc::sigismember(&raw const cur, sig) == 1)
+                .collect(),
+        )
+    }
+}
+
+/// `sigsuspend`: waits with the mask `signals` until a handled signal arrives.
+/// Returns the errno (`EINTR` after a handler ran).
+pub fn sigsuspend(signals: &[i32]) -> i32 {
+    // SAFETY: `set` is a local, filled before use.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        libc::sigsuspend(&raw const set);
+    }
+    last_errno()
+}
+
+/// `sigwait` on a set of host signals; returns the signal taken.
+pub fn sigwait(signals: &[i32]) -> Result<i32, i32> {
+    // SAFETY: `set` is a local, filled before use.
+    unsafe {
+        let mut set: libc::sigset_t = core::mem::zeroed();
+        libc::sigemptyset(&raw mut set);
+        for &sig in signals {
+            libc::sigaddset(&raw mut set, sig);
+        }
+        let mut got: libc::c_int = 0;
+        let rc = libc::sigwait(&raw const set, &raw mut got);
+        if rc == 0 { Ok(got) } else { Err(rc) }
+    }
+}
+
+/// Sends `sig` to the host thread `tid` of this process (`sig` 0 only checks).
+pub fn tgkill(tid: i32, sig: i32) -> Result<(), i32> {
+    // SAFETY: plain syscall on a thread id of this process.
+    #[cfg(target_os = "linux")]
+    let rc = unsafe { libc::syscall(libc::SYS_tgkill, libc::getpid(), tid, sig) };
+    #[cfg(not(target_os = "linux"))]
+    let rc = {
+        let _ = (tid, sig);
+        -1_i64
+    };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// `(interval_sec, interval_usec, value_sec, value_usec)` of an interval timer.
+pub type ItimerSpec = (i64, i64, i64, i64);
+
+/// Host `setitimer` (`which`: 0 real, 1 virtual, 2 prof). With `new = None`
+/// only reads the timer (`getitimer`). Returns the previous setting.
+// `timeval` / `timespec` field widths differ per target (`time_t`, `suseconds_t`).
+#[allow(clippy::as_conversions, clippy::useless_conversion)]
+#[allow(clippy::cast_possible_truncation)]
+pub fn itimer(which: i32, new: Option<ItimerSpec>) -> Result<ItimerSpec, i32> {
+    let host_which = match which {
+        0 => libc::ITIMER_REAL,
+        1 => libc::ITIMER_VIRTUAL,
+        2 => libc::ITIMER_PROF,
+        _ => return Err(libc::EINVAL),
+    };
+    // SAFETY: zeroed itimerval is valid; both calls get live local pointers.
+    unsafe {
+        let mut old: libc::itimerval = core::mem::zeroed();
+        let rc = if let Some((is, iu, vs, vu)) = new {
+            let mut n: libc::itimerval = core::mem::zeroed();
+            n.it_interval.tv_sec = is as _;
+            n.it_interval.tv_usec = iu as _;
+            n.it_value.tv_sec = vs as _;
+            n.it_value.tv_usec = vu as _;
+            libc::setitimer(host_which, &raw const n, &raw mut old)
+        } else {
+            libc::getitimer(host_which, &raw mut old)
+        };
+        if rc != 0 {
+            return Err(last_errno());
+        }
+        Ok((
+            i64::from(old.it_interval.tv_sec),
+            i64::from(old.it_interval.tv_usec),
+            i64::from(old.it_value.tv_sec),
+            i64::from(old.it_value.tv_usec),
+        ))
+    }
+}
+
+/// Host `nanosleep`. On `EINTR` returns the unslept `(sec, nsec)`.
+#[allow(clippy::as_conversions, clippy::useless_conversion)]
+pub fn nanosleep(sec: i64, nsec: i64) -> Result<(), (i32, i64, i64)> {
+    // SAFETY: zeroed timespecs are valid; pointers are live locals.
+    unsafe {
+        let mut req: libc::timespec = core::mem::zeroed();
+        req.tv_sec = sec as _;
+        req.tv_nsec = nsec as _;
+        let mut rem: libc::timespec = core::mem::zeroed();
+        if libc::nanosleep(&raw const req, &raw mut rem) == 0 {
+            Ok(())
+        } else {
+            Err((last_errno(), i64::from(rem.tv_sec), i64::from(rem.tv_nsec)))
+        }
+    }
+}
+
+/// Stops the calling process until `SIGCONT` (a `POSIX_SPAWN_START_SUSPENDED` child).
+pub fn stop_self() {
+    // SAFETY: plain signal to ourselves.
+    unsafe {
+        libc::raise(libc::SIGSTOP);
+    }
+}
+
+/// Ends this process the way a reaped child ended (`status` is a host wait
+/// status): same exit code, or the same fatal signal. Never returns.
+pub fn exit_like(status: i32) -> ! {
+    // SAFETY: restoring the default action and re-raising a fatal signal, then
+    // `_exit`; no Rust state is used afterwards.
+    unsafe {
+        if libc::WIFSIGNALED(status) {
+            let sig = libc::WTERMSIG(status);
+            libc::signal(sig, libc::SIG_DFL);
+            let mut set: libc::sigset_t = core::mem::zeroed();
+            libc::sigemptyset(&raw mut set);
+            libc::sigaddset(&raw mut set, sig);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &raw const set, core::ptr::null_mut());
+            libc::raise(sig);
+            libc::_exit(128_i32.saturating_add(sig))
+        }
+        libc::_exit(libc::WEXITSTATUS(status))
+    }
+}
+
+/// Sets a host signal disposition to ignore (`true`) or default (`false`).
+pub fn set_signal_ignored(sig: i32, ignore: bool) {
+    let handler = if ignore { libc::SIG_IGN } else { libc::SIG_DFL };
+    // SAFETY: SIG_IGN/SIG_DFL are always valid handlers; callers never pass the
+    // translator's fault signals (see `signum::is_fault_signal`).
+    unsafe {
+        libc::signal(sig, handler);
+    }
+}
+
+/// Disables core dumps for this process (Darwin writes none by default; a Linux
+/// host would otherwise litter `core` files when a guest aborts).
+pub fn disable_core_dumps() {
+    let zero = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: valid rlimit; lowering the limit is always permitted.
+    unsafe {
+        libc::setrlimit(libc::RLIMIT_CORE, &raw const zero);
+    }
+}
+
+/// Sends `sig` to the calling process (blocked → pending, ignored → dropped,
+/// default action applied by the kernel).
+pub fn raise_signal(sig: i32) -> Result<(), i32> {
+    // SAFETY: plain libc call.
+    let rc = unsafe { libc::raise(sig) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// The process group this process leads or belongs to.
+pub fn own_pgrp() -> i32 {
+    // SAFETY: plain libc query.
+    unsafe { libc::getpgrp() }
+}
+
+/// `kill(2)` on a host pid / process group (negative pid). Caller has checked
+/// that the target belongs to this guest.
+pub fn kill_pid(pid: i32, sig: i32) -> Result<(), i32> {
+    // SAFETY: plain libc call; target authorised by the caller.
+    let rc = unsafe { libc::kill(pid, sig) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// Owned host `posix_spawn` file actions and attributes (destroyed on drop).
+pub struct SpawnPlan {
+    fa: libc::posix_spawn_file_actions_t,
+    attr: libc::posix_spawnattr_t,
+}
+
+fn spawn_rc(rc: libc::c_int) -> Result<(), i32> {
+    if rc == 0 { Ok(()) } else { Err(rc) }
+}
+
+impl SpawnPlan {
+    /// Empty plan. `Err(errno)` if the host cannot allocate.
+    pub fn new() -> Result<Self, i32> {
+        // SAFETY: both objects are initialised below before any other use; on
+        // partial failure the initialised one is destroyed.
+        unsafe {
+            let mut fa: libc::posix_spawn_file_actions_t = core::mem::zeroed();
+            spawn_rc(libc::posix_spawn_file_actions_init(&raw mut fa))?;
+            let mut attr: libc::posix_spawnattr_t = core::mem::zeroed();
+            if let Err(e) = spawn_rc(libc::posix_spawnattr_init(&raw mut attr)) {
+                libc::posix_spawn_file_actions_destroy(&raw mut fa);
+                return Err(e);
+            }
+            Ok(Self { fa, attr })
+        }
+    }
+
+    /// Child closes `fd`.
+    pub fn add_close(&mut self, fd: i32) -> Result<(), i32> {
+        // SAFETY: `self.fa` is initialised.
+        spawn_rc(unsafe { libc::posix_spawn_file_actions_addclose(&raw mut self.fa, fd) })
+    }
+
+    /// Child `dup2(src, dst)`.
+    pub fn add_dup2(&mut self, src: i32, dst: i32) -> Result<(), i32> {
+        // SAFETY: `self.fa` is initialised.
+        spawn_rc(unsafe { libc::posix_spawn_file_actions_adddup2(&raw mut self.fa, src, dst) })
+    }
+
+    /// Child opens `path` onto `fd`.
+    #[allow(clippy::unnecessary_fallible_conversions)] // `mode_t` width differs per host
+    pub fn add_open(
+        &mut self,
+        fd: i32,
+        path: &std::ffi::CStr,
+        flags: i32,
+        mode: u32,
+    ) -> Result<(), i32> {
+        let mode = libc::mode_t::try_from(mode).map_err(|_| libc::EINVAL)?;
+        // SAFETY: `self.fa` is initialised; libc copies `path`.
+        spawn_rc(unsafe {
+            libc::posix_spawn_file_actions_addopen(&raw mut self.fa, fd, path.as_ptr(), flags, mode)
+        })
+    }
+
+    /// Host `POSIX_SPAWN_*` flag bits plus the data they refer to.
+    pub fn set_attr(
+        &mut self,
+        host_flags: i16,
+        pgroup: i32,
+        sigmask: &[i32],
+        sigdefault: &[i32],
+    ) -> Result<(), i32> {
+        // SAFETY: `self.attr` is initialised; sigsets are local and filled before use.
+        unsafe {
+            spawn_rc(libc::posix_spawnattr_setflags(
+                &raw mut self.attr,
+                host_flags,
+            ))?;
+            spawn_rc(libc::posix_spawnattr_setpgroup(&raw mut self.attr, pgroup))?;
+            let mut set: libc::sigset_t = core::mem::zeroed();
+            libc::sigemptyset(&raw mut set);
+            for &sig in sigmask {
+                libc::sigaddset(&raw mut set, sig);
+            }
+            spawn_rc(libc::posix_spawnattr_setsigmask(
+                &raw mut self.attr,
+                &raw const set,
+            ))?;
+            libc::sigemptyset(&raw mut set);
+            for &sig in sigdefault {
+                libc::sigaddset(&raw mut set, sig);
+            }
+            spawn_rc(libc::posix_spawnattr_setsigdefault(
+                &raw mut self.attr,
+                &raw const set,
+            ))
+        }
+    }
+}
+
+impl Drop for SpawnPlan {
+    fn drop(&mut self) {
+        // SAFETY: both were initialised in `new` and are destroyed exactly once.
+        unsafe {
+            libc::posix_spawn_file_actions_destroy(&raw mut self.fa);
+            libc::posix_spawnattr_destroy(&raw mut self.attr);
+        }
+    }
 }
 
 fn last_errno() -> i32 {
@@ -285,6 +627,46 @@ pub fn poll_fd_readable(fd: RawFd, timeout_ms: i32) -> bool {
 #[must_use]
 pub fn poll_fd_writable(fd: RawFd, timeout_ms: i32) -> bool {
     poll_fd(fd, libc::POLLOUT, timeout_ms)
+}
+
+/// Like [`poll_fd_readable`] with no timeout, but returns `None` when a guest
+/// signal handler is waiting to run (the caller reports `EINTR`).
+#[must_use]
+pub fn poll_fd_readable_intr(fd: RawFd) -> Option<bool> {
+    poll_fd_intr(fd, libc::POLLIN)
+}
+
+/// Writable counterpart of [`poll_fd_readable_intr`].
+#[must_use]
+pub fn poll_fd_writable_intr(fd: RawFd) -> Option<bool> {
+    poll_fd_intr(fd, libc::POLLOUT)
+}
+
+fn poll_fd_intr(fd: RawFd, events: libc::c_short) -> Option<bool> {
+    let mut pfd = libc::pollfd {
+        fd,
+        events,
+        revents: 0,
+    };
+    loop {
+        // SAFETY: single pollfd on the stack; fd is a live host descriptor.
+        let rc = unsafe { libc::poll(&raw mut pfd, 1, -1) };
+        if rc < 0 {
+            let err = io::Error::last_os_error().raw_os_error().unwrap_or(0);
+            if err == libc::EINTR {
+                if crate::cpu::guest_signals::KH_SIG_PENDING
+                    .load(std::sync::atomic::Ordering::Acquire)
+                    != 0
+                {
+                    return None;
+                }
+                continue;
+            }
+            return Some(false);
+        }
+        let interest = events | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL;
+        return Some(rc > 0 && pfd.revents & interest != 0);
+    }
 }
 
 /// Block until `fd` is readable **or** writable (TLS may need both).
@@ -612,10 +994,10 @@ pub fn poll(fds: &mut [libc::pollfd], timeout: libc::c_int) -> Result<i32, i32> 
 }
 
 /// `lseek` on a host fd.
-pub fn lseek_fd(fd: RawFd, offset: i64, whence: libc::c_int) -> Option<i64> {
+pub fn lseek_fd(fd: RawFd, offset: i64, whence: libc::c_int) -> Result<i64, i32> {
     // SAFETY: live fd; whence is a SEEK_* constant.
     let rc = unsafe { libc::lseek(fd, offset, whence) };
-    if rc < 0 { None } else { Some(rc) }
+    if rc < 0 { Err(last_errno()) } else { Ok(rc) }
 }
 
 /// `fcntl` with no extra arg (`F_GETFD` / `F_GETFL`).
@@ -764,44 +1146,28 @@ pub fn tcgetattr(fd: RawFd) -> Result<libc::termios, i32> {
     // SAFETY: live fd; stack `termios` is valid for the call.
     let mut t: libc::termios = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::tcgetattr(fd, std::ptr::addr_of_mut!(t)) };
-    if rc == 0 {
-        Ok(t)
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(t) } else { Err(last_errno()) }
 }
 
 /// Host `tcsetattr`.
 pub fn tcsetattr(fd: RawFd, actions: libc::c_int, termios: &libc::termios) -> Result<(), i32> {
     // SAFETY: live fd; `termios` lives for the call.
     let rc = unsafe { libc::tcsetattr(fd, actions, std::ptr::from_ref(termios)) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host `tcdrain`.
 pub fn tcdrain(fd: RawFd) -> Result<(), i32> {
     // SAFETY: live fd.
     let rc = unsafe { libc::tcdrain(fd) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host `tcflush`.
 pub fn tcflush(fd: RawFd, queue: libc::c_int) -> Result<(), i32> {
     // SAFETY: live fd; `queue` is a `TC*FLUSH` constant.
     let rc = unsafe { libc::tcflush(fd, queue) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host window size via `TIOCGWINSZ`.
@@ -809,22 +1175,14 @@ pub fn tiocgwinsz(fd: RawFd) -> Result<libc::winsize, i32> {
     // SAFETY: live fd; stack `winsize` is valid for the call.
     let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, std::ptr::addr_of_mut!(ws)) };
-    if rc == 0 {
-        Ok(ws)
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(ws) } else { Err(last_errno()) }
 }
 
 /// Host `TIOCSWINSZ`.
 pub fn tiocswinsz(fd: RawFd, ws: &libc::winsize) -> Result<(), i32> {
     // SAFETY: live fd; `ws` lives for the call.
     let rc = unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, std::ptr::from_ref(ws)) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host ioctl that writes an `int` (`TIOCGPGRP`, `FIONREAD`, …).
@@ -832,11 +1190,7 @@ pub fn ioctl_get_int(fd: RawFd, request: libc::c_ulong) -> Result<i32, i32> {
     // SAFETY: live fd; stack `int` matches the ioctl ABI.
     let mut v: libc::c_int = 0;
     let rc = unsafe { libc::ioctl(fd, request, std::ptr::addr_of_mut!(v)) };
-    if rc == 0 {
-        Ok(v)
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(v) } else { Err(last_errno()) }
 }
 
 /// Host ioctl that reads an `int` (`TIOCSPGRP`, `FIONBIO`, …).
@@ -844,11 +1198,7 @@ pub fn ioctl_set_int(fd: RawFd, request: libc::c_ulong, value: i32) -> Result<()
     let mut v = value;
     // SAFETY: live fd; stack `int` matches the ioctl ABI.
     let rc = unsafe { libc::ioctl(fd, request, std::ptr::addr_of_mut!(v)) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host `cfgetispeed`.
@@ -869,22 +1219,14 @@ pub fn cfgetospeed(termios: &libc::termios) -> libc::speed_t {
 pub fn cfsetispeed(termios: &mut libc::termios, speed: libc::speed_t) -> Result<(), i32> {
     // SAFETY: `termios` is a valid host structure.
     let rc = unsafe { libc::cfsetispeed(termios, speed) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// Host `cfsetospeed`.
 pub fn cfsetospeed(termios: &mut libc::termios, speed: libc::speed_t) -> Result<(), i32> {
     // SAFETY: `termios` is a valid host structure.
     let rc = unsafe { libc::cfsetospeed(termios, speed) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(last_errno())
-    }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
 /// `readlink(path)` into `buf` (no trailing NUL). Returns bytes written or host errno.
@@ -1169,4 +1511,62 @@ fn last_errno_i32() -> i32 {
         .unwrap_or(1)
         .unsigned_abs();
     i32::try_from(raw).unwrap_or(1)
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod spawn_plan_tests {
+    use super::*;
+    use std::ffi::CString;
+
+    fn spawn_echo(plan: &SpawnPlan) -> libc::pid_t {
+        let path = CString::new("/bin/echo").unwrap();
+        let a0 = CString::new("echo").unwrap();
+        let a1 = CString::new("hi").unwrap();
+        let argv = [a0.as_ptr(), a1.as_ptr(), core::ptr::null()];
+        let envp = [core::ptr::null()];
+        // SAFETY: NUL-terminated arrays backed by live CStrings.
+        unsafe { posix_spawn_host_with(&path, &argv, &envp, Some(plan)) }.expect("spawn")
+    }
+
+    #[test]
+    fn dup2_action_redirects_child_stdout_into_a_pipe() {
+        let mut fds = [0_i32; 2];
+        // SAFETY: `fds` has room for two descriptors.
+        assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
+        let (r, w) = (fds[0], fds[1]);
+        let mut plan = SpawnPlan::new().unwrap();
+        plan.add_dup2(w, 1).unwrap();
+        plan.add_close(r).unwrap();
+        let pid = spawn_echo(&plan);
+        // SAFETY: both fds are open and owned by this test.
+        unsafe { libc::close(w) };
+        let mut buf = [0_u8; 16];
+        // SAFETY: `buf` is valid for 16 bytes.
+        let n = unsafe { libc::read(r, buf.as_mut_ptr().cast(), buf.len()) };
+        let mut st = 0;
+        // SAFETY: waiting on our own child; closing our own fd.
+        unsafe {
+            libc::waitpid(pid, &raw mut st, 0);
+            libc::close(r);
+        }
+        assert_eq!(n, 3);
+        assert_eq!(&buf[..3], b"hi\n");
+        assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0);
+    }
+
+    #[test]
+    fn setpgroup_attribute_puts_child_in_its_own_group() {
+        let mut plan = SpawnPlan::new().unwrap();
+        let flags = i16::try_from(libc::POSIX_SPAWN_SETPGROUP).unwrap();
+        plan.set_attr(flags, 0, &[], &[]).unwrap();
+        let pid = spawn_echo(&plan);
+        // SAFETY: querying/reaping our own child.
+        let pgid = unsafe { libc::getpgid(pid) };
+        let mut st = 0;
+        unsafe { libc::waitpid(pid, &raw mut st, 0) };
+        // The child may already be reaped-able (pgid -1) only if it exited and
+        // was collected; getpgid before waitpid sees it as a zombie.
+        assert_eq!(pgid, pid);
+    }
 }

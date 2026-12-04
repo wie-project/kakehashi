@@ -1,13 +1,13 @@
 # Architecture
 
-Kakehashi is a userspace translator: Darwin Mach-O **arm64 / arm64e** guests run **natively** on Linux aarch64 (no JIT). The runtime intervenes at syscalls, helpers, thread create/exit, and faults. Live `kh run` requires Linux aarch64. Parse and dry-load work on other hosts.
+Kakehashi is a userspace translator: Darwin Mach-O **arm64 / arm64e** guests run **natively** on Linux aarch64 (no JIT). The runtime intervenes at syscalls, helpers, thread create/exit, and faults. Live `kh run` requires Linux aarch64; the macOS build of `kh` only has `kh pack`, which bundles the system files for `kh import` on Linux.
 
 Clean-room: public Darwin headers, man pages, and traces only. No Darling, no XNU copy, no comment scrape from Apple headers. Rules: root [`AGENTS.md`](../AGENTS.md), [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Crate graph
 
 ```
-kh-cli (kakehashi)     run, bottle, install
+kh-cli (kakehashi)     run, bottle, import, install (Linux); pack (macOS)
         │
         ├── kh-loader  Mach-O parse, map, bind, LC_MAIN
         │
@@ -166,7 +166,7 @@ Guest mutex/cond: `KH_HELPER_PARK` / `WAKE`. Mutex 0/1/2 (wake if contended). Co
 
 ## Invariants
 
-Violations have caused MT SEGV / host corruption. Gate: `7zz a -mx=5 -mmt=4` and `t`.
+Violations have caused MT SEGV / host corruption. Gate: oracles `tlv` and `sigmisc` (`tools/oracle/replay-docker.sh`).
 
 1. 1:1 guest pthread ↔ host thread.
 2. Publish `KhThread.done` only from the host, after leaving the guest stack.
@@ -205,7 +205,7 @@ Violations have caused MT SEGV / host corruption. Gate: `7zz a -mx=5 -mmt=4` and
 | Unit + clippy | `cargo test/clippy --workspace --exclude kh-libsystem` |
 | libSystem | `clippy`/`build` `--target aarch64-apple-darwin`; `stage-libsystem.sh` |
 | Docker smoke | `./scripts/docker-smoke.sh` |
-| Multi-thread | `./scripts/docker-kh.sh 7zz --` `-mmt=4 -mx=5` then `t` |
+| Multi-thread | `./tools/oracle/replay-docker.sh tlv` and `sigmisc` |
 
 Guest output: host `.tmp/` or `KH_OUT` → `/Volumes/linux/out`.
 

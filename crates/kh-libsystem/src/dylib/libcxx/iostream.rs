@@ -692,8 +692,8 @@ fn ensure_soft_facet() {
         // Soft refcount-ish + plant table pointer in every pad word so
         // `__tab_` at +8/+16/+… still resolves (layout not frozen to one ABI).
         SOFT_FACET_OBJ.pad[0] = 1;
-        for i in 1..15 {
-            SOFT_FACET_OBJ.pad[i] = tab;
+        for slot in SOFT_FACET_OBJ.pad.iter_mut().take(15).skip(1) {
+            *slot = tab;
         }
         // Common: first field after vptr is table on some builds.
         SOFT_FACET_OBJ.pad[0] = tab;
@@ -1233,7 +1233,9 @@ pub(crate) unsafe extern "C" fn ios_base_init(this: *mut c_void, sb: *mut c_void
     unsafe {
         let base = this.cast::<u8>();
         // Scalars only — the caller already installed the vptr / VTT.
-        base.add(0x08).cast::<u32>().write(IOS_FMT_SKIPWS | IOS_FMT_DEC);
+        base.add(0x08)
+            .cast::<u32>()
+            .write(IOS_FMT_SKIPWS | IOS_FMT_DEC);
         base.add(0x10).cast::<isize>().write(6); // precision
         base.add(0x18).cast::<isize>().write(0); // width
         let state = if sb.is_null() { IOS_STATE_BADBIT } else { 0 };

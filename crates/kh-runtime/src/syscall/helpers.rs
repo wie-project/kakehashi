@@ -479,7 +479,8 @@ fn handle_dlsym(args: SyscallArgs) -> SyscallResult {
     // `libLTO` is linked into `ld` (bound `lto_*` imports). A second
     // `dlopen`/`dlsym` of the plugin APIs hangs under freestanding.
     // `otool-classic` only needs the LLVM C disassembler surface.
-    if crate::dyld_table::handle_basename_is(handle, "libLTO.dylib") && !is_llvm_c_disasm_symbol(&sym)
+    if crate::dyld_table::handle_basename_is(handle, "libLTO.dylib")
+        && !is_llvm_c_disasm_symbol(&sym)
     {
         tracing::debug!(sym = %sym, "dlsym: hide libLTO plugin symbol");
         return SyscallResult::ok(name, 0);
@@ -1278,8 +1279,6 @@ fn emit_char_class(bytes: &[u8], i: &mut usize, out: &mut String) {
         *i = i.saturating_add(1);
     }
 }
-
-
 
 fn handle_regcomp(args: SyscallArgs) -> SyscallResult {
     let name = "kh_regcomp";

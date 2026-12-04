@@ -13,7 +13,7 @@ use crate::mem::registry_check_range;
 use crate::process;
 
 use super::common::{
-    EBADF, EFAULT, EINVAL, ENOTTY, EPERM, SyscallArgs, SyscallResult, guest_read_i32, guest_write,
+    EBADF, EFAULT, ENOTTY, SyscallArgs, SyscallResult, guest_read_i32, guest_write,
     guest_write_u32, reg_as_i32,
 };
 use super::fd::guest_to_host_fd;
@@ -179,7 +179,7 @@ pub(crate) fn handle_ioctl(args: SyscallArgs) -> SyscallResult {
         (b't', 118) => ioctl_set_int(name, h, args.x2, libc::TIOCSPGRP),
         (b't', 94) => match host::tcdrain(h) {
             Ok(()) => SyscallResult::ok(name, 0),
-            Err(e) => SyscallResult::err(name, map_host_errno(e)),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
         },
         (b't', 16) => ioctl_flush(name, h, args.x2),
         (b't', 115) => ioctl_get_int(name, h, args.x2, libc::TIOCOUTQ),
@@ -206,7 +206,7 @@ fn ioctl_get_termios(name: &'static str, h: i32, buf: u64) -> SyscallResult {
     }
     let host_t = match host::tcgetattr(h) {
         Ok(t) => t,
-        Err(e) => return SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => return SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     };
     let darwin = host_to_darwin_termios(&host_t);
     guest_write(buf, &darwin.to_bytes());
@@ -224,7 +224,7 @@ fn ioctl_set_termios(name: &'static str, h: i32, buf: u64, actions: libc::c_int)
     let host_t = darwin_to_host_termios(&darwin);
     match host::tcsetattr(h, actions, &host_t) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -245,7 +245,7 @@ fn ioctl_get_winsize(name: &'static str, h: i32, buf: u64) -> SyscallResult {
             guest_write(buf, &raw);
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -262,7 +262,7 @@ fn ioctl_set_winsize(name: &'static str, h: i32, buf: u64) -> SyscallResult {
     };
     match host::tiocswinsz(h, &ws) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -275,7 +275,7 @@ fn ioctl_get_int(name: &'static str, h: i32, buf: u64, host_req: libc::c_ulong) 
             guest_write_u32(buf, u32::from_ne_bytes(v.to_ne_bytes()));
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -286,7 +286,7 @@ fn ioctl_set_int(name: &'static str, h: i32, buf: u64, host_req: libc::c_ulong) 
     let v = guest_read_i32(buf);
     match host::ioctl_set_int(h, host_req, v) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -305,7 +305,7 @@ fn ioctl_flush(name: &'static str, h: i32, buf: u64) -> SyscallResult {
     };
     match host::tcflush(h, host_q) {
         Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, map_host_errno(e)),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -344,22 +344,6 @@ fn u16_at(raw: &[u8], off: usize) -> Option<u16> {
     let mut le = [0_u8; 2];
     le.copy_from_slice(bytes);
     Some(u16::from_le_bytes(le))
-}
-
-fn map_host_errno(e: i32) -> i64 {
-    if e == libc::EBADF {
-        EBADF
-    } else if e == libc::EFAULT {
-        EFAULT
-    } else if e == libc::EINVAL {
-        EINVAL
-    } else if e == libc::ENOTTY {
-        ENOTTY
-    } else if e == libc::EPERM {
-        EPERM
-    } else {
-        ENOTTY
-    }
 }
 
 fn map_bits(src: u64, pairs: &[(u64, u64)]) -> u64 {

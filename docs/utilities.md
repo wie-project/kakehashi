@@ -2,28 +2,6 @@
 
 Darwin binaries under `kh` on Linux aarch64. Trace-first: implement only what the guest calls. Clean-room: [`AGENTS.md`](../AGENTS.md).
 
-## curl
-
-**Met** (G0–G5). Darwin `curl` via `kh install curl`.
-
-| Gate | Criteria | State |
-| --- | --- | --- |
-| G0 | bottle `/usr/local/bin/curl` | pass |
-| G1 | `kh run curl -- --version` | pass |
-| G3 | HTTP GET, exit 0 | pass (Docker + UTM) |
-| G4 | HTTPS GET (OpenSSL + bottle CA) | pass (Docker) |
-| G5 | UTM HTTP confirm | pass |
-
-```bash
-kh install curl
-kh run curl -- --version
-kh run curl -- -sS -o /Volumes/linux/out/body http://example.com/
-```
-
-Guest path: `/usr/local/bin/curl`. Optional `KAKEHASHI_CURL`. Scripts: `scripts/docker-kh.sh curl`, `scripts/docker-curl-options.sh`.
-
-OpenSSL may probe missing `/etc/ssl/openssl.cnf`; Security/CoreFoundation stay soft stubs. HTTPS uses bottle CA.
-
 ## git
 
 **Met** (G0–G8). Apple CLT `git` via `kh install xcode-tools`.
@@ -31,7 +9,7 @@ OpenSSL may probe missing `/etc/ssl/openssl.cnf`; Security/CoreFoundation stay s
 | Gate | Criteria | State |
 | --- | --- | --- |
 | G0 | CLT + `…/usr/bin/git` (public swscan) | pass |
-| G1 | `git --version` (`2.50.1 (Apple Git-155)`) | pass |
+| G1 | `git --version` (Apple Git) | pass |
 | G3 | local `init` / `add` / `commit` | pass |
 | G4 | HTTPS remotes (freestanding libcurl) | pass |
 | G5 | SSH via host OpenSSH bridge | pass |

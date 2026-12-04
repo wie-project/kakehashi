@@ -1,9 +1,3 @@
-> [!IMPORTANT]
-> Thank you everyone for supporting the project in the form of stars, but I will no longer be able to maintain the project.
-> Too many things to keep track of, the need to manually transfer macOS binaries, and most importantly, the lack of issues and PRs to understand what interests people — these are the reasons for ending it.
-> I don’t blame anyone, as I understand how hard it is to maintain such a project (which also uses AI in development). If someone is still interested in continuing to support the project through PRs, creating forks, or proposing ideas for new projects (which I don’t have right now) — I’ll be glad.
-> Thanks again for everything.
-
 # Kakehashi
 
 Userspace **macOS ARM64 → Linux aarch64** translation layer. CLI-first, no JIT, no instruction emulator.
@@ -13,13 +7,13 @@ It loads Darwin Mach-O binaries on Linux, maps a freestanding `libSystem`, trans
 | Feature / Target                   | Environment                                                        |
 | ---------------------------------- | ------------------------------------------------------------------ |
 | **Live execution (`kh run`)**      | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack) |
-| **Dry-load (`kh run --dry-load`)** | Any host (including macOS)                                         |
+| **System-file packer (`kh pack`)** | **macOS** (Apple Silicon, macOS 26+); the macOS build has only this command |
 | **Design docs**                    | [`docs/`](docs/README.md)                                          |
 
 ## Installation & Quick Start
 
 ```bash
-cargo install kakehashi
+cargo install kakehashi      # Linux aarch64: the full tool. macOS: only `kh pack` (see below)
 # Or from a checkout:
 cargo install --path crates/kh-cli --force
 ```
@@ -36,13 +30,19 @@ cargo install --path crates/kh-cli --force
 
    _Storage Constraint:_ Due to filesystem and path mechanics, the bottle **must reside on the host's internal system drive**. External drives, or non-native mount systems (e.g., exFAT) are strictly unsupported.
 
-2. **Manual Binaries Transfer:** Manually copy the following core system directories from your **macOS 26+** installation into the host bottle directory:
-   - `/bin` → `~/.local/share/kakehashi/bottle/bin/`
-   - `/sbin` → `~/.local/share/kakehashi/bottle/sbin/`
-   - `/usr/bin` → `~/.local/share/kakehashi/bottle/usr/bin/`
-   - `/usr/lib/zsh` → `~/.local/share/kakehashi/bottle/usr/lib/zsh/` (interactive `zsh`; `zle.so` and other modules. Check with `kh bottle status`.)
+2. **Moving the macOS system files:** The bottle needs `/bin`, `/sbin`, `/usr/bin` and `/usr/lib/zsh` from a **macOS 26+ Apple Silicon** Mac. Kakehashi packs and installs them for you:
 
-   _(Note: This base utility set—including `rm`, `zsh`, `codesign`—occupies ~256 MB uncompressed and is critical for runtime isolation. `/usr/lib/zsh` is ~1 MB extra. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem.)_
+   ```bash
+   # On the Mac (cargo install kakehashi builds only the packer there):
+   kh pack                      # → ~/Downloads/kakehashi-prefix-macos<version>-arm64.tar.gz (~80 MB)
+
+   # Copy the archive to the Linux aarch64 machine, then:
+   kh import kakehashi-prefix-macos<version>-arm64.tar.gz
+   ```
+
+   `kh import` asks to create the bottle when there is none (`--yes` skips the question), unpacks the trees into it and checks the result (`kh bottle status` shows the same). It also accepts a directory that already holds the trees. Re-running it is safe; existing files are replaced.
+
+   _(Notes: the set—including `rm`, `zsh`, `codesign`—is ~256 MB unpacked. `kh pack` skips files it cannot read (such as the execute-only `sudo`) and says so. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem. The archive contains Apple's own binaries: use it for your own machines and do not share it. Copying the four folders by hand into `~/.local/share/kakehashi/bottle/` works too.)_
 
 3. **Install Xcode Command Line Tools:** Once the base directories are staged, bootstrap the rest of the environment by running:
    ```bash
@@ -54,21 +54,7 @@ _Note: Guest execution uses host CWD. Guest `/Volumes/linux/…` maps directly t
 
 ## Verified Ecosystem (What Works)
 
-Verified on **Docker/Colima/OrbStack** and **UTM** (Linux aarch64). Guest code runs as native ARM64; the runtime only intervenes at syscalls, threads, and faults.
-
-### 7-Zip
-
-```bash
-kh run 7zz -- a demo.7z README.md
-kh run 7zz -- t demo.7z
-```
-
-### curl
-
-```bash
-kh run curl -- --version
-kh run curl -- -sS -o body http://example.com
-```
+Verified on **Docker/Colima/OrbStack** and **UTM** (Linux aarch64), from a clean machine: build `kh`, `kh import` the packed macOS files, `kh install xcode-tools` (Command Line Tools 27.2), then the tools below. Guest code runs as native ARM64; the runtime only intervenes at syscalls, threads, and faults.
 
 ### Apple git (CLT)
 
@@ -86,13 +72,13 @@ kh run clang -- -c hello.c -o hello.o
 
 ### Not Claimed Yet
 
-Full curl feature surface, real Apple Security.framework, git LFS/svn, GUI, codesign, full macOS app stack. Nested `clang`/`ld` processes pay a process-start tax, not a correctness gap.
+The C++ standard library (libc++), parts of the user/ACL database that `ls -l` uses, full curl feature surface, real Apple Security.framework, git LFS/svn, GUI, codesign, full macOS app stack. Nested `clang`/`ld` processes pay a process-start tax, not a correctness gap.
 
 ## Reference Hardware & Configuration
 
 The project is explicitly tested and verified stable using the following environment setup:
 
-- **Build Host (Compiling `kh-libsystem`):** MacBook Pro M1 (2020), 8 GB RAM / 256 GB SSD, running **macOS 26.6.1**.
+- **Build Host (Compiling `kh-libsystem`):** MacBook Pro M1 (2020), 8 GB RAM / 256 GB SSD, running **macOS 26.6.2**.
 - **Test Host (Running `kh run`):** **Ubuntu 26.04 live-server (arm64)** inside UTM on the same M1 Mac host.
 
 ## How it Works
@@ -124,7 +110,7 @@ crates/kh-libsystem/src/
 
 ## Requirements
 
-- **Rust 1.95+**
+- **Rust 1.98+**
 - **Linux aarch64** for live `kh run`
 - **Page sizes:** 4 KiB and 16 KiB (Asahi-class)
 
@@ -132,7 +118,7 @@ crates/kh-libsystem/src/
 
 Guest code runs **natively**. Cost is boundary × crossings (TLS, alt stack, NEON, dispatch), not an emulator.
 
-Multi-file `7zz` runs at approximately **×1.24** vs native Linux `7zz`. Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal. See [`docs/roadmap.md`](docs/roadmap.md).
+Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## License
 
