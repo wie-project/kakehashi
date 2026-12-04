@@ -166,9 +166,20 @@ pub(crate) fn encode(set: Set, wc: i32, out: &mut [u8; 4]) -> Option<usize> {
     } else if w < 0x100_0000 {
         (3, [0, (w >> 16) as u8, (w >> 8) as u8, w as u8])
     } else if set == Set::Gb18030 && w >> 24 != 0 {
-        (4, [((w >> 24) as u8) | 0x80, (w >> 16) as u8, (w >> 8) as u8, w as u8])
+        (
+            4,
+            [
+                ((w >> 24) as u8) | 0x80,
+                (w >> 16) as u8,
+                (w >> 8) as u8,
+                w as u8,
+            ],
+        )
     } else {
-        (4, [(w >> 24) as u8, (w >> 16) as u8, (w >> 8) as u8, w as u8])
+        (
+            4,
+            [(w >> 24) as u8, (w >> 16) as u8, (w >> 8) as u8, w as u8],
+        )
     };
     let slice = bytes.get(4 - len..)?;
     // Big5, Shift-JIS and GBK are lax: `wcrtomb` never fails and only looks at
@@ -176,7 +187,13 @@ pub(crate) fn encode(set: Set, wc: i32, out: &mut [u8; 4]) -> Option<usize> {
     if matches!(set, Set::Big5 | Set::Sjis | Set::Gbk) {
         let lo16 = w & 0xffff;
         let (hi, lo) = ((lo16 >> 8) as u8, lo16 as u8);
-        let two = if set == Set::Sjis && wc >= 0 { hi != 0 && lo16 != 0x100 } else if set == Set::Sjis { hi >= 0x81 } else { hi >= 0x80 };
+        let two = if set == Set::Sjis && wc >= 0 {
+            hi != 0 && lo16 != 0x100
+        } else if set == Set::Sjis {
+            false
+        } else {
+            hi >= 0x80
+        };
         if two {
             *out.first_mut()? = hi;
             *out.get_mut(1)? = lo;
@@ -227,5 +244,8 @@ pub(crate) fn from_charset(name: &[u8]) -> Option<(Set, &'static [u8])> {
     if name == b"GB18030" {
         return Some((Set::Gb18030, b"GB18030\0"));
     }
-    table.iter().find(|(n, ..)| *n == name).map(|&(_, s, c)| (s, c))
+    table
+        .iter()
+        .find(|(n, ..)| *n == name)
+        .map(|&(_, s, c)| (s, c))
 }

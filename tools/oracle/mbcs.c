@@ -50,6 +50,13 @@ static void sweep(const char *loc) {
     unsigned long x = ((unsigned long)hi << 24) | (m << 16) | (lo << 8) | 0x30;
     memset(&st, 0, sizeof st); size_t r = wcrtomb(o, (wchar_t)x, &st); mix(r); if (r < 8) for (size_t i = 0; i < r; i++) mix((unsigned char)o[i]); }
   printf(", \"hash\": \"%016llx\"", h); end();
+  /* wchar_t values with the top bit set */
+  snprintf(name, sizeof name, "encneg_%s", loc); begin(name);
+  h = 1469598103934665603ULL;
+  for (unsigned hi = 128; hi < 256; hi++) for (unsigned m = 0; m < 256; m += 3) for (unsigned lo = 0; lo < 256; lo += 1) {
+    unsigned long x = ((unsigned long)hi << 24) | (m << 16) | (lo << 8) | (m ^ lo);
+    memset(&st, 0, sizeof st); size_t r = wcrtomb(o, (wchar_t)x, &st); mix(r); if (r < 8) for (size_t i = 0; i < r; i++) mix((unsigned char)o[i]); }
+  printf(", \"hash\": \"%016llx\"", h); end();
 }
 
 static void samples(const char *loc) {

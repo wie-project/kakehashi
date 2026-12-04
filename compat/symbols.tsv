@@ -260,7 +260,7 @@ ___darwin_check_fd_set_overflow	unreviewed
 ___dynamic_cast	unreviewed		
 ___error	unreviewed		
 ___gxx_personality_v0	unreviewed		
-___maskrune	unreviewed		
+___maskrune	real	man:maskrune(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 ___mb_cur_max	unreviewed		
 ___memcpy_chk	unreviewed		
 ___memmove_chk	unreviewed		
@@ -280,8 +280,8 @@ ___strcpy_chk	unreviewed
 ___strlcpy_chk	unreviewed		
 ___strncpy_chk	unreviewed		
 ___swbuf	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
-___tolower	unreviewed		
-___toupper	unreviewed		
+___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
+___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___vsprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 __dispatch_queue_attr_concurrent	unreviewed		
@@ -395,6 +395,7 @@ _deflateInit_	unreviewed
 _deflateReset	unreviewed		
 _deflateSetHeader	unreviewed		
 _difftime	unreviewed		
+_digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _dirfd	unreviewed		
 _dirname	unreviewed		
 _dirname_r	unreviewed		
@@ -555,23 +556,35 @@ _inflateInit2_	unreviewed
 _inflateInit_	unreviewed		
 _inflateReset	unreviewed		
 _ioctl	unreviewed		
+_isalnum	real	man:isalnum(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isalpha	real	man:isalpha(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isascii	real	man:isascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isatty	unreviewed		
-_isdigit	unreviewed		
-_isspace	unreviewed		
-_isupper	unreviewed		
-_iswalnum	unreviewed		
-_iswalpha	unreviewed		
-_iswblank	unreviewed		
-_iswcntrl	unreviewed		
-_iswctype	unreviewed		
-_iswdigit	unreviewed		
-_iswgraph	unreviewed		
-_iswlower	unreviewed		
-_iswprint	unreviewed		
-_iswpunct	unreviewed		
-_iswspace	unreviewed		
-_iswupper	unreviewed		
-_iswxdigit	unreviewed		
+_isblank	real	man:isblank(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_iscntrl	real	man:iscntrl(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isdigit	real	man:isdigit(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isgraph	real	man:isgraph(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_ishexnumber	real	man:ishexnumber(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_islower	real	man:islower(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isnumber	real	man:isnumber(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isprint	real	man:isprint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_ispunct	real	man:ispunct(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isspace	real	man:isspace(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_isupper	real	man:isupper(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_iswalnum	real	man:iswalnum(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswalpha	real	man:iswalpha(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswblank	real	man:iswblank(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswcntrl	real	man:iswcntrl(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswctype	real	man:iswctype(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswdigit	real	man:iswdigit(3); oracle:ctype. ASCII only in every locale, as on macOS	oracle:ctype
+_iswgraph	real	man:iswgraph(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswlower	real	man:iswlower(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswprint	real	man:iswprint(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswpunct	real	man:iswpunct(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswspace	real	man:iswspace(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswupper	real	man:iswupper(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_iswxdigit	real	man:iswxdigit(3); oracle:ctype. ASCII only in every locale, as on macOS	oracle:ctype
+_isxdigit	real	man:isxdigit(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _kCFTypeArrayCallBacks	unreviewed		
 _kdebug_is_enabled	soft-stub	always off	
 _kdebug_trace	soft-stub	soft success	
@@ -904,10 +917,12 @@ _times	unreviewed
 _timespec_get	unreviewed		
 _tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen "w+"	oracle:errmsg
 _tmpnam	partial	man:tmpnam(3); oracle:errmsg. Name under /var/tmp/tmp.XXXXXX (static buffer when null)	oracle:errmsg
-_tolower	unreviewed		
-_towctrans	unreviewed		
-_towlower	unreviewed		
-_towupper	unreviewed		
+_toascii	real	man:toascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_tolower	real	man:tolower(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_toupper	real	man:toupper(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
+_towctrans	real	man:towctrans(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_towlower	real	man:towlower(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_towupper	real	man:towupper(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _tputs	unreviewed		
 _truncate	unreviewed		
 _ttyname	unreviewed		
@@ -952,7 +967,7 @@ _waitpid	unreviewed
 _warn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
-_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
+_wcrtomb	real	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); oracle:mbcs	oracle:wide
 _wcscat	unreviewed		
 _wcschr	unreviewed		
 _wcscmp	unreviewed		
@@ -963,13 +978,13 @@ _wcsncmp	unreviewed
 _wcsncpy	unreviewed		
 _wcsrchr	unreviewed		
 _wcsstr	unreviewed		
-_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
+_wcstombs	real	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); oracle:mbcs	oracle:wide
 _wcswidth	unreviewed		
 _wctob	unreviewed		
 _wctomb	unreviewed		
-_wctrans	unreviewed		
-_wctype	unreviewed		
-_wcwidth	unreviewed		
+_wctrans	real	man:wctrans(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_wctype	real	man:wctype(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
+_wcwidth	real	man:wcwidth(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _wmemchr	unreviewed		
 _wmemcmp	unreviewed		
 _wmemcpy	unreviewed		

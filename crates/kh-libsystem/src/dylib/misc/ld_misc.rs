@@ -146,19 +146,6 @@ pub(crate) unsafe extern "C" fn mkpath_np(path: *const c_char, mode: u16) -> c_i
     0
 }
 
-/// `___tolower` (ASCII).
-#[unsafe(export_name = "__tolower")]
-pub(crate) unsafe extern "C" fn __tolower(c: c_int) -> c_int {
-    let upper_a = c_int::from(b'A');
-    let upper_z = c_int::from(b'Z');
-    let lower_a = c_int::from(b'a');
-    if (upper_a..=upper_z).contains(&c) {
-        c.wrapping_sub(upper_a).wrapping_add(lower_a)
-    } else {
-        c
-    }
-}
-
 /// `pthread_attr_setstacksize` soft success.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_attr_setstacksize(

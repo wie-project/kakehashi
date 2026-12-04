@@ -179,6 +179,8 @@ fn cstr_len(b: &[u8]) -> usize {
 struct Resolved {
     ctype: Ctype,
     mbset: u8,
+    /// `wide_ctype` group.
+    group: usize,
     /// `nl_langinfo(CODESET)`, NUL-terminated.
     codeset: &'static [u8],
     mon: usize,
@@ -193,6 +195,7 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
         return Some(Resolved {
             ctype: Ctype::Byte,
             mbset: 0,
+            group: super::wide_ctype::group_for(b"C"),
             codeset: b"US-ASCII\0",
             mon: NONE,
             info: NONE,
@@ -211,6 +214,7 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
                 return Some(Resolved {
                     ctype: Ctype::Multi,
                     mbset: mbset_id(set),
+                    group: super::wide_ctype::group_for(name),
                     codeset,
                     mon: *mon,
                     info: *info,
@@ -225,6 +229,7 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
     Some(Resolved {
         ctype,
         mbset: 0,
+        group: super::wide_ctype::group_for(name),
         codeset,
         mon: *mon,
         info: *info,
@@ -453,6 +458,7 @@ fn apply(category: usize, name: &[u8], r: &Resolved) {
     if category == LC_CTYPE as usize {
         CTYPE.store(r.ctype as u8, Ordering::Relaxed);
         MBSET.store(r.mbset, Ordering::Relaxed);
+        super::wide_ctype::set_group(r.group);
         CODESET.store(r.codeset.len(), Ordering::Relaxed);
         CODESET_PTR.store(r.codeset.as_ptr().cast_mut(), Ordering::Relaxed);
         // SAFETY: plain int the guest reads as `MB_CUR_MAX`.

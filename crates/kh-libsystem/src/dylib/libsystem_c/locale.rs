@@ -221,30 +221,7 @@ const _: () = assert!(core::mem::offset_of!(RuneLocale, maplower) == 1084);
 const _: () = assert!(core::mem::offset_of!(RuneLocale, runetype_ext) == 3136);
 
 fn rune_bits(c: c_int) -> u32 {
-    if c < 0 {
-        return 0;
-    }
-    let idx = usize::try_from(c.cast_unsigned()).unwrap_or(usize::MAX);
-    if let Some(bits) = DEFAULT_RUNE_LOCALE.runetype.get(idx).copied() {
-        return bits;
-    }
-    let mut f = 0_u32;
-    if utf8::is_print(c) {
-        f |= CTYPE_R | CTYPE_G;
-    }
-    if utf8::is_alpha(c) {
-        f |= CTYPE_A;
-        if utf8::to_lower(c) != c {
-            f |= CTYPE_U;
-        }
-        if utf8::to_upper(c) != c {
-            f |= CTYPE_L;
-        }
-    }
-    if utf8::is_digit(c) {
-        f |= CTYPE_D | CTYPE_X;
-    }
-    f
+    super::wide_ctype::flags(c)
 }
 
 /// Darwin `___maskrune` → nlist `___maskrune` (ctype backend).
@@ -756,7 +733,8 @@ pub(crate) unsafe extern "C" fn iswcntrl(wc: Wchar) -> c_int {
 /// C `iswdigit` → nlist `_iswdigit`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswdigit(wc: Wchar) -> c_int {
-    unsafe { __maskrune(wc, usize::try_from(CTYPE_D).unwrap_or(0)) }
+    // ASCII digits only, in every locale (unlike `iswctype(.., "digit")`).
+    c_int::from((0x30..=0x39).contains(&wc))
 }
 
 /// C `iswgraph` → nlist `_iswgraph`.
@@ -774,7 +752,7 @@ pub(crate) unsafe extern "C" fn iswlower(wc: Wchar) -> c_int {
 /// C `iswprint` → nlist `_iswprint`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswprint(wc: Wchar) -> c_int {
-    c_int::from(utf8::is_print(wc))
+    unsafe { __maskrune(wc, usize::try_from(CTYPE_R).unwrap_or(0)) }
 }
 
 /// C `iswpunct` → nlist `_iswpunct`.
@@ -798,19 +776,21 @@ pub(crate) unsafe extern "C" fn iswupper(wc: Wchar) -> c_int {
 /// C `iswxdigit` → nlist `_iswxdigit`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn iswxdigit(wc: Wchar) -> c_int {
-    unsafe { __maskrune(wc, usize::try_from(CTYPE_X).unwrap_or(0)) }
+    c_int::from(
+        (0x30..=0x39).contains(&wc) || (0x41..=0x46).contains(&wc) || (0x61..=0x66).contains(&wc),
+    )
 }
 
 /// C `towlower` → nlist `_towlower`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towlower(wc: Wchar) -> Wchar {
-    utf8::to_lower(wc)
+    super::wide_ctype::lower(wc)
 }
 
 /// C `towupper` → nlist `_towupper`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towupper(wc: Wchar) -> Wchar {
-    utf8::to_upper(wc)
+    super::wide_ctype::upper(wc)
 }
 
 /// C `wctrans` → nlist `_wctrans`.
@@ -884,7 +864,7 @@ pub(crate) unsafe extern "C" fn ungetwc(wc: Wchar, stream: *mut c_void) -> Wchar
 /// C `wcwidth` → nlist `_wcwidth`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcwidth(wc: Wchar) -> c_int {
-    utf8::width(wc)
+    super::wide_ctype::width(wc)
 }
 
 /// C `wcswidth` → nlist `_wcswidth`.
@@ -931,9 +911,9 @@ pub(crate) unsafe extern "C" fn nextwctype(wc: Wchar, charclass: Wctype) -> Wcha
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn towctrans(wc: Wchar, desc: usize) -> Wchar {
     if desc == WCTRANS_TOLOWER {
-        unsafe { towlower(wc) }
+        super::wide_ctype::trans_lower(wc)
     } else if desc == WCTRANS_TOUPPER {
-        unsafe { towupper(wc) }
+        super::wide_ctype::trans_upper(wc)
     } else {
         wc
     }

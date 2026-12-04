@@ -7,19 +7,6 @@ use crate::dylib::libsystem_c::stdio::{memcpy, memmove};
 /// Darwin `wchar_t` is 32-bit on arm64.
 type Wchar = i32;
 
-/// `___toupper` (ASCII) → nlist `___toupper`.
-#[unsafe(export_name = "__toupper")]
-pub(crate) unsafe extern "C" fn __toupper(c: c_int) -> c_int {
-    let lower_a = c_int::from(b'a');
-    let lower_z = c_int::from(b'z');
-    let upper_a = c_int::from(b'A');
-    if (lower_a..=lower_z).contains(&c) {
-        c.wrapping_sub(lower_a).wrapping_add(upper_a)
-    } else {
-        c
-    }
-}
-
 /// C `memcmp` → nlist `_memcmp`.
 ///
 /// **Null handling:** `nbytes == 0` is equal (POSIX). If `nbytes > 0` and either
@@ -1001,49 +988,6 @@ pub(crate) unsafe extern "C" fn atoi(s: *const c_char) -> c_int {
     }
 }
 
-/// C `isdigit` → nlist `_isdigit`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isdigit(c: c_int) -> c_int {
-    let u = c.cast_unsigned();
-    c_int::from((u >= u32::from(b'0')) && (u <= u32::from(b'9')))
-}
-
-/// C `isspace` → nlist `_isspace`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isspace(c: c_int) -> c_int {
-    if c < 0 {
-        return 0;
-    }
-    let u = c.cast_unsigned();
-    c_int::from(
-        u == u32::from(b' ')
-            || u == u32::from(b'\t')
-            || u == u32::from(b'\n')
-            || u == u32::from(b'\r')
-            || u == u32::from(b'\x0b')
-            || u == u32::from(b'\x0c'),
-    )
-}
-
-/// C `isupper` → nlist `_isupper`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn isupper(c: c_int) -> c_int {
-    let u = c.cast_unsigned();
-    c_int::from((u >= u32::from(b'A')) && (u <= u32::from(b'Z')))
-}
-
-/// C `tolower` → nlist `_tolower`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn tolower(c: c_int) -> c_int {
-    let upper_a = c_int::from(b'A');
-    let upper_z = c_int::from(b'Z');
-    if (upper_a..=upper_z).contains(&c) {
-        c.wrapping_sub(upper_a).wrapping_add(c_int::from(b'a'))
-    } else {
-        c
-    }
-}
-
 /// C `strcasecmp` → nlist `_strcasecmp`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strcasecmp(s1: *const c_char, s2: *const c_char) -> c_int {
@@ -1054,8 +998,8 @@ pub(crate) unsafe extern "C" fn strcasecmp(s1: *const c_char, s2: *const c_char)
         let mut left = s1;
         let mut right = s2;
         loop {
-            let a = tolower(c_int::from(left.read().cast_unsigned()));
-            let b = tolower(c_int::from(right.read().cast_unsigned()));
+            let a = super::ctype_narrow::tolower(c_int::from(left.read().cast_unsigned()));
+            let b = super::ctype_narrow::tolower(c_int::from(right.read().cast_unsigned()));
             if a != b {
                 return a.wrapping_sub(b);
             }
@@ -1081,8 +1025,8 @@ pub(crate) unsafe extern "C" fn strncasecmp(
     unsafe {
         let mut i = 0_usize;
         while i < n {
-            let a = tolower(c_int::from(s1.add(i).read().cast_unsigned()));
-            let b = tolower(c_int::from(s2.add(i).read().cast_unsigned()));
+            let a = super::ctype_narrow::tolower(c_int::from(s1.add(i).read().cast_unsigned()));
+            let b = super::ctype_narrow::tolower(c_int::from(s2.add(i).read().cast_unsigned()));
             if a != b {
                 return a.wrapping_sub(b);
             }
@@ -1203,7 +1147,7 @@ unsafe fn strto_i64(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> i6
                 }
                 return 0;
             }
-            if isspace(c_int::from(b)) != 0 {
+            if super::ctype_narrow::isspace(c_int::from(b)) != 0 {
                 p = p.add(1);
                 continue;
             }
