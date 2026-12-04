@@ -60,7 +60,7 @@ struct GuestTls {
     host_tpidr: u64,
     /// Host-written hypercall alt stack top.
     alt_top: u64,
-    /// Heap array of [`MAX_KEYS`] `AtomicUsize` TSD values for this thread.
+    /// Heap array of `2 * MAX_KEYS` `AtomicUsize` (generation, value) TSD pairs for this thread.
     /// Null until first `pthread_setspecific` / lazy ensure (main thread).
     tsd_vals: *mut AtomicUsize,
     /// `sigaltstack` base / size / Darwin flags (`@ 48 / 56 / 64`); read by
@@ -904,19 +904,35 @@ pub(crate) unsafe extern "C" fn pthread_cond_signal(cond: *mut c_void) -> c_int 
 // produced intermittent guest SIGSEGV in `_async_thrdd_item_process` (bad
 // `thrdq_item.item`, often shaped `(aslr_tag << 32) | 0xb`).
 
-const MAX_KEYS: usize = 64;
-/// Next key id (1..=MAX_KEYS). Key 0 is invalid / deleted.
-static NEXT_KEY: AtomicUsize = AtomicUsize::new(1);
+/// Keys the guest can hold at once (Darwin: 510, numbered from [`KEY_BASE`]).
+const MAX_KEYS: usize = 510;
+/// First user key number; lower numbers belong to the system.
+const KEY_BASE: usize = 258;
 /// Destructor address per key (0 = none), run at thread exit.
 static KEY_DTOR: [AtomicUsize; MAX_KEYS] = [const { AtomicUsize::new(0) }; MAX_KEYS];
 static KEY_LIVE: [AtomicBool; MAX_KEYS] = [const { AtomicBool::new(false) }; MAX_KEYS];
+/// Bumped when a key is created: a thread's value from an earlier life of the
+/// same number is dropped on first use.
+static KEY_GEN: [AtomicUsize; MAX_KEYS] = [const { AtomicUsize::new(0) }; MAX_KEYS];
 /// Fallback when guest TLS is missing (early boot / no TPIDR). Not used once
 /// each thread has `GuestTls.tsd_vals`.
 static TSD_FALLBACK: [AtomicUsize; MAX_KEYS] = [const { AtomicUsize::new(0) }; MAX_KEYS];
 
+/// Slot index of a live-or-dead key number, `None` outside the user range.
+fn key_idx(key: core::ffi::c_ulong) -> Option<usize> {
+    let k = usize::try_from(key).ok()?;
+    let idx = k.checked_sub(KEY_BASE)?;
+    (idx < MAX_KEYS).then_some(idx)
+}
+
+fn key_is_live(idx: usize) -> bool {
+    KEY_LIVE.get(idx).is_some_and(|s| s.load(Ordering::Acquire))
+}
+
 #[inline]
 fn tsd_array_bytes() -> usize {
-    core::mem::size_of::<AtomicUsize>().saturating_mul(MAX_KEYS)
+    // (generation, value) per key.
+    core::mem::size_of::<AtomicUsize>().saturating_mul(MAX_KEYS.saturating_mul(2))
 }
 
 /// Allocate and zero a per-thread TSD value array.
@@ -1004,98 +1020,94 @@ fn tsd_value_slot(idx: usize) -> Option<&'static AtomicUsize> {
     }
     let base = ensure_thread_tsd_vals();
     if !base.is_null() {
-        // SAFETY: array of MAX_KEYS; idx checked; lives until thread join.
-        return Some(unsafe { &*base.add(idx) });
+        let gen_now = KEY_GEN.get(idx).map_or(0, |g| g.load(Ordering::Acquire));
+        // SAFETY: array of 2 * MAX_KEYS; idx checked; lives until thread join.
+        let pair = idx.saturating_mul(2);
+        let (gen_slot, val) = unsafe { (&*base.add(pair), &*base.add(pair.saturating_add(1))) };
+        if gen_slot.load(Ordering::Relaxed) != gen_now {
+            // The key number was reused since this thread last used it.
+            val.store(0, Ordering::Relaxed);
+            gen_slot.store(gen_now, Ordering::Relaxed);
+        }
+        return Some(val);
     }
     TSD_FALLBACK.get(idx)
 }
 
-/// C `pthread_key_create` → nlist `_pthread_key_create`.
+/// C `pthread_key_create` → nlist `_pthread_key_create`: the lowest free key
+/// number, from 258.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_key_create(
-    key: *mut c_int,
+    key: *mut core::ffi::c_ulong,
     destructor: Option<unsafe extern "C" fn(*mut c_void)>,
 ) -> c_int {
     if key.is_null() {
         return EINVAL;
     }
-    for _ in 0..MAX_KEYS {
-        let id = NEXT_KEY.fetch_add(1, Ordering::Relaxed);
-        if id == 0 || id > MAX_KEYS {
-            NEXT_KEY.store(1, Ordering::Relaxed);
+    for idx in 0..MAX_KEYS {
+        let Some(slot) = KEY_LIVE.get(idx) else {
+            continue;
+        };
+        if slot
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
             continue;
         }
-        let idx = id.saturating_sub(1);
-        if let Some(slot) = KEY_LIVE.get(idx)
-            && slot
-                .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-        {
-            if let Some(d) = KEY_DTOR.get(idx) {
-                d.store(destructor.map_or(0, dtor_addr), Ordering::Release);
-            }
-            // Clear fallback slot; per-thread arrays start zeroed on alloc.
-            if let Some(v) = TSD_FALLBACK.get(idx) {
-                v.store(0, Ordering::Relaxed);
-            }
-            // SAFETY: caller provided writable key out-param.
-            unsafe {
-                *key = c_int::try_from(id).unwrap_or(0);
-            }
-            return 0;
+        if let Some(d) = KEY_DTOR.get(idx) {
+            d.store(destructor.map_or(0, dtor_addr), Ordering::Release);
         }
+        if let Some(g) = KEY_GEN.get(idx) {
+            g.fetch_add(1, Ordering::AcqRel);
+        }
+        if let Some(v) = TSD_FALLBACK.get(idx) {
+            v.store(0, Ordering::Relaxed);
+        }
+        // SAFETY: caller provided a writable `pthread_key_t`.
+        unsafe { *key = core::ffi::c_ulong::try_from(idx.saturating_add(KEY_BASE)).unwrap_or(0) };
+        return 0;
     }
     EAGAIN
 }
 
 /// C `pthread_key_delete` → nlist `_pthread_key_delete`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_key_delete(key: c_int) -> c_int {
-    let id = usize::try_from(key).unwrap_or(0);
-    if id == 0 || id > MAX_KEYS {
+pub(crate) unsafe extern "C" fn pthread_key_delete(key: core::ffi::c_ulong) -> c_int {
+    let Some(idx) = key_idx(key) else {
         return EINVAL;
-    }
-    let idx = id.saturating_sub(1);
-    if let Some(slot) = KEY_LIVE.get(idx) {
-        slot.store(false, Ordering::Release);
+    };
+    let was_live = KEY_LIVE
+        .get(idx)
+        .is_some_and(|s| s.swap(false, Ordering::AcqRel));
+    if !was_live {
+        return EINVAL;
     }
     if let Some(d) = KEY_DTOR.get(idx) {
         d.store(0, Ordering::Release);
     }
-    if let Some(v) = TSD_FALLBACK.get(idx) {
-        v.store(0, Ordering::Relaxed);
-    }
-    // Per-thread slots for this key are left as-is; next create reuses the
-    // key id only after live=false, and getspecific rejects dead keys.
+    // Per-thread values are dropped lazily through `KEY_GEN` on reuse.
     0
 }
 
 /// C `pthread_getspecific` → nlist `_pthread_getspecific`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_getspecific(key: c_int) -> *mut c_void {
-    let id = usize::try_from(key).unwrap_or(0);
-    if id == 0 || id > MAX_KEYS {
+pub(crate) unsafe extern "C" fn pthread_getspecific(key: core::ffi::c_ulong) -> *mut c_void {
+    let Some(idx) = key_idx(key).filter(|&i| key_is_live(i)) else {
         return core::ptr::null_mut();
-    }
-    let idx = id.saturating_sub(1);
-    if !KEY_LIVE.get(idx).is_some_and(|s| s.load(Ordering::Acquire)) {
-        return core::ptr::null_mut();
-    }
+    };
     let val = tsd_value_slot(idx).map_or(0, |v| v.load(Ordering::Acquire));
     core::ptr::with_exposed_provenance_mut(val)
 }
 
 /// C `pthread_setspecific` → nlist `_pthread_setspecific`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_setspecific(key: c_int, value: *const c_void) -> c_int {
-    let id = usize::try_from(key).unwrap_or(0);
-    if id == 0 || id > MAX_KEYS {
+pub(crate) unsafe extern "C" fn pthread_setspecific(
+    key: core::ffi::c_ulong,
+    value: *const c_void,
+) -> c_int {
+    let Some(idx) = key_idx(key).filter(|&i| key_is_live(i)) else {
         return EINVAL;
-    }
-    let idx = id.saturating_sub(1);
-    if !KEY_LIVE.get(idx).is_some_and(|s| s.load(Ordering::Acquire)) {
-        return EINVAL;
-    }
+    };
     let Some(slot) = tsd_value_slot(idx) else {
         return ENOMEM;
     };

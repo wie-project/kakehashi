@@ -749,10 +749,10 @@ _pthread_equal	unreviewed
 _pthread_exit	real	man:pthread_exit(3); oracle:tlv. Ends only the calling thread (result reaches pthread_join); main thread: exit(0) after destructors	oracle:tlv
 _pthread_get_stackaddr_np	unreviewed		
 _pthread_get_stacksize_np	unreviewed		
-_pthread_getspecific	unreviewed		
+_pthread_getspecific	real	man:pthread_getspecific(3); oracle:tmpkey. Per-thread values; NULL for invalid or deleted keys	oracle:tmpkey
 _pthread_join	unreviewed		
-_pthread_key_create	partial	man:pthread_key_create(3); oracle:tlv. Destructors run at thread exit (4 rounds, after thread-locals); the main thread does not run them at exit; 64 keys	oracle:tlv
-_pthread_key_delete	unreviewed		
+_pthread_key_create	real	man:pthread_key_create(3); oracle:tmpkey,tlv. Keys 258..767 (510), lowest free number first, EAGAIN when full; destructors at thread exit (4 rounds)	oracle:tmpkey,tlv
+_pthread_key_delete	real	man:pthread_key_delete(3); oracle:tmpkey. EINVAL for unknown or already deleted keys; destructors are not run; reused numbers start at NULL in every thread	oracle:tmpkey
 _pthread_kill	real	man:pthread_kill(3); oracle:sigfault, oracle:sigmisc. Any thread of the process (tgkill); the handler runs on the target, a signal blocked there stays pending until unblocked; ESRCH for a thread that is gone	oracle:sigmisc
 _pthread_mutex_destroy	unreviewed		
 _pthread_mutex_init	unreviewed		
@@ -772,7 +772,7 @@ _pthread_self	unreviewed
 _pthread_setcancelstate	unreviewed		
 _pthread_setcanceltype	unreviewed		
 _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
-_pthread_setspecific	unreviewed		
+_pthread_setspecific	real	man:pthread_setspecific(3); oracle:tmpkey. EINVAL for unknown or deleted keys	oracle:tmpkey
 _pthread_sigmask	real	man:pthread_sigmask(3); oracle:sigmisc. Returns the error number and leaves errno alone	oracle:sigmisc
 _pthread_threadid_np	unreviewed		
 _putc	real	oracle:stdioalias, oracle:stdiobuf. function form; EBADF on a read-only stream	oracle:stdioalias
@@ -914,7 +914,7 @@ _tcgetattr	unreviewed
 _tcgetpgrp	unreviewed		
 _tcsetattr	unreviewed		
 _tcsetpgrp	unreviewed		
-_tempnam	partial	man:tempnam(3); oracle:errmsg. dir argument, then $TMPDIR, then /var/tmp	oracle:errmsg
+_tempnam	real	man:tempnam(3); oracle:tmpkey,errmsg. dir if a writable directory, else /var/tmp, else /tmp ($TMPDIR is ignored); null prefix is "tmp."	oracle:tmpkey,errmsg
 _tgetent	unreviewed		
 _tgetflag	unreviewed		
 _tgetnum	unreviewed		
@@ -924,7 +924,7 @@ _time	unreviewed
 _times	unreviewed		
 _timespec_get	unreviewed		
 _tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen "w+"	oracle:errmsg
-_tmpnam	partial	man:tmpnam(3); oracle:errmsg. Name under /var/tmp/tmp.XXXXXX (static buffer when null)	oracle:errmsg
+_tmpnam	real	man:tmpnam(3); oracle:tmpkey,errmsg. /var/tmp/tmp.<n>.XXXXXX with a per-process counter; static buffer when null	oracle:tmpkey,errmsg
 _toascii	real	man:toascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _tolower	real	man:tolower(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _toupper	real	man:toupper(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype

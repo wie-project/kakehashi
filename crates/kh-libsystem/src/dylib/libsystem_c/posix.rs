@@ -212,9 +212,6 @@ pub(crate) unsafe extern "C" fn mktemp(template: *mut c_char) -> *mut c_char {
     core::ptr::null_mut()
 }
 
-/// `P_tmpdir` on Darwin.
-const P_TMPDIR: &[u8] = b"/var/tmp\0";
-
 /// C `tmpfile` → nlist `_tmpfile`: an anonymous `w+` file (created with mode
 /// 0600 and unlinked at once).
 #[unsafe(no_mangle)]
@@ -236,49 +233,90 @@ pub(crate) unsafe extern "C" fn tmpfile() -> *mut c_void {
     core::ptr::null_mut()
 }
 
-/// C `tmpnam` → nlist `_tmpnam`: a fresh name under `P_tmpdir` (static buffer
-/// when `buf` is null).
+/// C `tmpnam` → nlist `_tmpnam`: `/var/tmp/tmp.<n>.XXXXXX` with a per-process
+/// counter `<n>` that starts at 0 (static buffer when `buf` is null).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tmpnam(buf: *mut c_char) -> *mut c_char {
     static mut STATIC: [u8; 1024] = [0; 1024];
+    static COUNTER: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
     let out = if buf.is_null() {
         core::ptr::addr_of_mut!(STATIC).cast::<c_char>()
     } else {
         buf
     };
-    let tpl = b"/var/tmp/tmp.XXXXXX\0";
-    unsafe { core::ptr::copy_nonoverlapping(tpl.as_ptr().cast(), out, tpl.len()) };
+    let mut n = COUNTER.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let mut digits = [0_u8; 10];
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let head = b"/var/tmp/tmp.";
+    let mut at = 0;
+    for &c in head {
+        unsafe { *out.add(at) = c.cast_signed() };
+        at += 1;
+    }
+    while len > 0 {
+        len -= 1;
+        unsafe { *out.add(at) = digits[len].cast_signed() };
+        at += 1;
+    }
+    for &c in b".XXXXXX\0" {
+        unsafe { *out.add(at) = c.cast_signed() };
+        at += 1;
+    }
     unsafe { mktemp(out) }
 }
 
-/// C `tempnam` → nlist `_tempnam`: `malloc`ed `<dir>/<prefix>XXXXXX`, where `dir`
-/// is the argument, `$TMPDIR` or `P_tmpdir`.
+/// Whether `dir` names a directory the caller can create files in.
+unsafe fn dir_usable(dir: *const c_char) -> bool {
+    let strlen = crate::dylib::libsystem_c::stdio::strlen;
+    let n = unsafe { strlen(dir) };
+    if n == 0 || n > 1000 {
+        return false;
+    }
+    let mut probe = [0_u8; 1024];
+    unsafe { core::ptr::copy_nonoverlapping(dir.cast::<u8>(), probe.as_mut_ptr(), n) };
+    // `dir/.` fails with ENOTDIR for a file and with EACCES without write access.
+    probe[n] = b'/';
+    probe[n + 1] = b'.';
+    unsafe { access(probe.as_ptr().cast(), 2) == 0 }
+}
+
+/// C `tempnam` → nlist `_tempnam`: `malloc`ed `<dir>/<prefix>XXXXXX`. `dir` is
+/// the argument when it is a writable directory, else `P_tmpdir`, else `/tmp`;
+/// `$TMPDIR` is not consulted (observed). A null prefix means `tmp.`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tempnam(dir: *const c_char, prefix: *const c_char) -> *mut c_char {
-    let stdio = crate::dylib::libsystem_c::stdio::strlen;
-    let env = unsafe { getenv(c"TMPDIR".as_ptr()) };
-    // Darwin prefers the caller's directory over `$TMPDIR` (observed).
-    let d: *const c_char = if !dir.is_null() && unsafe { *dir } != 0 {
-        dir
-    } else if !env.is_null() && unsafe { *env } != 0 {
-        env
-    } else {
-        P_TMPDIR.as_ptr().cast()
-    };
-    let dl = unsafe { stdio(d) };
-    let pl = if prefix.is_null() { 0 } else { unsafe { stdio(prefix) } };
-    let out = unsafe { malloc(dl + pl + 9) }.cast::<c_char>();
+    let strlen = crate::dylib::libsystem_c::stdio::strlen;
+    let mut d: *const c_char = c"/tmp".as_ptr();
+    for cand in [dir, c"/var/tmp".as_ptr()] {
+        if !cand.is_null() && unsafe { dir_usable(cand) } {
+            d = cand;
+            break;
+        }
+    }
+    let prefix = if prefix.is_null() { c"tmp.".as_ptr() } else { prefix };
+    let dl = unsafe { strlen(d) };
+    let pl = unsafe { strlen(prefix) };
+    let slash = usize::from(unsafe { *d.add(dl - 1) } != b'/'.cast_signed());
+    let out = unsafe { malloc(dl + slash + pl + 7) }.cast::<c_char>();
     if out.is_null() {
         errno::set_errno(12);
         return core::ptr::null_mut();
     }
     unsafe {
         core::ptr::copy_nonoverlapping(d, out, dl);
-        *out.add(dl) = b'/'.cast_signed();
-        if pl > 0 {
-            core::ptr::copy_nonoverlapping(prefix, out.add(dl + 1), pl);
+        if slash == 1 {
+            *out.add(dl) = b'/'.cast_signed();
         }
-        core::ptr::copy_nonoverlapping(c"XXXXXX".as_ptr(), out.add(dl + 1 + pl), 7);
+        core::ptr::copy_nonoverlapping(prefix, out.add(dl + slash), pl);
+        core::ptr::copy_nonoverlapping(c"XXXXXX".as_ptr(), out.add(dl + slash + pl), 7);
     }
     if unsafe { mktemp(out) }.is_null() {
         unsafe { free(out.cast()) };
