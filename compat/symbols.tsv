@@ -667,7 +667,7 @@ _modf	unreviewed
 _mprotect	unreviewed		
 _munmap	unreviewed		
 _nanosleep	real	man:nanosleep(2); oracle:sigrestart. Really sleeps; EINTR with the unslept time in rem	oracle:sigrestart
-_nextwctype	unreviewed		
+_nextwctype	partial	man:nextwctype(3); oracle:ctype. Walks the per-locale membership recorded from macOS (not always the iswctype set); differs only when started from a non-member inside the EUC-JP 3-byte block	oracle:ctype
 _nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
 _nl_langinfo_l	partial	nl_langinfo on the current locale: the locale_t argument is ignored	oracle:localedata
 _notify_cancel	soft-stub	Darwin notify_cancel → 0	

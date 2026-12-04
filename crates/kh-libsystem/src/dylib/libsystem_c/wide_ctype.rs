@@ -13,7 +13,7 @@
     clippy::modulo_arithmetic
 )]
 
-use core::sync::atomic::{AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::locale_ctype::{CaseRuns, GROUP_OF, GROUPS, Runs};
 
@@ -128,4 +128,56 @@ pub(crate) fn trans_lower(c: i32) -> i32 {
 /// `towctrans(.., wctrans("toupper"))`.
 pub(crate) fn trans_upper(c: i32) -> i32 {
     group().map_or(c, |g| map(c, if g.trans_upper.is_empty() { g.upper } else { g.trans_upper }))
+}
+
+/// True for the plain `C`/`POSIX` locale: `nextwctype` treats `wc < -1`
+/// differently there.
+static PLAIN_C: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn set_plain_c(on: bool) {
+    PLAIN_C.store(on, Ordering::Relaxed);
+}
+
+pub(crate) fn plain_c() -> bool {
+    PLAIN_C.load(Ordering::Relaxed)
+}
+
+fn next_runs() -> Runs {
+    group().map_or(&[], |g| if g.next_runs.is_empty() { g.runs } else { g.next_runs })
+}
+
+fn next_flags(mask: u16) -> u32 {
+    FLAGS
+        .iter()
+        .enumerate()
+        .filter(|(b, _)| mask & (1 << b) != 0)
+        .fold(0, |a, (_, f)| a | f)
+}
+
+/// First character after `wc` that `nextwctype` reaches in `class`: the walk
+/// macOS does is recorded per locale (it is not always the `iswctype` set).
+pub(crate) fn next_in_class(wc: i32, class: u32) -> Option<u32> {
+    if wc < -1 && plain_c() {
+        return None;
+    }
+    let start = u32::try_from(wc.saturating_add(1)).unwrap_or(0);
+    let r = next_runs();
+    let member = |c: u32| {
+        let i = r.partition_point(|e| e.0 <= c);
+        i.checked_sub(1).and_then(|i| r.get(i)).is_some_and(|e| next_flags(e.1) & class != 0)
+    };
+    // The walk reaches the EUC-JP block past Unicode only from a member.
+    if wc >= 0 && !member(wc.cast_unsigned()) && (wc >= 0x11_0000) {
+        return None;
+    }
+    let mut i = r.partition_point(|e| e.0 <= start).checked_sub(1)?;
+    while let Some(&(first, mask)) = r.get(i) {
+        let cand = first.max(start);
+        if next_flags(mask) & class != 0 {
+            let from_gap = wc >= 0 && !member(wc.cast_unsigned());
+            return if from_gap && cand >= 0x11_0000 { None } else { Some(cand) };
+        }
+        i += 1;
+    }
+    None
 }

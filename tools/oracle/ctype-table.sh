@@ -32,15 +32,15 @@ out = ["#![cfg_attr(rustfmt, rustfmt::skip)]", "#![allow(clippy::unreadable_lite
        "pub(crate) type CaseRuns = &'static [(u32, u32, i32, u8)];",
        "",
        "pub(crate) struct CtypeGroup {",
-       "    pub runs: Runs,", "    pub lower: CaseRuns,", "    pub upper: CaseRuns,", "    /// `towctrans` maps when they differ from `lower`/`upper` (else empty).", "    pub trans_lower: CaseRuns,", "    pub trans_upper: CaseRuns,", "}", "",
+       "    pub runs: Runs,", "    pub lower: CaseRuns,", "    pub upper: CaseRuns,", "    /// Membership `nextwctype` walks when it is not the `runs` set (else empty).", "    pub next_runs: Runs,", "    /// `towctrans` maps when they differ from `lower`/`upper` (else empty).", "    pub trans_lower: CaseRuns,", "    pub trans_upper: CaseRuns,", "}", "",
        "pub(crate) const GROUPS: &[CtypeGroup] = &["]
 for rep in order:
     data = subprocess.run([f"{w}/ctt", rep, "rust"], capture_output=True, text=True, check=True).stdout
     parts = data.split("    &[\n")[1:]
-    assert len(parts) == 5, rep
+    assert len(parts) == 6, rep
     out.append(f"    // {rep}")
     out.append("    CtypeGroup {")
-    for label, p in zip(("runs", "lower", "upper", "trans_lower", "trans_upper"), parts):
+    for label, p in zip(("runs", "lower", "upper", "next_runs", "trans_lower", "trans_upper"), parts):
         out.append(f"        {label}: &[\n{p.rstrip().removesuffix('],').rstrip()}\n        ],")
     out.append("    },")
 out.append("];\n")

@@ -60,6 +60,27 @@ static void maps(wint_t (*f)(wint_t), const char *name) {
   printf("\n    ],\n"); (void)name;
 }
 
+/* Membership of the chain nextwctype() walks (from -1), per class, which on
+ * macOS is not always the same set iswctype() accepts. Domain index: values
+ * below LIMIT map to themselves, the EUC-JP block follows at LIMIT. */
+#define DOMAIN (LIMIT + (BLOCK_END - BLOCK))
+static unsigned short chain_mask[DOMAIN];
+static unsigned long dom(unsigned long w) { return w < LIMIT ? w : (w >= BLOCK && w < BLOCK_END ? LIMIT + (w - BLOCK) : DOMAIN); }
+
+static void next_runs(unsigned *same_out) {
+  for (int k = 0; k < 11; k++) {
+    for (wint_t x = nextwctype((wint_t)-1, T[k]); x != (wint_t)-1; x = nextwctype(x, T[k])) {
+      unsigned long d = dom(x);
+      if (d < DOMAIN) chain_mask[d] |= (unsigned short)(1u << k);
+      else break;
+    }
+  }
+  unsigned same = 1;
+  for (unsigned long w = 0; w < BLOCK_END; w = (w + 1 == LIMIT) ? BLOCK : w + 1)
+    if (chain_mask[dom(w)] != (mask(w) & 0x7ff)) { same = 0; break; }
+  *same_out = same;
+}
+
 int main(int argc, char **argv) {
   if (argc < 3 || !setlocale(LC_ALL, argv[1])) return 2;
   for (int i = 0; i < 11; i++) T[i] = wctype(NAMES[i]);
@@ -83,6 +104,19 @@ int main(int argc, char **argv) {
   maps(towupper, "upper");
   /* towctrans("tolower"/"toupper") differs from towlower/towupper in a few
    * locales; emit its own maps only then (an empty block means "same"). */
+  {
+    unsigned same; next_runs(&same);
+    if (same) printf("    &[\n    ],\n");
+    else {
+      printf("    &[\n"); unsigned pv = 0xffffffffu; int col = 0;
+      for (unsigned long w = 0; w < BLOCK_END; w = (w + 1 == LIMIT) ? BLOCK : w + 1) {
+        unsigned m = chain_mask[dom(w)];
+        if (m != pv) { pv = m; printf("        (0x%lx, 0x%x),%s", w, m, (++col % 6) ? " " : "\n"); }
+        if (w + 1 == LIMIT && pv != 0) { pv = 0; printf("        (0x%lx, 0x0),", LIMIT); }
+      }
+      printf("        (0x%lx, 0x0),\n    ],\n", BLOCK_END);
+    }
+  }
   for (int k = 0; k < 2; k++) {
     int same = 1;
     for (unsigned long w = 0; same && w < BLOCK_END; w = (w + 1 == LIMIT) ? BLOCK : w + 1)

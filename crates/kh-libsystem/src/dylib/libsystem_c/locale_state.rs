@@ -459,6 +459,7 @@ fn apply(category: usize, name: &[u8], r: &Resolved) {
         CTYPE.store(r.ctype as u8, Ordering::Relaxed);
         MBSET.store(r.mbset, Ordering::Relaxed);
         super::wide_ctype::set_group(r.group);
+        super::wide_ctype::set_plain_c(name == b"C" || name == b"POSIX");
         CODESET.store(r.codeset.len(), Ordering::Relaxed);
         CODESET_PTR.store(r.codeset.as_ptr().cast_mut(), Ordering::Relaxed);
         // SAFETY: plain int the guest reads as `MB_CUR_MAX`.

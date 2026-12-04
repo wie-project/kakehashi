@@ -57,6 +57,20 @@ int main(void) {
     wctrans_t lo = wctrans("tolower"), up = wctrans("toupper");
     for (unsigned long c = 0; c < 0x500; c++) { mix(towctrans((wint_t)c, lo)); mix(towctrans((wint_t)c, up)); }
     printf(", \"hash\": \"%016llx\", \"bogus\": %d", h, (int)wctype("bogus")); end();
+    snprintf(name, sizeof name, "next_%s", LOCALES[i]); begin(name);
+    h = 1469598103934665603ULL;
+    const char *nc[] = {"alpha", "digit", "upper", "lower", "print", "punct", "blank", "alnum", "space", "xdigit"};
+    long total = 0;
+    for (int k = 0; k < 10; k++) {
+      wctype_t t = wctype(nc[k]);
+      long steps = 0;
+      for (wint_t c = nextwctype((wint_t)-1, t); c != (wint_t)-1 && steps < 3000000; c = nextwctype(c, t)) { mix(c); steps++; }
+      mix((unsigned long long)steps); total += steps;
+    }
+    wctype_t al = wctype("alpha");
+    printf(", \"hash\": \"%016llx\", \"total\": %ld, \"edges\": [%d, %d, %d, %d, %d, %d]", h, total,
+           (int)nextwctype(0x10ffff, al), (int)nextwctype(0x10fffe, wctype("print")), (int)nextwctype(0x8effff, al),
+           (int)nextwctype(0x7fffffff, al), (int)nextwctype(-5, al), (int)nextwctype(0, 0)); end();
     setlocale(LC_ALL, "C");
   }
   printf("\n  ]\n}\n");

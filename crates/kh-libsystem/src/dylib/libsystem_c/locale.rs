@@ -890,21 +890,15 @@ pub(crate) unsafe extern "C" fn wcswidth(pwcs: *const Wchar, n: usize) -> c_int 
     w
 }
 
-/// C `nextwctype` → nlist `_nextwctype` (next rune in `charclass`, or −1).
+/// C `nextwctype` → nlist `_nextwctype` (next rune in `charclass` up to U+10FFFF, or −1).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn nextwctype(wc: Wchar, charclass: Wctype) -> Wchar {
     if charclass == 0 {
         return -1;
     }
-    let start = if wc < 0 { 0 } else { wc.saturating_add(1) };
-    let mut c = start;
-    while c <= 255 {
-        if unsafe { iswctype(c, charclass) } != 0 {
-            return c;
-        }
-        c = c.saturating_add(1);
-    }
-    -1
+    super::wide_ctype::next_in_class(wc, charclass)
+        .and_then(|c| Wchar::try_from(c).ok())
+        .unwrap_or(-1)
 }
 
 /// C `towctrans` → nlist `_towctrans`.
