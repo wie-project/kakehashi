@@ -31,6 +31,8 @@ sessions/
 core
 core.[0-9]*
 *.core
+# …but `core` is also the freestanding libSystem module directory.
+!crates/kh-libsystem/src/core/
 
 # Local guest/docker scratch dirs (docker-kh output lives here — never commit)
 #   .tmp/kh-out/          ← scripts/docker-kh.sh durable output
