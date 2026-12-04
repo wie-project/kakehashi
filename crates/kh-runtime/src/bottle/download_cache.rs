@@ -105,13 +105,6 @@ pub(crate) fn ensure_url(url: &str, dest: &Path) -> Result<(), CacheError> {
     Ok(())
 }
 
-/// Ensure a named download under `downloads/`. Returns the host path.
-pub(crate) fn ensure_named_url(url: &str, name: &str) -> Result<PathBuf, CacheError> {
-    let dest = download_path(name)?;
-    ensure_url(url, &dest)?;
-    Ok(dest)
-}
-
 /// Download with host `curl` (wget fallback).
 pub(crate) fn download_url(url: &str, dest: &Path) -> Result<(), CacheError> {
     if let Some(parent) = dest.parent() {

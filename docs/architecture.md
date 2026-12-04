@@ -166,7 +166,7 @@ Guest mutex/cond: `KH_HELPER_PARK` / `WAKE`. Mutex 0/1/2 (wake if contended). Co
 
 ## Invariants
 
-Violations have caused MT SEGV / host corruption. Gate: `7zz a -mx=5 -mmt=4` and `t`.
+Violations have caused MT SEGV / host corruption. Gate: oracles `tlv` and `sigmisc` (`tools/oracle/replay-docker.sh`).
 
 1. 1:1 guest pthread ↔ host thread.
 2. Publish `KhThread.done` only from the host, after leaving the guest stack.
@@ -205,7 +205,7 @@ Violations have caused MT SEGV / host corruption. Gate: `7zz a -mx=5 -mmt=4` and
 | Unit + clippy | `cargo test/clippy --workspace --exclude kh-libsystem` |
 | libSystem | `clippy`/`build` `--target aarch64-apple-darwin`; `stage-libsystem.sh` |
 | Docker smoke | `./scripts/docker-smoke.sh` |
-| Multi-thread | `./scripts/docker-kh.sh 7zz --` `-mmt=4 -mx=5` then `t` |
+| Multi-thread | `./tools/oracle/replay-docker.sh tlv` and `sigmisc` |
 
 Guest output: host `.tmp/` or `KH_OUT` → `/Volumes/linux/out`.
 

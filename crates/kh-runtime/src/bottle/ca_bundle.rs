@@ -1,6 +1,6 @@
 //! Seed a CA bundle into the bottle for OpenSSL / SecTrust verify.
 //!
-//! Guest paths (classic OpenSSL defaults that static curl probes):
+//! Guest paths (classic OpenSSL defaults):
 //! - `/etc/ssl/cert.pem` → `private/etc/ssl/cert.pem`
 //! - `/etc/ssl/certs/`   → `private/etc/ssl/certs/` (directory present)
 //!

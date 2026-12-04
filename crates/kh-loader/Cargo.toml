@@ -13,7 +13,6 @@ keywords = ["macos", "darwin", "mach-o", "arm64"]
 categories = ["emulators", "parsing"]
 
 [dependencies]
-anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 goblin.workspace = true

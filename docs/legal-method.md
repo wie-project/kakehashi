@@ -37,7 +37,7 @@ from man pages or the oracle (rung C).
 
 Disassembly boundary (`otool`, `llvm-objdump`):
 
-- **Allowed**: guest applications that `kh` runs (`git`, `clang`, `7zz`, ...), for
+- **Allowed**: guest applications that `kh` runs (`git`, `clang`, ...), for
   call-site facts only: which imports exist, which arguments a call site passes,
   how the result is checked. Nothing is ported from them.
 - **Not allowed**: Apple system libraries and frameworks (libSystem, libc++,

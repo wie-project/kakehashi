@@ -17,7 +17,7 @@ CRITICAL: Kakehashi is a strict clean-room project. Breaking these rules comprom
 ## Allowed Practices
 
 - **Header Analysis:** You may read and analyze public `.h` header files strictly to understand structures, constants, and function signatures.
-- **Binary Inspection (guests only):** You may use `otool` (or `llvm-objdump`) on **guest applications** that `kh` runs (git, clang, 7zz, ...) to read Mach-O layout, imports, and call-site facts (which arguments a call passes, how the result is checked). Do **not** disassemble Apple system libraries or frameworks (libSystem, libc++, libobjc, dyld, private frameworks), and do not reconstruct a guest's own logic for reuse.
+- **Binary Inspection (guests only):** You may use `otool` (or `llvm-objdump`) on **guest applications** that `kh` runs (git, clang, ...) to read Mach-O layout, imports, and call-site facts (which arguments a call passes, how the result is checked). Do **not** disassemble Apple system libraries or frameworks (libSystem, libc++, libobjc, dyld, private frameworks), and do not reconstruct a guest's own logic for reuse.
 - **Oracle:** Edge-case behaviour is recorded from real macOS with `tools/oracle/` into `tests/golden/`; use that instead of reading code.
 - **Registry:** Every exported guest symbol has a status in `compat/symbols.tsv`. New functions start as `hard-stub`. See `docs/legal-method.md`.
 - **Official & Public Docs:** You may search and use official Apple Developer Documentation, manual pages (man), and open, independent educational resources.

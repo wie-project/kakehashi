@@ -32,9 +32,8 @@ core
 core.[0-9]*
 *.core
 
-# Local guest/docker scratch dirs (bench + 7zz outputs live here — never commit)
-#   .tmp/kh-bench-fair/   ← scripts/bench-fair-local.sh  (summary + artifacts/*.7z)
-#   .tmp/kh-out/          ← scripts/docker-kh.sh 7zz durable output
+# Local guest/docker scratch dirs (docker-kh output lives here — never commit)
+#   .tmp/kh-out/          ← scripts/docker-kh.sh durable output
 .tmp/
 .tmp-*/
 /tmp/kh-bench/

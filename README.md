@@ -56,20 +56,6 @@ _Note: Guest execution uses host CWD. Guest `/Volumes/linux/…` maps directly t
 
 Verified on **Docker/Colima/OrbStack** and **UTM** (Linux aarch64). Guest code runs as native ARM64; the runtime only intervenes at syscalls, threads, and faults.
 
-### 7-Zip
-
-```bash
-kh run 7zz -- a demo.7z README.md
-kh run 7zz -- t demo.7z
-```
-
-### curl
-
-```bash
-kh run curl -- --version
-kh run curl -- -sS -o body http://example.com
-```
-
 ### Apple git (CLT)
 
 ```bash
@@ -132,7 +118,7 @@ crates/kh-libsystem/src/
 
 Guest code runs **natively**. Cost is boundary × crossings (TLS, alt stack, NEON, dispatch), not an emulator.
 
-Multi-file `7zz` runs at approximately **×1.24** vs native Linux `7zz`. Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal. See [`docs/roadmap.md`](docs/roadmap.md).
+Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal. See [`docs/roadmap.md`](docs/roadmap.md).
 
 ## License
 

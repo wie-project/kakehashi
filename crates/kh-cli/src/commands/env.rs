@@ -1,4 +1,4 @@
-//! Host PATH wrappers (`sh`, `curl`, … → `kh`) so `| sh` stays in the bottle.
+//! Host PATH wrappers (`sh`, `git`, … → `kh`) so `| sh` stays in the bottle.
 //!
 //! First `kh` invocation creates `host-bin` and, once, prepends it on the
 //! user's `~/.profile` / `~/.bashrc` / `~/.zshrc`. No per-session `eval`.
@@ -16,7 +16,6 @@ pub(crate) const WRAPPER_NAMES: &[&str] = &[
     "bash",
     "zsh",
     "dash",
-    "curl",
     "git",
     "rustup",
     "rustup-init",
@@ -25,7 +24,6 @@ pub(crate) const WRAPPER_NAMES: &[&str] = &[
     "clang",
     "cc",
     "make",
-    "7zz",
 ];
 
 const RC_MARK: &str = "# kakehashi host-bin";
@@ -137,9 +135,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wrapper_set_includes_shells_and_curl() {
+    fn wrapper_set_includes_shells_and_git() {
         assert!(WRAPPER_NAMES.contains(&"sh"));
-        assert!(WRAPPER_NAMES.contains(&"curl"));
+        assert!(WRAPPER_NAMES.contains(&"git"));
         assert!(WRAPPER_NAMES.contains(&"rustup-init"));
         assert!(!WRAPPER_NAMES.contains(&"kh"));
     }

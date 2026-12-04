@@ -67,8 +67,7 @@ pub(crate) fn execute(args: &RunArgs<'_>) -> Result<i32> {
         anyhow::bail!("{}", macos_prefix_hint(bottle));
     }
 
-    // Bare names (`7zz`) resolve under the bottle at macOS paths
-    // (`/usr/local/bin/7zz`). Absolute guest paths stay as-is for translation.
+    // Bare names (`git`) resolve under the bottle at macOS paths. Absolute guest paths stay as-is for translation.
     let program = resolve_guest_program(args.path, root.as_deref());
     let host_open = resolve_host_open_path(&program, root.as_deref());
 
@@ -92,7 +91,7 @@ pub(crate) fn execute(args: &RunArgs<'_>) -> Result<i32> {
             program.display(),
             host_open.display(),
             if root.is_some() {
-                " — install tools into the bottle (`kh install 7zip`) or pass a host path"
+                " — install tools into the bottle (`kh install xcode-tools`) or pass a host path"
             } else {
                 " — create a bottle (`kh bottle ensure`) or pass an absolute host path"
             }
@@ -312,7 +311,7 @@ fn run_host_native(host_open: &Path, program: &Path, args: &RunArgs<'_>) -> Resu
     Ok(code)
 }
 
-/// `argv0` was a host-bin symlink (`sh`, `curl`, …): run that bottle program.
+/// `argv0` was a host-bin symlink (`sh`, `git`, …): run that bottle program.
 pub(crate) fn run_wrapper(name: &str) -> Result<()> {
     let guest_args: Vec<String> = std::env::args().skip(1).collect();
     // Linux rustc/cargo put `cc` on PATH. host-bin `cc` is Darwin clang; GNU
@@ -591,9 +590,9 @@ mod tests {
     }
 
     #[test]
-    fn curl_args_are_untouched() {
-        let args = guest_args_for(Path::new("curl"), &["-sSf".into(), "https://x".into()]);
-        assert_eq!(args, ["-sSf", "https://x"]);
+    fn plain_args_are_untouched() {
+        let args = guest_args_for(Path::new("git"), &["status".into(), "-s".into()]);
+        assert_eq!(args, ["status", "-s"]);
     }
 
     #[test]

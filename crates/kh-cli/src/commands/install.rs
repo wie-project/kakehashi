@@ -7,7 +7,7 @@ use kh_runtime::bottle;
 
 /// Arguments for `kh install <package>`.
 pub(crate) struct InstallArgs<'a> {
-    /// Package name (`7zip`, `7zz`, …).
+    /// Package name (`xcode-tools`, `clt`, `git`) or `list`.
     pub package: &'a str,
     pub json: bool,
 }
@@ -42,46 +42,22 @@ pub(crate) fn run(args: &InstallArgs<'_>) -> Result<()> {
     writeln!(out)?;
     writeln!(out, "Run under kh (PATH search works for bare names):")?;
     writeln!(out, "  kh run {} -- …", report.guest_path)?;
-    match report.package {
-        "curl" => {
-            writeln!(out, "  kh run curl -- -sS http://example.com/")?;
-            writeln!(
-                out,
-                "  (override binary: KAKEHASHI_CURL=/path/to/darwin-curl)"
-            )?;
-        }
-        "xcode-tools" => {
-            writeln!(out, "  kh run git -- --version")?;
-            writeln!(
-                out,
-                "  (source: public Software Update catalog; pin: KAKEHASHI_XCODE_TOOLS_VERSION=…)"
-            )?;
-        }
-        _ => {
-            writeln!(out, "  kh run 7zz -- a /tmp/out.7z ./file")?;
-        }
+    if report.package == "xcode-tools" {
+        writeln!(out, "  kh run git -- --version")?;
+        writeln!(
+            out,
+            "  (source: public Software Update catalog; pin: KAKEHASHI_XCODE_TOOLS_VERSION=…)"
+        )?;
     }
     Ok(())
 }
 
 fn list_packages(json: bool) -> Result<()> {
-    let items = [
-        (
-            "7zip",
-            "/usr/local/bin/7zz",
-            "Darwin 7-Zip console (official macOS build)",
-        ),
-        (
-            "curl",
-            "/usr/local/bin/curl",
-            "Darwin arm64 curl (download; override with KAKEHASHI_CURL)",
-        ),
-        (
-            "xcode-tools",
-            "/Library/Developer/CommandLineTools/usr/bin/git",
-            "Apple Command Line Tools via swscan (aliases: clt, git)",
-        ),
-    ];
+    let items = [(
+        "xcode-tools",
+        "/Library/Developer/CommandLineTools/usr/bin/git",
+        "Apple Command Line Tools via swscan (aliases: clt, git)",
+    )];
     if json {
         let arr: Vec<_> = items
             .iter()
@@ -102,8 +78,6 @@ fn list_packages(json: bool) -> Result<()> {
         writeln!(out, "               {desc}")?;
     }
     writeln!(out)?;
-    writeln!(out, "  kh install 7zip")?;
-    writeln!(out, "  kh install curl")?;
     writeln!(out, "  kh install xcode-tools   # public swscan download")?;
     Ok(())
 }
