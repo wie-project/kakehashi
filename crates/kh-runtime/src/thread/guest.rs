@@ -415,7 +415,7 @@ mod linux {
     }
 
     fn worker_finished() {
-        let _ = LIVE_WORKERS.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
+        let _ = LIVE_WORKERS.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| {
             Some(n.saturating_sub(1))
         });
     }
