@@ -283,7 +283,6 @@ dependencies = [
 name = "kh-loader"
 version = "0.1.15"
 dependencies = [
- "anyhow",
  "goblin",
  "kh-runtime",
  "libc",
