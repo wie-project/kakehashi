@@ -446,7 +446,9 @@ _fflush	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files 
 _fgetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgets	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgetwc	unreviewed		
+_fgetxattr	soft-stub	no extended attributes: ENOATTR; Apple ld	
 _fileno	real	oracle:stdioalias, oracle:stdiobuf	oracle:stdioalias
+_flistxattr	soft-stub	empty list	
 _flock	unreviewed		
 _flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
 _fmtcheck	unreviewed		
@@ -464,6 +466,7 @@ _fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files /
 _free	unreviewed		
 _freeaddrinfo	unreviewed		
 _freeifaddrs	unreviewed		
+_fremovexattr	soft-stub	ENOATTR	
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -538,6 +541,7 @@ _getuid	unreviewed
 _getutxent	soft-stub	trivial body const	
 _getwc	unreviewed		
 _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
+_getxattr	soft-stub	no extended attributes: ENOATTR	
 _gmtime	unreviewed		
 _gmtime_r	unreviewed		
 _host_statistics	unreviewed		
@@ -610,6 +614,7 @@ _killpg	real	man:killpg(3). pgrp 0 is the caller's group; oracle:sigmisc	oracle:
 _kqueue	unreviewed		
 _link	unreviewed		
 _listen	unreviewed		
+_listxattr	soft-stub	empty list	
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
 _localtime	unreviewed		
 _localtime_r	unreviewed		
@@ -805,6 +810,7 @@ _regerror	unreviewed
 _regexec	unreviewed		
 _regfree	unreviewed		
 _remove	unreviewed		
+_removexattr	soft-stub	ENOATTR	
 _rename	unreviewed		
 _rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _rindex	unreviewed		

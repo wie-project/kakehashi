@@ -952,6 +952,83 @@ pub(crate) unsafe extern "C" fn setxattr(
     0
 }
 
+/// Darwin `ENOATTR`.
+const ENOATTR: c_int = 93;
+
+/// C `getxattr` → nlist `_getxattr`: files carry no extended attributes here,
+/// so every lookup says the attribute does not exist (what the Apple linker
+/// and `cp -p` expect on a file without them).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getxattr(
+    _path: *const c_char,
+    _name: *const c_char,
+    _value: *mut c_void,
+    _size: usize,
+    _position: u32,
+    _options: c_int,
+) -> isize {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `fgetxattr` → nlist `_fgetxattr` (see [`getxattr`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fgetxattr(
+    _fd: c_int,
+    _name: *const c_char,
+    _value: *mut c_void,
+    _size: usize,
+    _position: u32,
+    _options: c_int,
+) -> isize {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `listxattr` → nlist `_listxattr`: an empty attribute list.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn listxattr(
+    _path: *const c_char,
+    _list: *mut c_char,
+    _size: usize,
+    _options: c_int,
+) -> isize {
+    0
+}
+
+/// C `flistxattr` → nlist `_flistxattr`: an empty attribute list.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn flistxattr(
+    _fd: c_int,
+    _list: *mut c_char,
+    _size: usize,
+    _options: c_int,
+) -> isize {
+    0
+}
+
+/// C `removexattr` → nlist `_removexattr`: there is never an attribute to remove.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn removexattr(
+    _path: *const c_char,
+    _name: *const c_char,
+    _options: c_int,
+) -> c_int {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
+/// C `fremovexattr` → nlist `_fremovexattr` (see [`removexattr`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fremovexattr(
+    _fd: c_int,
+    _name: *const c_char,
+    _options: c_int,
+) -> c_int {
+    errno::set_errno(ENOATTR);
+    -1
+}
+
 // ── dirent ──────────────────────────────────────────────────────────────────
 //
 // `opendir` opens the path as a directory FD. `readdir` fills a Darwin-shaped
