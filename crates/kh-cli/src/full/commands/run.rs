@@ -402,10 +402,39 @@ fn looks_like_cc_name(name: &str) -> bool {
         || name.starts_with("gcc-")
 }
 
+/// Drops `--target=<linux triple>` / `-target <linux triple>`.
+///
+/// `cc --version` through the wrapper answers as Apple clang, so build scripts
+/// (the `cc` crate) add clang's `--target=…linux-gnu`. The host compiler is
+/// native already and GNU `cc` rejects the option.
+fn without_linux_target(args: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(args.len());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a.starts_with("--target=") && a.contains("linux") {
+            continue;
+        }
+        if a == "-target" || a == "--target" {
+            if let Some(next) = it.next() {
+                if next.contains("linux") {
+                    continue;
+                }
+                out.push(a.clone());
+                out.push(next.clone());
+            } else {
+                out.push(a.clone());
+            }
+            continue;
+        }
+        out.push(a.clone());
+    }
+    out
+}
+
 fn spawn_host_cc(name: &str, args: &[String]) -> Result<i32> {
     let path = host_cc_path(name);
     let status = Command::new(&path)
-        .args(args)
+        .args(without_linux_target(args))
         .status()
         .with_context(|| format!("failed to exec host {name} {}", path.display()))?;
     Ok(status.code().unwrap_or(1))
@@ -578,7 +607,7 @@ fn dry_load(
 mod tests {
     use super::{
         guest_args_for, guest_script_path, looks_like_cc_name, looks_like_host_gnu_cc,
-        parse_shebang,
+        parse_shebang, without_linux_target,
     };
     use std::io::Write;
     use std::path::Path;
@@ -587,6 +616,28 @@ mod tests {
     fn sh_gets_norc_noprofile() {
         let args = guest_args_for(Path::new("/bin/sh"), &["-c".into(), "uname".into()]);
         assert_eq!(args, ["--norc", "--noprofile", "-c", "uname"]);
+    }
+
+    #[test]
+    fn linux_target_flags_are_dropped_for_the_host_compiler() {
+        let a = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(
+            without_linux_target(&a(&[
+                "-O3",
+                "--target=aarch64-unknown-linux-gnu",
+                "-c",
+                "x.c"
+            ])),
+            a(&["-O3", "-c", "x.c"])
+        );
+        assert_eq!(
+            without_linux_target(&a(&["-target", "aarch64-unknown-linux-gnu", "x.c"])),
+            a(&["x.c"])
+        );
+        assert_eq!(
+            without_linux_target(&a(&["--target=arm64-apple-macos", "x.c"])),
+            a(&["--target=arm64-apple-macos", "x.c"])
+        );
     }
 
     #[test]
