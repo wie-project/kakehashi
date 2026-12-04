@@ -1,13 +1,13 @@
 # Architecture
 
-Kakehashi is a userspace translator: Darwin Mach-O **arm64 / arm64e** guests run **natively** on Linux aarch64 (no JIT). The runtime intervenes at syscalls, helpers, thread create/exit, and faults. Live `kh run` requires Linux aarch64. Parse and dry-load work on other hosts.
+Kakehashi is a userspace translator: Darwin Mach-O **arm64 / arm64e** guests run **natively** on Linux aarch64 (no JIT). The runtime intervenes at syscalls, helpers, thread create/exit, and faults. Live `kh run` requires Linux aarch64; the macOS build of `kh` only has `kh pack`, which bundles the system files for `kh import` on Linux.
 
 Clean-room: public Darwin headers, man pages, and traces only. No Darling, no XNU copy, no comment scrape from Apple headers. Rules: root [`AGENTS.md`](../AGENTS.md), [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 ## Crate graph
 
 ```
-kh-cli (kakehashi)     run, bottle, install
+kh-cli (kakehashi)     run, bottle, import, install (Linux); pack (macOS)
         │
         ├── kh-loader  Mach-O parse, map, bind, LC_MAIN
         │

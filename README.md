@@ -1,9 +1,3 @@
-> [!IMPORTANT]
-> Thank you everyone for supporting the project in the form of stars, but I will no longer be able to maintain the project.
-> Too many things to keep track of, the need to manually transfer macOS binaries, and most importantly, the lack of issues and PRs to understand what interests people — these are the reasons for ending it.
-> I don’t blame anyone, as I understand how hard it is to maintain such a project (which also uses AI in development). If someone is still interested in continuing to support the project through PRs, creating forks, or proposing ideas for new projects (which I don’t have right now) — I’ll be glad.
-> Thanks again for everything.
-
 # Kakehashi
 
 Userspace **macOS ARM64 → Linux aarch64** translation layer. CLI-first, no JIT, no instruction emulator.
@@ -13,7 +7,7 @@ It loads Darwin Mach-O binaries on Linux, maps a freestanding `libSystem`, trans
 | Feature / Target                   | Environment                                                        |
 | ---------------------------------- | ------------------------------------------------------------------ |
 | **Live execution (`kh run`)**      | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack) |
-| **Dry-load (`kh run --dry-load`)** | Any host (including macOS)                                         |
+| **System-file packer (`kh pack`)** | **macOS** (Apple Silicon, macOS 26+); the macOS build has only this command |
 | **Design docs**                    | [`docs/`](docs/README.md)                                          |
 
 ## Installation & Quick Start
@@ -60,7 +54,7 @@ _Note: Guest execution uses host CWD. Guest `/Volumes/linux/…` maps directly t
 
 ## Verified Ecosystem (What Works)
 
-Verified on **Docker/Colima/OrbStack** and **UTM** (Linux aarch64). Guest code runs as native ARM64; the runtime only intervenes at syscalls, threads, and faults.
+Verified on **Docker/Colima/OrbStack** and **UTM** (Linux aarch64), from a clean machine: build `kh`, `kh import` the packed macOS files, `kh install xcode-tools` (Command Line Tools 27.2), then the tools below. Guest code runs as native ARM64; the runtime only intervenes at syscalls, threads, and faults.
 
 ### Apple git (CLT)
 
@@ -78,13 +72,13 @@ kh run clang -- -c hello.c -o hello.o
 
 ### Not Claimed Yet
 
-Full curl feature surface, real Apple Security.framework, git LFS/svn, GUI, codesign, full macOS app stack. Nested `clang`/`ld` processes pay a process-start tax, not a correctness gap.
+The C++ standard library (libc++), parts of the user/ACL database that `ls -l` uses, full curl feature surface, real Apple Security.framework, git LFS/svn, GUI, codesign, full macOS app stack. Nested `clang`/`ld` processes pay a process-start tax, not a correctness gap.
 
 ## Reference Hardware & Configuration
 
 The project is explicitly tested and verified stable using the following environment setup:
 
-- **Build Host (Compiling `kh-libsystem`):** MacBook Pro M1 (2020), 8 GB RAM / 256 GB SSD, running **macOS 26.6.1**.
+- **Build Host (Compiling `kh-libsystem`):** MacBook Pro M1 (2020), 8 GB RAM / 256 GB SSD, running **macOS 26.6.2**.
 - **Test Host (Running `kh run`):** **Ubuntu 26.04 live-server (arm64)** inside UTM on the same M1 Mac host.
 
 ## How it Works

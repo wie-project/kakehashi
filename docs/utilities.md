@@ -9,7 +9,7 @@ Darwin binaries under `kh` on Linux aarch64. Trace-first: implement only what th
 | Gate | Criteria | State |
 | --- | --- | --- |
 | G0 | CLT + `…/usr/bin/git` (public swscan) | pass |
-| G1 | `git --version` (`2.50.1 (Apple Git-155)`) | pass |
+| G1 | `git --version` (Apple Git) | pass |
 | G3 | local `init` / `add` / `commit` | pass |
 | G4 | HTTPS remotes (freestanding libcurl) | pass |
 | G5 | SSH via host OpenSSH bridge | pass |
