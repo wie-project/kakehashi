@@ -929,10 +929,10 @@ pub fn poll(fds: &mut [libc::pollfd], timeout: libc::c_int) -> Result<i32, i32> 
 }
 
 /// `lseek` on a host fd.
-pub fn lseek_fd(fd: RawFd, offset: i64, whence: libc::c_int) -> Option<i64> {
+pub fn lseek_fd(fd: RawFd, offset: i64, whence: libc::c_int) -> Result<i64, i32> {
     // SAFETY: live fd; whence is a SEEK_* constant.
     let rc = unsafe { libc::lseek(fd, offset, whence) };
-    if rc < 0 { None } else { Some(rc) }
+    if rc < 0 { Err(last_errno()) } else { Ok(rc) }
 }
 
 /// `fcntl` with no extra arg (`F_GETFD` / `F_GETFL`).

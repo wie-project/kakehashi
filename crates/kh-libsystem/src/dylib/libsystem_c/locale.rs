@@ -805,53 +805,85 @@ pub(crate) unsafe extern "C" fn wctrans(property: *const c_char) -> usize {
     }
 }
 
-/// C `getwchar` → nlist `_getwchar` ("C" locale: one byte from stdin).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getwchar() -> Wchar {
-    unsafe { getwc(crate::dylib::libsystem_c::stdio_buf::stdin_stream()) }
+/// Reads one wide character from `stream` in the current `LC_CTYPE`. A bad or
+/// cut-off sequence sets `EILSEQ` and the stream's error flag.
+unsafe fn get_wide(stream: *mut c_void) -> Wchar {
+    let mut buf = [0_u8; 4];
+    let mut n = 0_usize;
+    loop {
+        let c = unsafe { crate::dylib::libsystem_c::stdio::fgetc(stream) };
+        if c < 0 {
+            if n > 0 {
+                set_eilseq();
+                unsafe { crate::dylib::libsystem_c::stdio_buf::mark_error(stream) };
+            }
+            return -1;
+        }
+        if let Some(slot) = buf.get_mut(n) {
+            *slot = c.to_le_bytes()[0];
+        }
+        n = n.saturating_add(1);
+        let mut st = utf8::MbState::initial();
+        let (r, wc) = super::locale_state::decode(buf.get(..n).unwrap_or(&[]), &mut st);
+        if r == utf8::MB_ILLEGAL || (r == utf8::MB_INCOMPLETE && n >= buf.len()) {
+            set_eilseq();
+            unsafe { crate::dylib::libsystem_c::stdio_buf::mark_error(stream) };
+            return -1;
+        }
+        if let Some(w) = wc {
+            return w;
+        }
+    }
 }
 
-/// C `putwchar` → nlist `_putwchar` (UTF-8 through the buffered `stdout`).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn putwchar(wc: Wchar) -> Wchar {
+/// Writes `wc` to `stream` in the current `LC_CTYPE`.
+unsafe fn put_wide(wc: Wchar, stream: *mut c_void) -> Wchar {
     let mut buf = [0_u8; 4];
-    let Some(len) = utf8::encode(wc, &mut buf) else {
+    let Some(len) = super::locale_state::encode(wc, &mut buf) else {
+        // macOS reports EILSEQ but does not flag the stream.
+        set_eilseq();
         return -1;
     };
     let n = unsafe {
-        crate::dylib::libsystem_c::stdio_buf::kh_stream_write(
-            crate::dylib::libsystem_c::stdio_buf::stdout_stream(),
-            buf.as_ptr().cast(),
-            len,
-        )
+        crate::dylib::libsystem_c::stdio_buf::kh_stream_write(stream, buf.as_ptr().cast(), len)
     };
     if n < 0 { -1 } else { wc }
+}
+
+/// C `getwchar` → nlist `_getwchar`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getwchar() -> Wchar {
+    unsafe { get_wide(crate::dylib::libsystem_c::stdio_buf::stdin_stream()) }
+}
+
+/// C `putwchar` → nlist `_putwchar`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn putwchar(wc: Wchar) -> Wchar {
+    unsafe { put_wide(wc, crate::dylib::libsystem_c::stdio_buf::stdout_stream()) }
 }
 
 /// C `getwc` → nlist `_getwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getwc(stream: *mut c_void) -> Wchar {
-    let c = unsafe { crate::dylib::libsystem_c::stdio::fgetc(stream) };
-    if c < 0 { -1 } else { c }
+    unsafe { get_wide(stream) }
 }
 
 /// C `putwc` → nlist `_putwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn putwc(wc: Wchar, stream: *mut c_void) -> Wchar {
-    let c = unsafe { crate::dylib::libsystem_c::stdio::fputc(wc, stream) };
-    if c < 0 { -1 } else { wc }
+    unsafe { put_wide(wc, stream) }
 }
 
 /// C `fgetwc` → nlist `_fgetwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fgetwc(stream: *mut c_void) -> Wchar {
-    unsafe { getwc(stream) }
+    unsafe { get_wide(stream) }
 }
 
 /// C `fputwc` → nlist `_fputwc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fputwc(wc: Wchar, stream: *mut c_void) -> Wchar {
-    unsafe { putwc(wc, stream) }
+    unsafe { put_wide(wc, stream) }
 }
 
 /// C `ungetwc` → nlist `_ungetwc`.

@@ -268,7 +268,7 @@ ___memset_chk	unreviewed
 ___progname	unreviewed		
 ___snprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___sprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-___srget	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+___srget	partial	macro slow path of getc_unlocked; oracle:stdioalias. Called directly with data still buffered it returns the next byte (macOS refills and drops the buffer); the guest macros never do that	oracle:stdioalias
 ___stack_chk_fail	unreviewed		
 ___stack_chk_guard	unreviewed		
 ___stderrp	unreviewed		
@@ -279,7 +279,7 @@ ___strcat_chk	unreviewed
 ___strcpy_chk	unreviewed		
 ___strlcpy_chk	unreviewed		
 ___strncpy_chk	unreviewed		
-___swbuf	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+___swbuf	real	oracle:stdioalias, oracle:stdiobuf. macro slow path of putc_unlocked; direct calls match	oracle:stdioalias
 ___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -439,20 +439,20 @@ _fclonefileat	unreviewed
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fcntl	unreviewed		
 _fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fdopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), "a" sets O_APPEND, bad fd EBADF	oracle:stdioalias
 _feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ferror	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fflush	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgets	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgetwc	unreviewed		
-_fileno	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_fileno	real	oracle:stdioalias, oracle:stdiobuf	oracle:stdioalias
 _flock	unreviewed		
 _flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
 _fmtcheck	unreviewed		
 _fnmatch	unreviewed		
 _fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_fopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. modes incl. x (exclusive create), b, +, e ignored; invalid mode EINVAL	oracle:stdioalias
 _fork	unreviewed		
 _fpathconf	unreviewed		
 _fprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -465,15 +465,15 @@ _free	unreviewed
 _freeaddrinfo	unreviewed		
 _freeifaddrs	unreviewed		
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_freopen$DARWIN_EXTSN	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fseeko	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for negative/bad whence, ESPIPE on pipes	oracle:stdioalias
 _fsetxattr	soft-stub	soft success; curl --xattr	
 _fstat	unreviewed		
 _fstatat	unreviewed		
 _fsync	unreviewed		
 _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_ftello	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
 _ftruncate	unreviewed		
 _ftrylockfile	soft-stub	0 = locked	
 _fts_children	unreviewed		
@@ -492,10 +492,10 @@ _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files 
 _gai_strerror	unreviewed		
 _getaddrinfo	unreviewed		
 _getbsize	unreviewed		
-_getc	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
 _getcontext	unreviewed		
 _getcwd	unreviewed		
-_getdelim	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_getdelim	real	oracle:stdioalias, oracle:stdiobuf. any delimiter incl. NUL, no line limit, EINVAL on NULL arguments	oracle:stdioalias
 _getdtablesize	unreviewed		
 _getegid	unreviewed		
 _getentropy	unreviewed		
@@ -537,7 +537,7 @@ _gettimeofday	unreviewed
 _getuid	unreviewed		
 _getutxent	soft-stub	trivial body const	
 _getwc	unreviewed		
-_getwchar	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
 _gmtime	unreviewed		
 _gmtime_r	unreviewed		
 _host_statistics	unreviewed		
@@ -772,12 +772,12 @@ _pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only
 _pthread_setspecific	unreviewed		
 _pthread_sigmask	partial	same as sigprocmask	oracle:sigfault
 _pthread_threadid_np	unreviewed		
-_putc	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_putc	real	oracle:stdioalias, oracle:stdiobuf. function form; EBADF on a read-only stream	oracle:stdioalias
 _putchar	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putenv	unreviewed		
 _puts	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putwc	unreviewed		
-_putwchar	partial	alias of the buffered stream functions; see _fgetc / _fputc. oracle:stdiobuf	oracle:stdiobuf
+_putwchar	real	oracle:stdioalias, oracle:stdiobuf. encodes through LC_CTYPE; EILSEQ without error flag	oracle:stdioalias
 _pwrite	unreviewed		
 _qsort	unreviewed		
 _qsort_b	unreviewed		

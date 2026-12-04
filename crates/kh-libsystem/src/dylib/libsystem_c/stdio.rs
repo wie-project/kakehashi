@@ -253,7 +253,7 @@ pub unsafe extern "C" fn puts(s: *const c_char) -> c_int {
 }
 
 /// FILE layer lives in `stdio_buf`.
-pub(crate) use super::stdio_buf::{fdopen, fgetc, fputc, ungetc};
+pub(crate) use super::stdio_buf::{fdopen, fgetc, ungetc};
 
 #[inline]
 fn usize_to_u64(n: usize) -> u64 {

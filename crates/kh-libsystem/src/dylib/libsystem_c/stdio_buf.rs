@@ -619,6 +619,15 @@ pub(crate) unsafe extern "C" fn swbuf(c: c_int, stream: *mut c_void) -> c_int {
 
 // ── input ───────────────────────────────────────────────────────────────────
 
+/// Flags `stream` as failed (`ferror`), as a wide conversion error does.
+pub(crate) unsafe fn mark_error(stream: *mut c_void) {
+    if !stream.is_null() {
+        let f = stream.cast::<FileStub>();
+        let _g = unsafe { Guard::new(f) };
+        unsafe { (*f).flags |= FILE_ERR };
+    }
+}
+
 /// C `fgetc` → nlist `_fgetc`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fgetc(stream: *mut c_void) -> c_int {
@@ -1107,6 +1116,9 @@ const O_RDWR: c_int = 2;
 const O_APPEND: c_int = 0x0008;
 const O_CREAT: c_int = 0x0200;
 const O_TRUNC: c_int = 0x0400;
+const O_EXCL: c_int = 0x0800;
+const F_GETFL: u64 = 3;
+const F_SETFL: u64 = 4;
 
 /// Parses an `fopen` mode string into open flags, creation mode and the
 /// stream's read/write capabilities.
@@ -1120,6 +1132,7 @@ fn parse_mode(mode: *const c_char) -> Option<(c_int, c_int, u32)> {
         return None;
     }
     let mut plus = false;
+    let mut excl = false;
     let mut i = 1_usize;
     while i < 8 {
         // SAFETY: stop at the NUL.
@@ -1130,15 +1143,20 @@ fn parse_mode(mode: *const c_char) -> Option<(c_int, c_int, u32)> {
         if c == b'+' {
             plus = true;
         }
+        if c == b'x' {
+            excl = true;
+        }
         i += 1;
     }
+    // `x` (exclusive create) only means something when the mode creates a file.
+    let x = if excl && first != b'r' { O_EXCL } else { 0 };
     Some(match (first, plus) {
         (b'r', false) => (O_RDONLY, 0, FILE_RD),
         (b'r', true) => (O_RDWR, 0, FILE_RD | FILE_WR),
-        (b'w', false) => (O_WRONLY | O_CREAT | O_TRUNC, 0o666, FILE_WR),
-        (b'w', true) => (O_RDWR | O_CREAT | O_TRUNC, 0o666, FILE_RD | FILE_WR),
-        (_, false) => (O_WRONLY | O_CREAT | O_APPEND, 0o666, FILE_WR | FILE_APPEND),
-        (_, true) => (O_RDWR | O_CREAT | O_APPEND, 0o666, FILE_RD | FILE_WR | FILE_APPEND),
+        (b'w', false) => (O_WRONLY | O_CREAT | O_TRUNC | x, 0o666, FILE_WR),
+        (b'w', true) => (O_RDWR | O_CREAT | O_TRUNC | x, 0o666, FILE_RD | FILE_WR),
+        (_, false) => (O_WRONLY | O_CREAT | O_APPEND | x, 0o666, FILE_WR | FILE_APPEND),
+        (_, true) => (O_RDWR | O_CREAT | O_APPEND | x, 0o666, FILE_RD | FILE_WR | FILE_APPEND),
     })
 }
 
@@ -1216,6 +1234,21 @@ pub(crate) unsafe extern "C" fn fdopen(fd: c_int, mode: *const c_char) -> *mut c
     if fd < 0 {
         errno::set_errno(EBADF);
         return core::ptr::null_mut();
+    }
+    // The mode must fit how the descriptor was opened, and "a" makes writes append.
+    let fl = unsafe { posix::kh_fcntl_impl(fd, F_GETFL as c_int, 0) };
+    if fl < 0 {
+        return core::ptr::null_mut();
+    }
+    let acc = fl & 3;
+    let wants_read = caps & FILE_RD != 0;
+    let wants_write = caps & FILE_WR != 0;
+    if (wants_read && acc == O_WRONLY) || (wants_write && acc == O_RDONLY) {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    }
+    if caps & FILE_APPEND != 0 && fl & O_APPEND == 0 {
+        unsafe { posix::kh_fcntl_impl(fd, F_SETFL as c_int, u64::from((fl | O_APPEND).cast_unsigned())) };
     }
     unsafe { new_stream(fd, caps) }.cast()
 }

@@ -412,10 +412,10 @@ pub(crate) fn handle_lseek(args: SyscallArgs) -> SyscallResult {
         SEEK_END => libc::SEEK_END,
         _ => return SyscallResult::err(name, EINVAL),
     };
-    let Some(rc) = host::lseek_fd(h, offset, host_whence) else {
-        return SyscallResult::err(name, EBADF);
-    };
-    SyscallResult::ok(name, u64::from_ne_bytes(rc.to_ne_bytes()))
+    match host::lseek_fd(h, offset, host_whence) {
+        Ok(rc) => SyscallResult::ok(name, u64::from_ne_bytes(rc.to_ne_bytes())),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
 }
 
 /// `fcntl` — fd `x0`, cmd `x1`, arg `x2`.
