@@ -42,7 +42,11 @@ const CLT_META_NAME: &str = "command-line-tools.meta.json";
 /// `index-<maj>-…merged-1.sucatalog` when a major ships; try until one returns
 /// a body with Products.
 const CATALOG_URLS: &[&str] = &[
-    // macOS 26 seed / seed+history chain (2026).
+    // macOS 28 / 27 chains. A catalog that does not exist yet answers 404 and the
+    // loop moves on, so the next major is picked up the day Apple publishes it.
+    "https://swscan.apple.com/content/catalogs/others/index-28-27-26-15-14-13-12-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
+    "https://swscan.apple.com/content/catalogs/others/index-27-26-15-14-13-12-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
+    // macOS 26 chain — fallback if a newer catalog is temporarily empty/404.
     "https://swscan.apple.com/content/catalogs/others/index-26-15-14-13-12-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
     // Sequoia (15) chain — fallback if 26 catalog is temporarily empty/404.
     "https://swscan.apple.com/content/catalogs/others/index-15-14-13-12-10.16-10.15-10.14-10.13-10.12-10.11-10.10-10.9-mountainlion-lion-snowleopard-leopard.merged-1.sucatalog",
