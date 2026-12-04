@@ -394,7 +394,7 @@ mod tests {
         proc_state::child_pid_add(pid);
         // Darwin SIGUSR1 is 30; the host child must die from the host SIGUSR1.
         let r = dispatch(args(37, u64::try_from(pid).unwrap_or(0), 30, 0));
-        assert!(!r.error, "kill failed: {r:?}");
+        assert!(!r.error, "kill of the owned child failed");
         let status = child.wait().expect("wait");
         assert_eq!(status.signal(), Some(libc::SIGUSR1));
         proc_state::child_pid_remove(pid);
