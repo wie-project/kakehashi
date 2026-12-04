@@ -1,5 +1,0 @@
-# Multi-byte charsets (EUC, Big5, SJIS, GBK, ...) are refused by setlocale; macOS accepts them.
-multibyte_ja_JP.eucJP
-multibyte_zh_TW.Big5
-multibyte_ko_KR.eucKR
-multibyte_ja_JP.SJIS

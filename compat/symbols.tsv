@@ -627,12 +627,12 @@ _malloc_type_zone_malloc	unreviewed
 _malloc_type_zone_memalign	unreviewed		
 _malloc_type_zone_realloc	unreviewed		
 _malloc_type_zone_valloc	unreviewed		
-_mblen	partial	man:mblen(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
+_mblen	real	man:mblen(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _mbrlen	unreviewed		
-_mbrtowc	partial	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
+_mbrtowc	real	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _mbsinit	unreviewed		
 _mbsrtowcs	unreviewed		
-_mbstowcs	partial	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
+_mbstowcs	real	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _mbtowc	unreviewed		
 _memchr	unreviewed		
 _memcmp	unreviewed		
@@ -815,7 +815,7 @@ _setenv	unreviewed
 _setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PROF on the host (SIGALRM/SIGVTALRM/SIGPROF)	oracle:sigrestart
 _setjmp	unreviewed		
 _setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (UTF-8, US-ASCII, all single-byte sets), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; multi-byte charsets (EUC, Big5, GBK, SJIS) are refused; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
+_setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (every charset macOS lists), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
 _setmode	unreviewed		
 _setpgid	unreviewed		
 _setpriority	soft-stub	soft success	
@@ -952,7 +952,7 @@ _waitpid	unreviewed
 _warn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
-_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
+_wcrtomb	partial	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _wcscat	unreviewed		
 _wcschr	unreviewed		
 _wcscmp	unreviewed		
@@ -963,7 +963,7 @@ _wcsncmp	unreviewed
 _wcsncpy	unreviewed		
 _wcsrchr	unreviewed		
 _wcsstr	unreviewed		
-_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for UTF-8, US-ASCII, C and every single-byte charset; no multi-byte charsets (EUC, Big5, GBK, SJIS)	oracle:wide
+_wcstombs	partial	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _wcswidth	unreviewed		
 _wctob	unreviewed		
 _wctomb	unreviewed		

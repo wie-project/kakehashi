@@ -7,6 +7,7 @@ pub(crate) mod fts;
 pub(crate) mod locale;
 pub(crate) mod locale_state;
 pub(crate) mod locale_table;
+pub(crate) mod mbcs;
 pub(crate) mod net;
 pub(crate) mod path_extras;
 pub(crate) mod posix;

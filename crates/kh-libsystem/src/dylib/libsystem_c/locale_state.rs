@@ -4,9 +4,8 @@
 //! Names and numeric facts come from [`super::locale_table`] (recorded on macOS).
 //! Supported character sets: UTF-8, US-ASCII and every single-byte set macOS
 //! lists (ISO8859-x, CP1251, KOI8-R, ...), which all map bytes to `wchar_t`
-//! values 0..=255 one to one, as on macOS. Multi-byte sets (EUC, Big5, GBK,
-//! SJIS, ...) are refused, so a program falls back to `C` instead of getting
-//! wrong conversions. `LC_CTYPE` (conversions, `CODESET`), `LC_NUMERIC`,
+//! values 0..=255 one to one, as on macOS. Multi-byte sets (EUC-JP/KR/CN,
+//! Big5, GBK, GB18030, SJIS) are in [`super::mbcs`]. `LC_CTYPE` (conversions, `CODESET`), `LC_NUMERIC`,
 //! `LC_MONETARY` (`localeconv`), `LC_TIME` and `LC_MESSAGES` (`nl_langinfo`)
 //! change behaviour; `LC_COLLATE` keeps its name but compares bytes.
 
@@ -21,6 +20,7 @@
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
+use super::mbcs;
 use super::locale_table::{LANGINFO, LOCALES, MONETARY};
 use super::utf8::{self, MB_ILLEGAL, MbState, Wchar};
 
@@ -49,6 +49,41 @@ pub(crate) enum Ctype {
     Byte = 0,
     Utf8 = 1,
     Ascii = 2,
+    /// A multi-byte set, see [`MBSET`].
+    Multi = 3,
+}
+
+static MBSET: AtomicU8 = AtomicU8::new(0);
+
+fn mbset() -> mbcs::Set {
+    match MBSET.load(Ordering::Relaxed) {
+        1 => mbcs::Set::EucJp,
+        2 => mbcs::Set::Euc2,
+        3 => mbcs::Set::Big5,
+        4 => mbcs::Set::Sjis,
+        5 => mbcs::Set::Gbk,
+        _ => mbcs::Set::Gb18030,
+    }
+}
+
+const fn mbset_id(set: mbcs::Set) -> u8 {
+    match set {
+        mbcs::Set::EucJp => 1,
+        mbcs::Set::Euc2 => 2,
+        mbcs::Set::Big5 => 3,
+        mbcs::Set::Sjis => 4,
+        mbcs::Set::Gbk => 5,
+        mbcs::Set::Gb18030 => 6,
+    }
+}
+
+/// Is `b` a one-byte character of the current set (`btowc`)?
+pub(crate) fn single_byte(b: u8) -> bool {
+    match ctype() {
+        Ctype::Multi => mbcs::single(mbset(), b),
+        Ctype::Utf8 | Ctype::Ascii => b < 0x80,
+        Ctype::Byte => true,
+    }
 }
 
 static CTYPE: AtomicU8 = AtomicU8::new(Ctype::Byte as u8);
@@ -57,6 +92,7 @@ pub(crate) fn ctype() -> Ctype {
     match CTYPE.load(Ordering::Relaxed) {
         1 => Ctype::Utf8,
         2 => Ctype::Ascii,
+        3 => Ctype::Multi,
         _ => Ctype::Byte,
     }
 }
@@ -66,6 +102,16 @@ pub(crate) fn ctype() -> Ctype {
 pub(crate) fn decode(s: &[u8], st: &mut MbState) -> (usize, Option<Wchar>) {
     match ctype() {
         Ctype::Utf8 => utf8::mbrtowc(s, st),
+        Ctype::Multi => {
+            let mut p = mbcs::Partial {
+                have: st.have,
+                raw: st.acc,
+            };
+            let r = mbcs::decode(mbset(), s, &mut p);
+            st.have = p.have;
+            st.acc = p.raw;
+            (r.0, r.1)
+        }
         mode => {
             let Some(&b) = s.first() else {
                 return (utf8::MB_INCOMPLETE, None);
@@ -83,6 +129,7 @@ pub(crate) fn decode(s: &[u8], st: &mut MbState) -> (usize, Option<Wchar>) {
 pub(crate) fn encode(wc: Wchar, out: &mut [u8; 4]) -> Option<usize> {
     match ctype() {
         Ctype::Utf8 => utf8::encode(wc, out),
+        Ctype::Multi => mbcs::encode(mbset(), wc, out),
         mode => {
             let limit = if mode == Ctype::Ascii { 0x7f } else { 0xff };
             let b = u8::try_from(wc).ok().filter(|&b| i32::from(b) <= limit)?;
@@ -94,7 +141,11 @@ pub(crate) fn encode(wc: Wchar, out: &mut [u8; 4]) -> Option<usize> {
 
 /// `MB_CUR_MAX` for the current character set.
 pub(crate) fn mb_cur_max() -> c_int {
-    if ctype() == Ctype::Utf8 { 4 } else { 1 }
+    match ctype() {
+        Ctype::Utf8 => 4,
+        Ctype::Multi => mbcs::max_len(mbset()),
+        _ => 1,
+    }
 }
 
 // ── names ────────────────────────────────────────────────────────────────────
@@ -127,6 +178,7 @@ fn cstr_len(b: &[u8]) -> usize {
 /// What a valid name selects.
 struct Resolved {
     ctype: Ctype,
+    mbset: u8,
     /// `nl_langinfo(CODESET)`, NUL-terminated.
     codeset: &'static [u8],
     mon: usize,
@@ -140,6 +192,7 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
     if name == b"C" || name == b"POSIX" {
         return Some(Resolved {
             ctype: Ctype::Byte,
+            mbset: 0,
             codeset: b"US-ASCII\0",
             mon: NONE,
             info: NONE,
@@ -153,10 +206,25 @@ fn resolve(name: &[u8]) -> Option<Resolved> {
     let (ctype, codeset): (Ctype, &'static [u8]) = match charset {
         None | Some(b"UTF-8") => (Ctype::Utf8, b"UTF-8\0"),
         Some(b"US-ASCII") => (Ctype::Ascii, b"US-ASCII\0"),
-        Some(cs) => (Ctype::Byte, single_byte_codeset(cs)?),
+        Some(cs) => match mbcs::from_charset(cs) {
+            Some((set, codeset)) => {
+                return Some(Resolved {
+                    ctype: Ctype::Multi,
+                    mbset: mbset_id(set),
+                    codeset,
+                    mon: *mon,
+                    info: *info,
+                    decimal: dec,
+                    thousands: thou,
+                    grouping: grp,
+                });
+            }
+            None => (Ctype::Byte, single_byte_codeset(cs)?),
+        },
     };
     Some(Resolved {
         ctype,
+        mbset: 0,
         codeset,
         mon: *mon,
         info: *info,
@@ -384,6 +452,7 @@ fn apply(category: usize, name: &[u8], r: &Resolved) {
     slot.iter_mut().zip(name.iter()).for_each(|(d, s)| *d = *s);
     if category == LC_CTYPE as usize {
         CTYPE.store(r.ctype as u8, Ordering::Relaxed);
+        MBSET.store(r.mbset, Ordering::Relaxed);
         CODESET.store(r.codeset.len(), Ordering::Relaxed);
         CODESET_PTR.store(r.codeset.as_ptr().cast_mut(), Ordering::Relaxed);
         // SAFETY: plain int the guest reads as `MB_CUR_MAX`.

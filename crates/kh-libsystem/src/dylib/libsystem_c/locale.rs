@@ -279,20 +279,36 @@ pub(crate) unsafe extern "C" fn ___mb_cur_max() -> c_int {
 /// C `mblen` → nlist `_mblen`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mblen(s: *const c_char, n: usize) -> c_int {
-    unsafe { mbtowc(core::ptr::null_mut(), s, n) }
+    unsafe { restart_free(core::ptr::addr_of_mut!(MBLEN_STATE), core::ptr::null_mut(), s, n) }
+}
+
+/// Conversion states `mbtowc` and `mblen` keep between calls (macOS keeps one
+/// each: a cut-off character stays pending and joins the next call's bytes).
+static mut MBTOWC_STATE: [u64; 16] = [0; 16];
+static mut MBLEN_STATE: [u64; 16] = [0; 16];
+
+unsafe fn restart_free(
+    state: *mut [u64; 16],
+    pwc: *mut i32,
+    s: *const c_char,
+    n: usize,
+) -> c_int {
+    if s.is_null() {
+        // SAFETY: process static, single-threaded locale state.
+        unsafe { state.write([0; 16]) };
+        return 0;
+    }
+    let r = unsafe { mbrtowc(pwc, s, n, state.cast()) };
+    if r == utf8::MB_ILLEGAL || r == utf8::MB_INCOMPLETE {
+        return -1;
+    }
+    c_int::try_from(r).unwrap_or(-1)
 }
 
 /// C `mbtowc` → nlist `_mbtowc` (UTF-8, non-restartable).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mbtowc(pwc: *mut i32, s: *const c_char, n: usize) -> c_int {
-    if s.is_null() {
-        return 0;
-    }
-    let r = unsafe { mbrtowc(pwc, s, n, core::ptr::null_mut()) };
-    if r == utf8::MB_ILLEGAL || r == utf8::MB_INCOMPLETE {
-        return -1;
-    }
-    c_int::try_from(r).unwrap_or(-1)
+    unsafe { restart_free(core::ptr::addr_of_mut!(MBTOWC_STATE), pwc, s, n) }
 }
 
 /// C `wctomb` → nlist `_wctomb` (UTF-8).
@@ -373,23 +389,19 @@ pub(crate) unsafe extern "C" fn mbsinit(ps: *const c_void) -> c_int {
 /// C `btowc` → nlist `_btowc` (UTF-8: only 0..=127).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn btowc(c: c_int) -> Wchar {
-    let max = if super::locale_state::ctype() == super::locale_state::Ctype::Byte {
-        255
-    } else {
-        127
-    };
-    if (0..=max).contains(&c) { c } else { -1 }
+    match u8::try_from(c) {
+        Ok(b) if super::locale_state::single_byte(b) => c,
+        _ => -1,
+    }
 }
 
 /// C `wctob` → nlist `_wctob`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wctob(c: Wchar) -> c_int {
-    let max = if super::locale_state::ctype() == super::locale_state::Ctype::Byte {
-        255
-    } else {
-        127
-    };
-    if (0..=max).contains(&c) { c } else { -1 }
+    match u8::try_from(c) {
+        Ok(b) if super::locale_state::single_byte(b) => c,
+        _ => -1,
+    }
 }
 
 /// C `wcrtomb` → nlist `_wcrtomb` (UTF-8).
