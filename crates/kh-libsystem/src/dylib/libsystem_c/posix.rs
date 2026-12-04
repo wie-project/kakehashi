@@ -3869,6 +3869,52 @@ pub(crate) unsafe extern "C" fn getgrgid(_gid: u32) -> *mut c_void {
     core::ptr::null_mut()
 }
 
+/// Decimal text of `id` in a static buffer (what the BSD name caches return for
+/// an id with no database entry).
+unsafe fn id_text(id: u32) -> *mut c_char {
+    static mut BUF: [u8; 12] = [0; 12];
+    let buf = core::ptr::addr_of_mut!(BUF).cast::<u8>();
+    let mut digits = [0_u8; 10];
+    let mut n = id;
+    let mut len = 0;
+    loop {
+        digits[len] = b'0' + u8::try_from(n % 10).unwrap_or(0);
+        len += 1;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    let mut at = 0;
+    while len > 0 {
+        len -= 1;
+        unsafe { *buf.add(at) = digits[len] };
+        at += 1;
+    }
+    unsafe { *buf.add(at) = 0 };
+    buf.cast()
+}
+
+/// C `user_from_uid` → nlist `_user_from_uid`: there is no user database, so a
+/// uid is shown as its number (`NULL` when `nouser` is set), as for an unknown
+/// user. `ls -l` calls this.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn user_from_uid(uid: u32, nouser: c_int) -> *mut c_char {
+    if nouser != 0 {
+        return core::ptr::null_mut();
+    }
+    unsafe { id_text(uid) }
+}
+
+/// C `group_from_gid` → nlist `_group_from_gid` (see [`user_from_uid`]).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn group_from_gid(gid: u32, nogroup: c_int) -> *mut c_char {
+    if nogroup != 0 {
+        return core::ptr::null_mut();
+    }
+    unsafe { id_text(gid) }
+}
+
 /// C `setpwent` → nlist `_setpwent`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn setpwent() {

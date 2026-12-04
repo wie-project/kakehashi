@@ -544,6 +544,7 @@ _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC
 _getxattr	soft-stub	no extended attributes: ENOATTR	
 _gmtime	unreviewed		
 _gmtime_r	unreviewed		
+_group_from_gid	soft-stub	gid as a number (no group database)	
 _host_statistics	unreviewed		
 _iconv	unreviewed		
 _iconv_close	unreviewed		
@@ -949,6 +950,7 @@ _ungetwc	unreviewed
 _unlink	unreviewed		
 _unsetenv	unreviewed		
 _uselocale	soft-stub	no thread locales; return null	
+_user_from_uid	soft-stub	uid as a number (no user database); ls -l	
 _usleep	real	man:usleep(3); oracle:sigmisc, oracle:sigrestart. Really sleeps; -1/EINTR after a handler	oracle:sigmisc
 _utime	soft-stub	soft success; Apple git add index refresh. Older libc API struct utimbuf *; siblings utimes	
 _utimensat	soft-stub	soft success; mtime not applied	
