@@ -256,7 +256,14 @@ pub(crate) unsafe extern "C" fn ___mb_cur_max() -> c_int {
 /// C `mblen` → nlist `_mblen`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mblen(s: *const c_char, n: usize) -> c_int {
-    unsafe { restart_free(core::ptr::addr_of_mut!(MBLEN_STATE), core::ptr::null_mut(), s, n) }
+    unsafe {
+        restart_free(
+            core::ptr::addr_of_mut!(MBLEN_STATE),
+            core::ptr::null_mut(),
+            s,
+            n,
+        )
+    }
 }
 
 /// Conversion states `mbtowc` and `mblen` keep between calls (macOS keeps one
@@ -264,12 +271,7 @@ pub(crate) unsafe extern "C" fn mblen(s: *const c_char, n: usize) -> c_int {
 static mut MBTOWC_STATE: [u64; 16] = [0; 16];
 static mut MBLEN_STATE: [u64; 16] = [0; 16];
 
-unsafe fn restart_free(
-    state: *mut [u64; 16],
-    pwc: *mut i32,
-    s: *const c_char,
-    n: usize,
-) -> c_int {
+unsafe fn restart_free(state: *mut [u64; 16], pwc: *mut i32, s: *const c_char, n: usize) -> c_int {
     if s.is_null() {
         // SAFETY: process static, single-threaded locale state.
         unsafe { state.write([0; 16]) };

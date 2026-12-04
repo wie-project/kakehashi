@@ -1147,9 +1147,17 @@ pub(crate) unsafe extern "C" fn pthread_kill(thread: *mut c_void, sig: i32) -> i
         u64::try_from(thread.addr()).unwrap_or(0)
     };
     let r = unsafe {
-        sys::syscall2(crate::kh_core::sys::SYS_PTHREAD_KILL, target, u64::from(sig.cast_unsigned()))
+        sys::syscall2(
+            crate::kh_core::sys::SYS_PTHREAD_KILL,
+            target,
+            u64::from(sig.cast_unsigned()),
+        )
     };
-    if r < 0 { i32::try_from(r.unsigned_abs()).unwrap_or(EINVAL) } else { 0 }
+    if r < 0 {
+        i32::try_from(r.unsigned_abs()).unwrap_or(EINVAL)
+    } else {
+        0
+    }
 }
 
 /// C `pthread_self` → nlist `_pthread_self`.
@@ -1238,8 +1246,7 @@ fn run_key_destructors() {
             if val != 0 {
                 ran = true;
                 // SAFETY: the address was stored by `pthread_key_create`.
-                let f: unsafe extern "C" fn(*mut c_void) =
-                    unsafe { core::mem::transmute(addr) };
+                let f: unsafe extern "C" fn(*mut c_void) = unsafe { core::mem::transmute(addr) };
                 unsafe { f(core::ptr::with_exposed_provenance_mut(val)) };
             }
         }

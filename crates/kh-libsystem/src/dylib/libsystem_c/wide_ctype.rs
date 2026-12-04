@@ -122,12 +122,30 @@ pub(crate) fn upper(c: i32) -> i32 {
 /// `towctrans(.., wctrans("tolower"))`: the same as [`lower`] except in a few
 /// locales where macOS maps differently.
 pub(crate) fn trans_lower(c: i32) -> i32 {
-    group().map_or(c, |g| map(c, if g.trans_lower.is_empty() { g.lower } else { g.trans_lower }))
+    group().map_or(c, |g| {
+        map(
+            c,
+            if g.trans_lower.is_empty() {
+                g.lower
+            } else {
+                g.trans_lower
+            },
+        )
+    })
 }
 
 /// `towctrans(.., wctrans("toupper"))`.
 pub(crate) fn trans_upper(c: i32) -> i32 {
-    group().map_or(c, |g| map(c, if g.trans_upper.is_empty() { g.upper } else { g.trans_upper }))
+    group().map_or(c, |g| {
+        map(
+            c,
+            if g.trans_upper.is_empty() {
+                g.upper
+            } else {
+                g.trans_upper
+            },
+        )
+    })
 }
 
 /// True for the plain `C`/`POSIX` locale: `nextwctype` treats `wc < -1`
@@ -143,7 +161,13 @@ pub(crate) fn plain_c() -> bool {
 }
 
 fn next_runs() -> Runs {
-    group().map_or(&[], |g| if g.next_runs.is_empty() { g.runs } else { g.next_runs })
+    group().map_or(&[], |g| {
+        if g.next_runs.is_empty() {
+            g.runs
+        } else {
+            g.next_runs
+        }
+    })
 }
 
 fn next_flags(mask: u16) -> u32 {
@@ -164,7 +188,9 @@ pub(crate) fn next_in_class(wc: i32, class: u32) -> Option<u32> {
     let r = next_runs();
     let member = |c: u32| {
         let i = r.partition_point(|e| e.0 <= c);
-        i.checked_sub(1).and_then(|i| r.get(i)).is_some_and(|e| next_flags(e.1) & class != 0)
+        i.checked_sub(1)
+            .and_then(|i| r.get(i))
+            .is_some_and(|e| next_flags(e.1) & class != 0)
     };
     // The walk reaches the EUC-JP block past Unicode only from a member.
     if wc >= 0 && !member(wc.cast_unsigned()) && (wc >= 0x11_0000) {
@@ -175,7 +201,11 @@ pub(crate) fn next_in_class(wc: i32, class: u32) -> Option<u32> {
         let cand = first.max(start);
         if next_flags(mask) & class != 0 {
             let from_gap = wc >= 0 && !member(wc.cast_unsigned());
-            return if from_gap && cand >= 0x11_0000 { None } else { Some(cand) };
+            return if from_gap && cand >= 0x11_0000 {
+                None
+            } else {
+                Some(cand)
+            };
         }
         i += 1;
     }

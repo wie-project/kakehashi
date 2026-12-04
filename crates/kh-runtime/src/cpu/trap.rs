@@ -969,17 +969,18 @@ unsafe extern "C" fn guest_fault_sigaction(
     // back to `_exit` if the signal does not terminate us.
     unsafe {
         let mut die = signo;
-        if signo == libc::SIGSEGV
-            && !info.is_null()
-            && (*info).si_code == SEGV_ACCERR
-        {
+        if signo == libc::SIGSEGV && !info.is_null() && (*info).si_code == SEGV_ACCERR {
             die = libc::SIGBUS;
         }
         libc::signal(die, libc::SIG_DFL);
         let mut set: libc::sigset_t = std::mem::zeroed();
         libc::sigemptyset(std::ptr::addr_of_mut!(set));
         libc::sigaddset(std::ptr::addr_of_mut!(set), die);
-        libc::pthread_sigmask(libc::SIG_UNBLOCK, std::ptr::addr_of!(set), std::ptr::null_mut());
+        libc::pthread_sigmask(
+            libc::SIG_UNBLOCK,
+            std::ptr::addr_of!(set),
+            std::ptr::null_mut(),
+        );
         libc::raise(die);
         libc::_exit(128_i32.saturating_add(die))
     };

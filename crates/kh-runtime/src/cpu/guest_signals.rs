@@ -209,8 +209,8 @@ mod imp {
     };
     use crate::syscall::signum::{darwin_sig_to_host, host_sig_to_darwin};
     use crate::thread::tls::{
-        GUEST_TLS_RESTART_OFF, GUEST_TLS_ALT_TOP_OFF, GUEST_TLS_ALTSTACK_FLAGS_OFF, GUEST_TLS_ALTSTACK_SIZE_OFF,
-        GUEST_TLS_ALTSTACK_SP_OFF, GUEST_TLS_MAGIC,
+        GUEST_TLS_ALT_TOP_OFF, GUEST_TLS_ALTSTACK_FLAGS_OFF, GUEST_TLS_ALTSTACK_SIZE_OFF,
+        GUEST_TLS_ALTSTACK_SP_OFF, GUEST_TLS_MAGIC, GUEST_TLS_RESTART_OFF,
     };
     use std::sync::atomic::Ordering;
 
@@ -362,10 +362,8 @@ mod imp {
         };
         // SAFETY: guest TLS layout is fixed (`thread::tls`).
         let alt_top = unsafe {
-            core::ptr::with_exposed_provenance::<u64>(
-                addr.saturating_add(GUEST_TLS_ALT_TOP_OFF),
-            )
-            .read_volatile()
+            core::ptr::with_exposed_provenance::<u64>(addr.saturating_add(GUEST_TLS_ALT_TOP_OFF))
+                .read_volatile()
         };
         // SAFETY: kernel-provided ucontext.
         let sp = unsafe { (*ctx.cast::<libc::ucontext_t>()).uc_mcontext.sp };
@@ -375,9 +373,10 @@ mod imp {
 
     /// Whether the guest handler for `idx` was installed with `SA_RESTART`.
     pub(super) fn wants_restart(idx: usize) -> bool {
-        FLAGS
-            .get(idx)
-            .is_some_and(|f| i32::from_ne_bytes(f.load(Ordering::Relaxed).to_ne_bytes()) & super::DARWIN_SA_RESTART != 0)
+        FLAGS.get(idx).is_some_and(|f| {
+            i32::from_ne_bytes(f.load(Ordering::Relaxed).to_ne_bytes()) & super::DARWIN_SA_RESTART
+                != 0
+        })
     }
 
     /// Tells the guest syscall stub whether to retry the interrupted call.
@@ -441,7 +440,10 @@ mod imp {
         let Ok(idx) = usize::try_from(dsig) else {
             return false;
         };
-        if HANDLER.get(idx).is_none_or(|h| h.load(Ordering::Acquire) <= 1) {
+        if HANDLER
+            .get(idx)
+            .is_none_or(|h| h.load(Ordering::Acquire) <= 1)
+        {
             return false;
         }
         let addr = if dsig == 4 { pc } else { haddr };
@@ -474,7 +476,10 @@ mod imp {
         let Ok(idx) = usize::try_from(dsig) else {
             return false;
         };
-        if HANDLER.get(idx).is_none_or(|h| h.load(Ordering::Acquire) <= 1) {
+        if HANDLER
+            .get(idx)
+            .is_none_or(|h| h.load(Ordering::Acquire) <= 1)
+        {
             return false;
         }
         if let Some(p) = PEND_PID.get(idx) {
@@ -610,8 +615,7 @@ mod imp {
         } else {
             // SAFETY: the guest registered this address as a handler; the Darwin
             // and AAPCS64 argument registers agree for three scalar arguments.
-            let f: extern "C" fn(i32, *mut u8, *mut u64) =
-                unsafe { core::mem::transmute(handler) };
+            let f: extern "C" fn(i32, *mut u8, *mut u64) = unsafe { core::mem::transmute(handler) };
             f(signo, info.as_mut_ptr(), uctx.as_mut_ptr());
         }
 
@@ -626,7 +630,12 @@ mod imp {
     }
 
     /// Builds the Darwin `ucontext_t` for the handler.
-    fn fill_uctx(uctx: &mut [u64; DARWIN_UCONTEXT_WORDS], d: &Delivery, alt: (u64, u64, u32), on_alt: bool) {
+    fn fill_uctx(
+        uctx: &mut [u64; DARWIN_UCONTEXT_WORDS],
+        d: &Delivery,
+        alt: (u64, u64, u32),
+        on_alt: bool,
+    ) {
         uctx[0] = u64::from(on_alt); // uc_onstack, uc_sigmask
         uctx[1] = alt.0; // uc_stack.ss_sp
         uctx[2] = alt.1; // uc_stack.ss_size
@@ -723,7 +732,10 @@ pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64, ret: u64, err: u64) {
     let me = host_tid();
     let mut foreign = 0_u32;
     for idx in 1..NSIG {
-        let bit = u32::try_from(idx).ok().and_then(|i| 1_u32.checked_shl(i)).unwrap_or(0);
+        let bit = u32::try_from(idx)
+            .ok()
+            .and_then(|i| 1_u32.checked_shl(i))
+            .unwrap_or(0);
         let tid = PEND_TID.get(idx).map_or(0, |t| t.load(Ordering::Relaxed));
         if pending & bit != 0 && tid != 0 && tid != me {
             foreign |= bit;
@@ -750,9 +762,9 @@ pub extern "C" fn kh_sig_deliver(lr: u64, sp: u64, ret: u64, err: u64) {
             idx,
             pid: PEND_PID.get(idx).map_or(0, |a| a.load(Ordering::Relaxed)),
             uid: PEND_UID.get(idx).map_or(0, |a| a.load(Ordering::Relaxed)),
-            code: PEND_CODE
-                .get(idx)
-                .map_or(0, |a| i32::from_ne_bytes(a.load(Ordering::Relaxed).to_ne_bytes())),
+            code: PEND_CODE.get(idx).map_or(0, |a| {
+                i32::from_ne_bytes(a.load(Ordering::Relaxed).to_ne_bytes())
+            }),
             addr: 0,
             emulate_mask: true,
             from_fault: false,

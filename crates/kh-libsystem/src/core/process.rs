@@ -243,8 +243,9 @@ fn tlv_head_slot() -> Option<*mut usize> {
     let base = usize::try_from(tp).ok().filter(|b| *b != 0)?;
     // SAFETY: TPIDR is a guest TLS block (checked by magic) or the host TCB.
     let magic = unsafe { core::ptr::with_exposed_provenance::<u64>(base).read_volatile() };
-    (magic == TLS_MAGIC)
-        .then(|| core::ptr::with_exposed_provenance_mut::<usize>(base.saturating_add(TLS_TLV_HEAD_OFF)))
+    (magic == TLS_MAGIC).then(|| {
+        core::ptr::with_exposed_provenance_mut::<usize>(base.saturating_add(TLS_TLV_HEAD_OFF))
+    })
 }
 
 #[cfg(not(target_arch = "aarch64"))]
@@ -262,15 +263,19 @@ pub(crate) unsafe fn register_tlv_dtor(
         return false;
     };
     // SAFETY: plain allocation, freed in `run_tlv_dtors`.
-    let node = unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<TlvNode>()) }
-        .cast::<TlvNode>();
+    let node =
+        unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<TlvNode>()) }.cast::<TlvNode>();
     if node.is_null() {
         return false;
     }
     // SAFETY: `slot` is this thread's own TLS word; `node` is fresh.
     unsafe {
         let head = core::ptr::with_exposed_provenance_mut::<TlvNode>(slot.read_volatile());
-        node.write(TlvNode { dtor, obj, next: head });
+        node.write(TlvNode {
+            dtor,
+            obj,
+            next: head,
+        });
         slot.write_volatile(node.addr());
     }
     true
@@ -284,7 +289,8 @@ pub(crate) fn run_tlv_dtors() {
     };
     loop {
         // SAFETY: the list is only touched by its own thread.
-        let node = unsafe { core::ptr::with_exposed_provenance_mut::<TlvNode>(slot.read_volatile()) };
+        let node =
+            unsafe { core::ptr::with_exposed_provenance_mut::<TlvNode>(slot.read_volatile()) };
         if node.is_null() {
             return;
         }

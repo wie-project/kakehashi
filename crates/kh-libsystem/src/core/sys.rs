@@ -250,7 +250,8 @@ fn take_restart() -> bool {
         if core::ptr::with_exposed_provenance::<u64>(base).read_volatile() != TLS_MAGIC {
             return false;
         }
-        let slot = core::ptr::with_exposed_provenance_mut::<u32>(base.saturating_add(TLS_RESTART_OFF));
+        let slot =
+            core::ptr::with_exposed_provenance_mut::<u32>(base.saturating_add(TLS_RESTART_OFF));
         let on = slot.read_volatile() != 0;
         slot.write_volatile(0);
         on
@@ -326,9 +327,7 @@ pub(crate) unsafe fn syscall7(
             // A handler installed with `SA_RESTART` ran while the call was
             // interrupted: retry the calls Darwin restarts.
             while r.error != 0 && r.retval == EINTR && take_restart() && restartable(number) {
-                r = unsafe {
-                    hypercall_thin(hyper, a0, a1, a2, a3, a4, a5, a6, u64::from(number))
-                };
+                r = unsafe { hypercall_thin(hyper, a0, a1, a2, a3, a4, a5, a6, u64::from(number)) };
             }
             if r.error != 0 {
                 let err = isize::try_from(r.retval).unwrap_or(1);

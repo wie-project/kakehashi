@@ -1014,4 +1014,3 @@ fn write_u16(p: *mut u8, off: usize, v: u16) {
 fn write_i16(p: *mut u8, off: usize, v: i16) {
     write_u16(p, off, v.cast_unsigned());
 }
-

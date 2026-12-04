@@ -20,8 +20,8 @@
 use core::ffi::{c_char, c_int};
 use core::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 
-use super::mbcs;
 use super::locale_table::{LANGINFO, LOCALES, MONETARY};
+use super::mbcs;
 use super::utf8::{self, MB_ILLEGAL, MbState, Wchar};
 
 const LC_ALL: c_int = 0;

@@ -22,8 +22,9 @@ use crate::kh_core::sys::{
     SYS_GETEUID, SYS_GETGID, SYS_GETPGRP, SYS_GETPID, SYS_GETPPID, SYS_GETTIMEOFDAY, SYS_GETUID,
     SYS_IOCTL, SYS_KILL, SYS_LINK, SYS_LSEEK, SYS_LSTAT64, SYS_MKDIR, SYS_MMAP, SYS_MPROTECT,
     SYS_MUNMAP, SYS_OPEN, SYS_OPENAT, SYS_PREAD, SYS_PWRITE, SYS_READ, SYS_READLINK, SYS_RENAME,
-    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPENDING, SYS_SIGPROCMASK, SYS_SIGSUSPEND, SYS_SIGWAIT, SYS_STAT64, SYS_SYMLINK,
-    SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK, SYS_VFORK, SYS_WAIT4, SYS_WRITE,
+    SYS_RMDIR, SYS_SETPGID, SYS_SETSID, SYS_SIGACTION, SYS_SIGPENDING, SYS_SIGPROCMASK,
+    SYS_SIGSUSPEND, SYS_SIGWAIT, SYS_STAT64, SYS_SYMLINK, SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK,
+    SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
 use crate::kh_core::trace;
 use crate::{
@@ -143,7 +144,12 @@ pub(crate) unsafe fn fill_random(xs: *mut c_char, count: usize, state: &mut usiz
     for i in 0..count {
         let ch = MKSTEMP_ALPH.get(s % 62).copied().unwrap_or(b'0');
         unsafe { *xs.add(i) = ch.cast_signed() };
-        s = if s >> 6 == 0 { s.wrapping_mul(2_862_933_555_777_941_757).wrapping_add(i + 1) } else { s >> 6 };
+        s = if s >> 6 == 0 {
+            s.wrapping_mul(2_862_933_555_777_941_757)
+                .wrapping_add(i + 1)
+        } else {
+            s >> 6
+        };
     }
 }
 
@@ -301,7 +307,11 @@ pub(crate) unsafe extern "C" fn tempnam(dir: *const c_char, prefix: *const c_cha
             break;
         }
     }
-    let prefix = if prefix.is_null() { c"tmp.".as_ptr() } else { prefix };
+    let prefix = if prefix.is_null() {
+        c"tmp.".as_ptr()
+    } else {
+        prefix
+    };
     let dl = unsafe { strlen(d) };
     let pl = unsafe { strlen(prefix) };
     let slash = usize::from(unsafe { *d.add(dl - 1) } != b'/'.cast_signed());
@@ -1258,7 +1268,11 @@ pub(crate) unsafe extern "C" fn setitimer(
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getitimer(which: c_int, value: *mut c_void) -> c_int {
     ret_c_int(unsafe {
-        sys::syscall2(SYS_GETITIMER, u64::from(which.cast_unsigned()), value as u64)
+        sys::syscall2(
+            SYS_GETITIMER,
+            u64::from(which.cast_unsigned()),
+            value as u64,
+        )
     })
 }
 
@@ -1273,7 +1287,11 @@ pub(crate) unsafe extern "C" fn alarm(seconds: u32) -> u32 {
         return 0;
     }
     let left = old[2].max(0);
-    let left = if old[3] & 0xffff_ffff > 0 { left + 1 } else { left };
+    let left = if old[3] & 0xffff_ffff > 0 {
+        left + 1
+    } else {
+        left
+    };
     u32::try_from(left).unwrap_or(u32::MAX)
 }
 
@@ -2133,7 +2151,10 @@ pub(crate) unsafe extern "C" fn sched_yield() -> c_int {
 /// handler interrupted it.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn usleep(usec: u32) -> c_int {
-    let ts: [i64; 2] = [i64::from(usec / 1_000_000), i64::from(usec % 1_000_000) * 1000];
+    let ts: [i64; 2] = [
+        i64::from(usec / 1_000_000),
+        i64::from(usec % 1_000_000) * 1000,
+    ];
     unsafe { nanosleep(ts.as_ptr().cast(), core::ptr::null_mut()) }
 }
 
@@ -2604,10 +2625,12 @@ pub(crate) unsafe extern "C" fn pause() -> c_int {
 /// C `sigwait` → nlist `_sigwait`: returns `0` or an error number.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn sigwait(set: *const c_void, sig: *mut c_int) -> c_int {
-    let r = unsafe {
-        sys::syscall2(SYS_SIGWAIT, ptr_u64(set), ptr_u64(sig.cast_const().cast()))
-    };
-    if r < 0 { i32::try_from(r.unsigned_abs()).unwrap_or(22) } else { 0 }
+    let r = unsafe { sys::syscall2(SYS_SIGWAIT, ptr_u64(set), ptr_u64(sig.cast_const().cast())) };
+    if r < 0 {
+        i32::try_from(r.unsigned_abs()).unwrap_or(22)
+    } else {
+        0
+    }
 }
 
 /// C `killpg` → nlist `_killpg`.
@@ -2678,7 +2701,11 @@ static mut SIGNAL_UNKNOWN: [u8; 32] = [0; 32];
 /// C `strsignal` → nlist `_strsignal`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strsignal(sig: c_int) -> *mut c_char {
-    if let Some(t) = usize::try_from(sig).ok().filter(|&i| i > 0).and_then(|i| SIGNAL_TEXT.get(i)) {
+    if let Some(t) = usize::try_from(sig)
+        .ok()
+        .filter(|&i| i > 0)
+        .and_then(|i| SIGNAL_TEXT.get(i))
+    {
         return t.as_ptr().cast_mut().cast();
     }
     // "Unknown signal: N" in a static buffer, like the platform.

@@ -28,7 +28,8 @@ pub use ca_bundle::{
 };
 pub use download_cache::{ENV_CACHE_DIR, ENV_FORCE_DOWNLOAD};
 pub use guest_tools::{
-    GUEST_PATH_DIRS, InstallPackage, InstallReport, ToolError, guest_path_to_host, install_package, package_host_path, resolve_guest_program,
+    GUEST_PATH_DIRS, InstallPackage, InstallReport, ToolError, guest_path_to_host, install_package,
+    package_host_path, resolve_guest_program,
 };
 pub use layout::{
     GUEST_LIBCURL_REL, GUEST_LIBCURL_TARGET, GUEST_LIBCXX_REL, GUEST_LIBCXX_TARGET, GUEST_SSH_REL,

@@ -41,10 +41,10 @@ pub use bottle::{
     GUEST_LIBCURL_TARGET, GUEST_LIBCXX_REL, GUEST_LIBCXX_TARGET, GUEST_PATH_DIRS, InstallPackage,
     InstallReport, PathError, ToolError, active_root, bottle_has_macos_prefix, bottle_root,
     create as create_bottle, create_with as create_bottle_with, destroy as destroy_bottle,
-    ensure as ensure_bottle, ensure_libcurl_symlink,
-    ensure_libcxx_symlink, guest_path_to_host, has_libcurl_symlink, has_libcxx_symlink,
-    install_package, macos_prefix_hint, package_host_path, resolve_guest_program, set_bottle_root,
-    status as bottle_status, translate_path, translate_path_with_root,
+    ensure as ensure_bottle, ensure_libcurl_symlink, ensure_libcxx_symlink, guest_path_to_host,
+    has_libcurl_symlink, has_libcxx_symlink, install_package, macos_prefix_hint, package_host_path,
+    resolve_guest_program, set_bottle_root, status as bottle_status, translate_path,
+    translate_path_with_root,
 };
 pub use dyld_table::{
     RTLD_DEFAULT, RTLD_NEXT, RTLD_SELF, clear as dyld_table_clear, dlopen_lookup, dlsym_lookup,

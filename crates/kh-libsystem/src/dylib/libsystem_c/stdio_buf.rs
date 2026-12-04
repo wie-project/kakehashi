@@ -330,7 +330,11 @@ unsafe fn flush_write(f: *mut FileStub) -> bool {
 unsafe fn drop_read_buffer(f: *mut FileStub, seek_back: bool) {
     unsafe {
         let unread = (*f).rlen - (*f).rpos;
-        if unread > 0 && seek_back && posix::lseek((*f).fd, -(unread as i64), 1) >= 0 && (*f).flags & FILE_OFFV != 0 {
+        if unread > 0
+            && seek_back
+            && posix::lseek((*f).fd, -(unread as i64), 1) >= 0
+            && (*f).flags & FILE_OFFV != 0
+        {
             (*f).offset -= unread as i64;
         }
         (*f).rpos = 0;
@@ -814,7 +818,11 @@ pub(crate) unsafe extern "C" fn fread(
                 continue;
             }
             // Large request on an empty buffer: read straight into the caller.
-            if (*f).cap > 0 && total - got >= (*f).cap && (*f).flags & (FILE_EOF | FILE_ERR) == 0 && (*f).flags & FILE_RD != 0 {
+            if (*f).cap > 0
+                && total - got >= (*f).cap
+                && (*f).flags & (FILE_EOF | FILE_ERR) == 0
+                && (*f).flags & FILE_RD != 0
+            {
                 if (*f).wlen > 0 && !flush_write(f) {
                     break;
                 }
@@ -1155,8 +1163,16 @@ fn parse_mode(mode: *const c_char) -> Option<(c_int, c_int, u32)> {
         (b'r', true) => (O_RDWR, 0, FILE_RD | FILE_WR),
         (b'w', false) => (O_WRONLY | O_CREAT | O_TRUNC | x, 0o666, FILE_WR),
         (b'w', true) => (O_RDWR | O_CREAT | O_TRUNC | x, 0o666, FILE_RD | FILE_WR),
-        (_, false) => (O_WRONLY | O_CREAT | O_APPEND | x, 0o666, FILE_WR | FILE_APPEND),
-        (_, true) => (O_RDWR | O_CREAT | O_APPEND | x, 0o666, FILE_RD | FILE_WR | FILE_APPEND),
+        (_, false) => (
+            O_WRONLY | O_CREAT | O_APPEND | x,
+            0o666,
+            FILE_WR | FILE_APPEND,
+        ),
+        (_, true) => (
+            O_RDWR | O_CREAT | O_APPEND | x,
+            0o666,
+            FILE_RD | FILE_WR | FILE_APPEND,
+        ),
     })
 }
 
@@ -1248,7 +1264,13 @@ pub(crate) unsafe extern "C" fn fdopen(fd: c_int, mode: *const c_char) -> *mut c
         return core::ptr::null_mut();
     }
     if caps & FILE_APPEND != 0 && fl & O_APPEND == 0 {
-        unsafe { posix::kh_fcntl_impl(fd, F_SETFL as c_int, u64::from((fl | O_APPEND).cast_unsigned())) };
+        unsafe {
+            posix::kh_fcntl_impl(
+                fd,
+                F_SETFL as c_int,
+                u64::from((fl | O_APPEND).cast_unsigned()),
+            )
+        };
     }
     unsafe { new_stream(fd, caps) }.cast()
 }
