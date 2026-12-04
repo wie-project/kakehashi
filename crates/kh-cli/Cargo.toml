@@ -7,7 +7,7 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/kakehashi"
-description = "Kakehashi CLI — run macOS ARM64 Mach-O binaries on Linux aarch64"
+description = "Kakehashi CLI — run macOS ARM64 Mach-O binaries on Linux aarch64 (on macOS: `kh pack`, bundles the system tree for the Linux side)"
 readme = "../../README.md"
 keywords = ["macos", "darwin", "arm64", "compatibility", "emulator"]
 categories = ["command-line-utilities", "emulators", "os"]
@@ -20,6 +20,13 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+flate2.workspace = true
+tar.workspace = true
+
+# The runtime and everything that drives it exist on Linux only. On macOS
+# (`cargo install kakehashi`) the binary is just `kh pack`, the tool that
+# bundles the system tree the Linux side needs.
+[target.'cfg(target_os = "linux")'.dependencies]
 tracing.workspace = true
 tracing-subscriber.workspace = true
 serde_json.workspace = true

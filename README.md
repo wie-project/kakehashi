@@ -19,7 +19,7 @@ It loads Darwin Mach-O binaries on Linux, maps a freestanding `libSystem`, trans
 ## Installation & Quick Start
 
 ```bash
-cargo install kakehashi
+cargo install kakehashi      # Linux aarch64: the full tool. macOS: only `kh pack` (see below)
 # Or from a checkout:
 cargo install --path crates/kh-cli --force
 ```
@@ -36,13 +36,19 @@ cargo install --path crates/kh-cli --force
 
    _Storage Constraint:_ Due to filesystem and path mechanics, the bottle **must reside on the host's internal system drive**. External drives, or non-native mount systems (e.g., exFAT) are strictly unsupported.
 
-2. **Manual Binaries Transfer:** Manually copy the following core system directories from your **macOS 26+** installation into the host bottle directory:
-   - `/bin` → `~/.local/share/kakehashi/bottle/bin/`
-   - `/sbin` → `~/.local/share/kakehashi/bottle/sbin/`
-   - `/usr/bin` → `~/.local/share/kakehashi/bottle/usr/bin/`
-   - `/usr/lib/zsh` → `~/.local/share/kakehashi/bottle/usr/lib/zsh/` (interactive `zsh`; `zle.so` and other modules. Check with `kh bottle status`.)
+2. **Moving the macOS system files:** The bottle needs `/bin`, `/sbin`, `/usr/bin` and `/usr/lib/zsh` from a **macOS 26+ Apple Silicon** Mac. Kakehashi packs and installs them for you:
 
-   _(Note: This base utility set—including `rm`, `zsh`, `codesign`—occupies ~256 MB uncompressed and is critical for runtime isolation. `/usr/lib/zsh` is ~1 MB extra. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem.)_
+   ```bash
+   # On the Mac (cargo install kakehashi builds only the packer there):
+   kh pack                      # → ~/Downloads/kakehashi-prefix-macos<version>-arm64.tar.gz (~80 MB)
+
+   # Copy the archive to the Linux aarch64 machine, then:
+   kh import kakehashi-prefix-macos<version>-arm64.tar.gz
+   ```
+
+   `kh import` asks to create the bottle when there is none (`--yes` skips the question), unpacks the trees into it and checks the result (`kh bottle status` shows the same). It also accepts a directory that already holds the trees. Re-running it is safe; existing files are replaced.
+
+   _(Notes: the set—including `rm`, `zsh`, `codesign`—is ~256 MB unpacked. `kh pack` skips files it cannot read (such as the execute-only `sudo`) and says so. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem. The archive contains Apple's own binaries: use it for your own machines and do not share it. Copying the four folders by hand into `~/.local/share/kakehashi/bottle/` works too.)_
 
 3. **Install Xcode Command Line Tools:** Once the base directories are staged, bootstrap the rest of the environment by running:
    ```bash

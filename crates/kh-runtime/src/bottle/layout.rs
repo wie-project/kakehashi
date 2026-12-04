@@ -206,13 +206,17 @@ pub fn macos_prefix_hint(root: &Path) -> String {
     format!(
         "bottle is missing the macOS prefix directories (bin, sbin, usr/bin).\n\
          \n\
-         Copy these folders from a macOS 26+ Apple Silicon Mac into the bottle:\n\
+         On a macOS 26+ Apple Silicon Mac run `kh pack` (cargo install kakehashi),\n\
+         copy the archive it writes here and run:\n\
+           kh import <archive>\n\
+         \n\
+         Or copy the folders by hand:\n\
            /bin     → {root}/bin/\n\
            /sbin    → {root}/sbin/\n\
            /usr/bin → {root}/usr/bin/\n\
          \n\
          Intel Macs and older macOS releases are not supported.\n\
-         See README.md (\"Manual Binaries Transfer\").",
+         See README.md (\"Moving the macOS system files\").",
         root = root.display()
     )
 }
@@ -488,7 +492,8 @@ pub fn zsh_modules_hint(root: &Path) -> String {
         "bottle is missing Apple zsh modules (usr/lib/zsh/*/zsh/zle.so).\n\
          Interactive zsh needs this tree; `zsh -c` works without it.\n\
          \n\
-         Copy from a macOS 26+ Apple Silicon Mac:\n\
+         `kh pack` on the Mac includes it (then `kh import <archive>`), or copy\n\
+         from a macOS 26+ Apple Silicon Mac by hand:\n\
            /usr/lib/zsh → {root}/usr/lib/zsh/\n\
          \n\
          `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache\n\
