@@ -24,6 +24,7 @@ mod boundary_stats;
 mod common;
 mod fd;
 mod fs;
+mod fs_stat;
 mod helpers;
 mod io;
 mod ioctl;
@@ -116,7 +117,7 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Geteuid) => process::handle_geteuid(),
         Some(BsdSyscall::Getgid) => process::handle_getgid(),
         Some(BsdSyscall::Getegid) => process::handle_getegid(),
-        Some(BsdSyscall::Access) => fs::handle_access(args),
+        Some(BsdSyscall::Access) => fs_stat::handle_access(args),
         Some(BsdSyscall::Issetugid) => process::handle_issetugid(),
         Some(BsdSyscall::Munmap) => mem_sys::handle_munmap(args),
         Some(BsdSyscall::Mprotect) => mem_sys::handle_mprotect(args),
@@ -131,9 +132,9 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Pwrite) => io::handle_pwrite(args),
         Some(BsdSyscall::Readv) => io::handle_readv(args),
         Some(BsdSyscall::Writev) => io::handle_writev(args),
-        Some(BsdSyscall::Stat) => fs::handle_stat(args),
-        Some(BsdSyscall::Fstat) => fs::handle_fstat(args),
-        Some(BsdSyscall::Lstat) => fs::handle_lstat(args),
+        Some(BsdSyscall::Stat) => fs_stat::handle_stat(args),
+        Some(BsdSyscall::Fstat) => fs_stat::handle_fstat(args),
+        Some(BsdSyscall::Lstat) => fs_stat::handle_lstat(args),
         Some(BsdSyscall::Unlink) => fs::handle_unlink(args),
         Some(BsdSyscall::Link) => fs::handle_link(args),
         Some(BsdSyscall::Symlink) => fs::handle_symlink(args),
@@ -147,7 +148,13 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Fchmod) => fs::handle_fchmod(args),
         Some(BsdSyscall::Fsync) => fs::handle_fsync(args),
         Some(BsdSyscall::Openat) => fd::handle_openat(args),
-        Some(BsdSyscall::Fstatat) => fs::handle_fstatat(args),
+        Some(BsdSyscall::Fstatat) => fs_stat::handle_fstatat(args),
+        Some(BsdSyscall::Faccessat) => fs_stat::handle_faccessat(args),
+        Some(BsdSyscall::Chmod) => fs_stat::handle_chmod(args),
+        Some(BsdSyscall::Mkfifo) => fs_stat::handle_mkfifo(args),
+        Some(BsdSyscall::Statfs) => fs_stat::handle_statfs(args),
+        Some(BsdSyscall::Fstatfs) => fs_stat::handle_fstatfs(args),
+        Some(BsdSyscall::Getfsstat) => fs_stat::handle_getfsstat(args),
         Some(BsdSyscall::Gettimeofday) => time_sys::handle_gettimeofday(args),
         Some(BsdSyscall::ClockGettime) => time_sys::handle_clock_gettime(args),
         Some(BsdSyscall::Sysctl) => sysctl::handle_sysctl(args),

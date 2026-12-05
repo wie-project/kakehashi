@@ -29,7 +29,8 @@ use crate::kh_core::heap::malloc;
 
 const EINVAL: i32 = 22;
 
-/// C `strlcat`.
+/// C `strlcat`: appends within `size` bytes; returns the length it tried to
+/// build (`size` plus `strlen(src)` when `dst` has no NUL inside `size`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strlcat(
     dst: *mut c_char,
@@ -39,34 +40,25 @@ pub(crate) unsafe extern "C" fn strlcat(
     if dst.is_null() || src.is_null() {
         return 0;
     }
-    let dlen = if size == 0 {
-        0
-    } else {
-        // Find current length limited by size-1.
-        let mut n = 0_usize;
-        unsafe {
-            while n + 1 < size && dst.add(n).read() != 0 {
-                n = n.saturating_add(1);
-            }
-        }
-        n
-    };
-    let slen = unsafe { strlen(src) };
-    if size == 0 {
-        return slen.saturating_add(dlen);
-    }
-    let room = size.saturating_sub(dlen).saturating_sub(1);
-    let mut i = 0_usize;
+    // SAFETY: `dst` is readable up to `size` bytes or its NUL; `src` is a string.
     unsafe {
+        let mut dlen = 0_usize;
+        while dlen < size && dst.add(dlen).read() != 0 {
+            dlen = dlen.saturating_add(1);
+        }
+        let slen = strlen(src);
+        if dlen == size {
+            return size.saturating_add(slen);
+        }
+        let room = size.saturating_sub(dlen).saturating_sub(1);
+        let mut i = 0_usize;
         while i < room && src.add(i).read() != 0 {
-            dst.add(dlen + i).write(src.add(i).read());
+            dst.add(dlen.saturating_add(i)).write(src.add(i).read());
             i = i.saturating_add(1);
         }
-        if dlen < size {
-            dst.add(dlen + i).write(0);
-        }
+        dst.add(dlen.saturating_add(i)).write(0);
+        dlen.saturating_add(slen)
     }
-    dlen.saturating_add(slen)
 }
 
 /// C `strndup`.
@@ -263,79 +255,6 @@ unsafe fn is_delim(c: c_char, delim: *const c_char) -> bool {
             n = n.saturating_add(1);
         }
     }
-}
-
-/// C `strtoull`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtoull(
-    nptr: *const c_char,
-    endptr: *mut *mut c_char,
-    base: c_int,
-) -> u64 {
-    if nptr.is_null() {
-        return 0;
-    }
-    let mut p = nptr;
-    let mut acc = 0_u64;
-    let mut base_u = base;
-    unsafe {
-        // skip spaces
-        while matches!(p.read().cast_unsigned(), b' ' | b'\t' | b'\n' | b'\r') {
-            p = p.add(1);
-        }
-        let mut neg = false;
-        let c0 = p.read().cast_unsigned();
-        if c0 == b'+' || c0 == b'-' {
-            neg = c0 == b'-';
-            p = p.add(1);
-        }
-        if base_u == 0 {
-            if p.read().cast_unsigned() == b'0' {
-                let n = p.add(1).read().cast_unsigned();
-                if n == b'x' || n == b'X' {
-                    base_u = 16;
-                    p = p.add(2);
-                } else {
-                    base_u = 8;
-                }
-            } else {
-                base_u = 10;
-            }
-        } else if base_u == 16
-            && p.read().cast_unsigned() == b'0'
-            && matches!(p.add(1).read().cast_unsigned(), b'x' | b'X')
-        {
-            p = p.add(2);
-        }
-        if !(2..=36).contains(&base_u) {
-            if !endptr.is_null() {
-                endptr.write(nptr.cast_mut());
-            }
-            return 0;
-        }
-        let b = base_u as u64;
-        loop {
-            let c = p.read().cast_unsigned();
-            let digit = match c {
-                b'0'..=b'9' => c - b'0',
-                b'a'..=b'z' => c - b'a' + 10,
-                b'A'..=b'Z' => c - b'A' + 10,
-                _ => break,
-            };
-            if c_int::from(digit) >= base_u {
-                break;
-            }
-            acc = acc.saturating_mul(b).saturating_add(u64::from(digit));
-            p = p.add(1);
-        }
-        if !endptr.is_null() {
-            endptr.write(p.cast_mut());
-        }
-        if neg {
-            acc = 0u64.wrapping_sub(acc);
-        }
-    }
-    acc
 }
 
 /// C `dirname` — mutates path (POSIX).

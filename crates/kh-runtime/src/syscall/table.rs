@@ -105,6 +105,18 @@ pub enum BsdSyscall {
     Openat,
     /// `fstatat` / `fstatat64`.
     Fstatat,
+    /// `faccessat`.
+    Faccessat,
+    /// `mkfifo`.
+    Mkfifo,
+    /// `chmod`.
+    Chmod,
+    /// `statfs64`.
+    Statfs,
+    /// `fstatfs64`.
+    Fstatfs,
+    /// `getfsstat64`.
+    Getfsstat,
     /// `gettimeofday`.
     Gettimeofday,
     /// `clock_gettime`.
@@ -242,6 +254,12 @@ impl BsdSyscall {
             Self::Fsync => "fsync",
             Self::Openat => "openat",
             Self::Fstatat => "fstatat",
+            Self::Faccessat => "faccessat",
+            Self::Mkfifo => "mkfifo",
+            Self::Chmod => "chmod",
+            Self::Statfs => "statfs",
+            Self::Fstatfs => "fstatfs",
+            Self::Getfsstat => "getfsstat",
             Self::Gettimeofday => "gettimeofday",
             Self::ClockGettime => "clock_gettime",
             Self::Sysctl => "sysctl",
@@ -356,6 +374,12 @@ impl BsdSyscall {
             Self::ThreadSelfid => 372,
             Self::Openat => 463,
             Self::Fstatat => 470,
+            Self::Faccessat => 466,
+            Self::Mkfifo => 132,
+            Self::Chmod => 15,
+            Self::Statfs => 345,
+            Self::Fstatfs => 346,
+            Self::Getfsstat => 347,
             Self::Pipe => 42,
             Self::Accept => 30,
             Self::Recvmsg => 27,
@@ -470,6 +494,12 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         372 => Some(BsdSyscall::ThreadSelfid),
         463 => Some(BsdSyscall::Openat),
         470 | 471 => Some(BsdSyscall::Fstatat), // fstatat / nocancel
+        466 => Some(BsdSyscall::Faccessat),
+        132 => Some(BsdSyscall::Mkfifo),
+        15 => Some(BsdSyscall::Chmod),
+        345 => Some(BsdSyscall::Statfs),
+        346 => Some(BsdSyscall::Fstatfs),
+        347 => Some(BsdSyscall::Getfsstat),
         _ => None,
     }
 }

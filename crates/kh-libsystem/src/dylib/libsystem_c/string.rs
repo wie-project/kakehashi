@@ -946,48 +946,6 @@ pub(crate) unsafe extern "C" fn memchr(
     core::ptr::null_mut()
 }
 
-/// C `atoi` → nlist `_atoi` (ASCII decimal, no errno).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atoi(s: *const c_char) -> c_int {
-    if s.is_null() {
-        return 0;
-    }
-    unsafe {
-        let mut p = s;
-        // skip leading space
-        loop {
-            let b = p.read().cast_unsigned();
-            if b == 0 {
-                return 0;
-            }
-            if b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' || b == b'\x0b' || b == b'\x0c' {
-                p = p.add(1);
-                continue;
-            }
-            break;
-        }
-        let mut sign = 1_i32;
-        let b0 = p.read().cast_unsigned();
-        if b0 == b'+' {
-            p = p.add(1);
-        } else if b0 == b'-' {
-            sign = -1;
-            p = p.add(1);
-        }
-        let mut acc = 0_i32;
-        loop {
-            let b = p.read().cast_unsigned();
-            if !b.is_ascii_digit() {
-                break;
-            }
-            let digit = i32::from(b.wrapping_sub(b'0'));
-            acc = acc.saturating_mul(10).saturating_add(digit);
-            p = p.add(1);
-        }
-        acc.saturating_mul(sign)
-    }
-}
-
 /// C `strcasecmp` → nlist `_strcasecmp`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strcasecmp(s1: *const c_char, s2: *const c_char) -> c_int {
@@ -1080,147 +1038,6 @@ pub(crate) unsafe extern "C" fn strnlen(s: *const c_char, maxlen: usize) -> usiz
     n
 }
 
-/// C `strtol` → nlist `_strtol`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtol(
-    s: *const c_char,
-    endp: *mut *mut c_char,
-    base: c_int,
-) -> i64 {
-    unsafe { strto_i64(s, endp, base) }
-}
-
-/// C `strtoll` → nlist `_strtoll`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtoll(
-    s: *const c_char,
-    endp: *mut *mut c_char,
-    base: c_int,
-) -> i64 {
-    unsafe { strto_i64(s, endp, base) }
-}
-
-/// C `strtoul` → nlist `_strtoul`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtoul(
-    s: *const c_char,
-    endp: *mut *mut c_char,
-    base: c_int,
-) -> u64 {
-    let v = unsafe { strto_i64(s, endp, base) };
-    v.cast_unsigned()
-}
-
-/// C `strtoimax` → nlist `_strtoimax`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtoimax(
-    s: *const c_char,
-    endp: *mut *mut c_char,
-    base: c_int,
-) -> i64 {
-    unsafe { strto_i64(s, endp, base) }
-}
-
-/// C `strtoumax` → nlist `_strtoumax`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strtoumax(
-    s: *const c_char,
-    endp: *mut *mut c_char,
-    base: c_int,
-) -> u64 {
-    let v = unsafe { strto_i64(s, endp, base) };
-    v.cast_unsigned()
-}
-
-unsafe fn strto_i64(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> i64 {
-    if s.is_null() {
-        return 0;
-    }
-    let mut p = s;
-    unsafe {
-        // skip spaces
-        loop {
-            let b = p.read().cast_unsigned();
-            if b == 0 {
-                if !endp.is_null() {
-                    endp.write(p.cast_mut());
-                }
-                return 0;
-            }
-            if super::ctype_narrow::isspace(c_int::from(b)) != 0 {
-                p = p.add(1);
-                continue;
-            }
-            break;
-        }
-        let mut sign = 1_i64;
-        let b0 = p.read().cast_unsigned();
-        if b0 == b'+' {
-            p = p.add(1);
-        } else if b0 == b'-' {
-            sign = -1;
-            p = p.add(1);
-        }
-        let mut radix = base;
-        if radix == 0 {
-            if p.read().cast_unsigned() == b'0' {
-                let n = p.add(1).read().cast_unsigned();
-                if n == b'x' || n == b'X' {
-                    radix = 16;
-                    p = p.add(2);
-                } else {
-                    radix = 8;
-                }
-            } else {
-                radix = 10;
-            }
-        } else if radix == 16 && p.read().cast_unsigned() == b'0' && {
-            let n = p.add(1).read().cast_unsigned();
-            n == b'x' || n == b'X'
-        } {
-            p = p.add(2);
-        }
-        if !(2..=36).contains(&radix) {
-            if !endp.is_null() {
-                endp.write(s.cast_mut());
-            }
-            return 0;
-        }
-        let radix_u = u32::try_from(radix).unwrap_or(10);
-        let mut acc = 0_i64;
-        let start = p;
-        loop {
-            let b = p.read().cast_unsigned();
-            let digit = if b.is_ascii_digit() {
-                u32::from(b.wrapping_sub(b'0'))
-            } else if b.is_ascii_lowercase() {
-                u32::from(b.wrapping_sub(b'a')).saturating_add(10)
-            } else if b.is_ascii_uppercase() {
-                u32::from(b.wrapping_sub(b'A')).saturating_add(10)
-            } else {
-                break;
-            };
-            if digit >= radix_u {
-                break;
-            }
-            acc = acc
-                .saturating_mul(i64::from(radix_u))
-                .saturating_add(i64::from(digit));
-            p = p.add(1);
-        }
-        if p == start {
-            if !endp.is_null() {
-                endp.write(s.cast_mut());
-            }
-            return 0;
-        }
-        if !endp.is_null() {
-            endp.write(p.cast_mut());
-        }
-        acc.saturating_mul(sign)
-    }
-}
-
 /// C `strcspn` → nlist `_strcspn`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strcspn(s: *const c_char, reject: *const c_char) -> usize {
@@ -1292,10 +1109,8 @@ pub(crate) unsafe extern "C" fn memmem(
     needle: *const c_void,
     needlelen: usize,
 ) -> *mut c_void {
-    if needlelen == 0 {
-        return haystack.cast_mut();
-    }
-    if haystack.is_null() || needle.is_null() || haystacklen < needlelen {
+    // Darwin finds nothing for an empty needle.
+    if needlelen == 0 || haystack.is_null() || needle.is_null() || haystacklen < needlelen {
         return core::ptr::null_mut();
     }
     unsafe {
@@ -1323,7 +1138,7 @@ pub(crate) unsafe extern "C" fn memset_s(s: *mut c_void, smax: usize, c: c_int, 
         if !s.is_null() && smax > 0 {
             let _ = unsafe { crate::dylib::libsystem_c::stdio::memset(s, c, smax) };
         }
-        return 22;
+        return 84; // EOVERFLOW
     }
     if n > 0 && !s.is_null() {
         let _ = unsafe { crate::dylib::libsystem_c::stdio::memset(s, c, n) };

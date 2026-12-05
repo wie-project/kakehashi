@@ -465,7 +465,9 @@ pub(crate) unsafe extern "C" fn tlv_atexit(
 ) {
     if let Some(d) = dtor {
         // SAFETY: forwarded; a failed registration only skips the destructor.
-        let _ = unsafe { crate::kh_core::process::register_tlv_dtor(d, obj) };
+        let _ = unsafe {
+            crate::kh_core::process::register_tlv_dtor(crate::kh_core::sys::strip_fn1(d), obj)
+        };
     }
 }
 
@@ -478,7 +480,12 @@ pub(crate) unsafe extern "C" fn cxa_atexit(
     dso_handle: *mut c_void,
 ) -> c_int {
     match func {
-        Some(f) => crate::kh_core::process::register_exit_handler(f, arg, dso_handle),
+        Some(f) => crate::kh_core::process::register_exit_handler(
+            // SAFETY: arm64e guests pass signed pointers; strip the signature.
+            unsafe { crate::kh_core::sys::strip_fn1(f) },
+            arg,
+            dso_handle,
+        ),
         None => -1,
     }
 }
