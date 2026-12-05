@@ -3742,9 +3742,8 @@ pub(crate) unsafe extern "C" fn bsearch(
     };
     // arm64e guests pass the comparator signed.
     #[allow(clippy::as_conversions)]
-    let cmp: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int = unsafe {
-        core::mem::transmute(sys::strip_ptrauth_ia(cmp as usize))
-    };
+    let cmp: unsafe extern "C" fn(*const c_void, *const c_void) -> c_int =
+        unsafe { core::mem::transmute(sys::strip_ptrauth_ia(cmp as usize)) };
     let mut lo = 0_usize;
     let mut hi = nel;
     while lo < hi {
