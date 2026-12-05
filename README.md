@@ -50,6 +50,8 @@ cargo install --path crates/kh-cli --force
    ```
    This pulls and unpacks the official Apple CLT (including `clang`, `git`, and the SDK) into your bottle.
 
+Optional: `kh env` creates wrappers so the bottle `sh`/`bash`/`zsh`/`git` win on your `PATH` (`--profile` writes the line to your shell files, `--build-tools` also wraps `cc`/`clang`/`make`/`cargo`/`rustc`, which can break Linux builds; `kh env --remove` undoes it). `kh` never changes your `PATH` on its own.
+
 _Note: Guest execution uses host CWD. Guest `/Volumes/linux/…` maps directly to host `/`._
 
 ## Verified Ecosystem (What Works)
