@@ -59,6 +59,8 @@ unsafe fn vcall0(this: *mut SharedWeakCount, slot: usize) {
     if fptr.is_null() {
         return;
     }
+    // arm64e vtable entries are signed.
+    let fptr = crate::kh_core::sys::strip_ptrauth_ia(fptr as usize) as *mut c_void;
     let f: unsafe extern "C" fn(*mut SharedWeakCount) = unsafe { core::mem::transmute(fptr) };
     unsafe {
         f(this);

@@ -719,7 +719,8 @@ unsafe fn try_exception_what(exception: *mut c_void) -> Option<*const u8> {
     }
     // SAFETY: soft call into guest vtable; may SEGV if wrong — only used on
     // the throw-abort diagnostic path after other probes failed.
-    let f: ExceptionWhatFn = unsafe { core::mem::transmute(what_fn) };
+    let f: ExceptionWhatFn =
+        unsafe { core::mem::transmute(crate::kh_core::sys::strip_ptrauth_ia(what_fn)) };
     let p = unsafe { f(exception) };
     if p.is_null() { None } else { Some(p) }
 }

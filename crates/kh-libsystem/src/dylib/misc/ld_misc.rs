@@ -180,6 +180,8 @@ pub(crate) unsafe extern "C" fn qsort_b(
     if invoke == 0 {
         return;
     }
+    // arm64e stores the block invoke pointer signed.
+    let invoke = crate::kh_core::sys::strip_ptrauth_ia(invoke);
     let invoke: unsafe extern "C" fn(*mut c_void, *const c_void, *const c_void) -> c_int =
         unsafe { core::mem::transmute(invoke) };
     // Reuse BSD qsort_r with block as thunk.
