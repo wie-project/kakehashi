@@ -76,9 +76,24 @@ enum Command {
         action: BottleAction,
     },
 
-    /// Print `export PATH=…` (optional). First `kh` already installs this once
-    /// into `~/.profile` / `~/.bashrc` / `~/.zshrc`.
-    Env,
+    /// Optional: put bottle `sh`/`bash`/`zsh`/`git`/… in front of the host ones.
+    ///
+    /// Creates `host-bin` wrappers and prints the `export PATH=…` line. Nothing
+    /// else touches your PATH or shell files unless you pass `--profile`.
+    Env {
+        /// Also wrap `cc`, `clang`, `make`, `cargo` and `rustc`. These shadow the
+        /// host toolchain, so Linux builds (`cargo install`) can break.
+        #[arg(long)]
+        build_tools: bool,
+
+        /// Add the PATH line to `~/.profile`, `~/.bashrc` and `~/.zshrc`.
+        #[arg(long)]
+        profile: bool,
+
+        /// Remove the wrappers and the PATH lines an earlier `kh` added.
+        #[arg(long, conflicts_with_all = ["build_tools", "profile"])]
+        remove: bool,
+    },
 
     /// Install the macOS system files made by `kh pack` into the bottle.
     ///
@@ -177,8 +192,6 @@ pub(crate) fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    drop(commands::env::ensure());
-
     if let Some(name) = commands::env::invoked_wrapper_name() {
         init_tracing(0);
         return commands::run::run_wrapper(&name);
@@ -210,7 +223,21 @@ fn run() -> Result<()> {
             json: cli.json,
             passthrough_exit,
         }),
-        Command::Env => commands::env::run(cli.json),
+        Command::Env {
+            build_tools,
+            profile,
+            remove,
+        } => {
+            if remove {
+                commands::env::remove(cli.json)
+            } else {
+                commands::env::run(&commands::env::EnvArgs {
+                    build_tools,
+                    profile,
+                    json: cli.json,
+                })
+            }
+        }
         Command::Import { path, yes } => commands::import::run(&commands::import::ImportArgs {
             path: &path,
             yes,

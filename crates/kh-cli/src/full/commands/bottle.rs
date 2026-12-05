@@ -169,7 +169,9 @@ fn print_create_result(
     if bottle::bottle_has_macos_prefix(&created.path) {
         println!("  prefix:    macOS bin/sbin/usr/bin present");
     } else {
-        println!("  prefix:    missing — copy bin, sbin, usr/bin from macOS 26+ Apple Silicon");
+        println!(
+            "  prefix:    missing — run `kh pack` on a macOS 26+ Apple Silicon Mac, then `kh import <archive>` here"
+        );
         println!("    /bin     → {}/bin/", created.path.display());
         println!("    /sbin    → {}/sbin/", created.path.display());
         println!("    /usr/bin → {}/usr/bin/", created.path.display());
@@ -187,9 +189,6 @@ fn print_create_result(
             bottle::GUEST_ZSH_MODULES_REL
         );
     }
-    drop(super::env::ensure());
-    let mut out = io::stdout().lock();
-    drop(super::env::write_hint(&mut out));
 }
 
 fn origin_str(o: LibsystemOrigin) -> &'static str {
