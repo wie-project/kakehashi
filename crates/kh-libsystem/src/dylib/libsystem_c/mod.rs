@@ -19,6 +19,7 @@ pub(crate) mod stdio;
 pub(crate) mod stdio_buf;
 pub(crate) mod string;
 pub(crate) mod string_bsd;
+pub(crate) mod strtoint;
 pub(crate) mod strtod;
 pub(crate) mod utf8;
 pub(crate) mod wide_ctype;

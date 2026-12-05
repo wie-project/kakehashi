@@ -4,8 +4,6 @@
 
 use core::ffi::{c_char, c_int, c_long, c_longlong, c_void};
 
-use crate::dylib::libsystem_c::string::strtoll;
-
 /// Length of a NUL-terminated string.
 ///
 /// # Safety
@@ -202,20 +200,6 @@ pub(crate) extern "C" fn ffsll(i: c_longlong) -> c_int {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn flsll(i: c_longlong) -> c_int {
     last_set(i.cast_unsigned())
-}
-
-/// C `atol` → nlist `_atol`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atol(s: *const c_char) -> c_long {
-    // SAFETY: `s` is a string.
-    unsafe { strtoll(s, core::ptr::null_mut(), 10) }
-}
-
-/// C `atoll` → nlist `_atoll`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn atoll(s: *const c_char) -> c_longlong {
-    // SAFETY: `s` is a string.
-    unsafe { strtoll(s, core::ptr::null_mut(), 10) }
 }
 
 /// Whether `hay[at..]` starts with `needle` (`needle_len` bytes), comparing
