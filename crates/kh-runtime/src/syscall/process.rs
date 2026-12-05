@@ -47,10 +47,13 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
     let name = "wait4";
     let pid = reg_as_i32(args.x0);
     let status_ptr = args.x1;
-    let options = reg_as_i32(args.x2);
+    let darwin_options = reg_as_i32(args.x2);
     if status_ptr != 0 && !registry_check_range(status_ptr, 4, true) {
         return SyscallResult::err(name, EFAULT);
     }
+    let Some(options) = host_wait_options(darwin_options) else {
+        return SyscallResult::err(name, EINVAL);
+    };
     match host::wait_pid(pid, options) {
         Ok((wpid, status)) => {
             // wpid == 0 with WNOHANG: no child ready (not a reap).
@@ -74,6 +77,30 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
         }
         Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
+}
+
+/// Darwin `wait4` option bits translated to the host values; `None` for bits
+/// Darwin does not define for `wait4`.
+fn host_wait_options(darwin: i32) -> Option<i32> {
+    const WNOHANG: i32 = 0x1;
+    const WUNTRACED: i32 = 0x2;
+    const WCONTINUED: i32 = 0x10;
+    const WNOWAIT: i32 = 0x20;
+    if darwin & !(WNOHANG | WUNTRACED | WCONTINUED | WNOWAIT) != 0 {
+        return None;
+    }
+    let mut host = 0;
+    for (bit, host_bit) in [
+        (WNOHANG, libc::WNOHANG),
+        (WUNTRACED, libc::WUNTRACED),
+        (WCONTINUED, libc::WCONTINUED),
+        (WNOWAIT, libc::WNOWAIT),
+    ] {
+        if darwin & bit != 0 {
+            host |= host_bit;
+        }
+    }
+    Some(host)
 }
 
 /// `execve` — path `x0`, argv `x1`, envp `x2`.
@@ -941,5 +968,24 @@ mod otool_disasm_flag_tests {
             Path::new("/usr/bin/otool"),
             &argv
         ));
+    }
+}
+
+#[cfg(test)]
+mod wait_option_tests {
+    use super::host_wait_options;
+
+    #[test]
+    fn wait4_options_are_translated_to_host_values() {
+        assert_eq!(host_wait_options(0), Some(0));
+        assert_eq!(host_wait_options(0x1), Some(libc::WNOHANG));
+        assert_eq!(
+            host_wait_options(0x1 | 0x2 | 0x10),
+            Some(libc::WNOHANG | libc::WUNTRACED | libc::WCONTINUED)
+        );
+        assert_eq!(host_wait_options(0x20), Some(libc::WNOWAIT));
+        // Darwin defines no other wait4 option bits.
+        assert_eq!(host_wait_options(0x8), None);
+        assert_eq!(host_wait_options(0x4000_0000), None);
     }
 }

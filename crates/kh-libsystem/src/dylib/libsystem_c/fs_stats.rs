@@ -184,3 +184,18 @@ pub(crate) unsafe extern "C" fn fstatvfs(fd: c_int, buf: *mut c_void) -> c_int {
     }
     r
 }
+
+const ENOTSUP: i32 = 45;
+
+/// C `getattrlist` → nlist `_getattrlist`: attribute lists are not implemented.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getattrlist(
+    _path: *const c_char,
+    _attr_list: *mut c_void,
+    _attr_buf: *mut c_void,
+    _size: usize,
+    _options: u32,
+) -> c_int {
+    errno::set_errno(ENOTSUP);
+    -1
+}

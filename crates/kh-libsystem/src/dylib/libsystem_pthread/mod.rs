@@ -337,8 +337,12 @@ pub(crate) unsafe extern "C" fn pthread_once(
             .is_ok()
         {
             if let Some(init) = init_routine {
+                // arm64e guests pass the routine signed.
+                #[allow(clippy::as_conversions)]
+                let plain = crate::kh_core::sys::strip_ptrauth_ia(init as usize);
                 // SAFETY: caller registered a valid init routine for this once.
                 unsafe {
+                    let init: unsafe extern "C" fn() = core::mem::transmute(plain);
                     init();
                 }
             }
@@ -1227,7 +1231,8 @@ pub(crate) unsafe extern "C" fn pthread_setcanceltype(_type_: c_int, oldtype: *m
 /// Code address of a key destructor (stored as an integer in `KEY_DTOR`).
 #[allow(clippy::as_conversions, function_casts_as_integer)]
 fn dtor_addr(f: unsafe extern "C" fn(*mut c_void)) -> usize {
-    f as *const () as usize
+    // arm64e guests pass the destructor signed.
+    crate::kh_core::sys::strip_ptrauth_ia(f as *const () as usize)
 }
 
 /// Runs the key destructors for the calling thread (`PTHREAD_DESTRUCTOR_ITERATIONS` = 4).
@@ -1466,14 +1471,14 @@ pub(crate) unsafe extern "C" fn pthread_create(
         (*t).result = AtomicUsize::new(0);
         (*t).stack = stack;
         (*t).stack_size = STACK_SIZE;
-        (*t).start_func = start.addr();
+        (*t).start_func = crate::kh_core::sys::strip_ptrauth_ia(start.addr());
         (*t).start_arg = arg.addr();
         (*t).tsd = tsd;
     }
 
     // Stack grows down: pass high address (16-byte aligned).
     let stack_top = stack.addr().saturating_add(STACK_SIZE) & !0xF_usize;
-    let func_va = u64::try_from(start.addr()).unwrap_or(0);
+    let func_va = u64::try_from(crate::kh_core::sys::strip_ptrauth_ia(start.addr())).unwrap_or(0);
     let arg_va = u64::try_from(arg.addr()).unwrap_or(0);
     let stack_va = u64::try_from(stack_top).unwrap_or(0);
 

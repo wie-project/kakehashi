@@ -143,7 +143,9 @@ unsafe fn block_invoke_ptr(block: *mut c_void) -> *mut c_void {
         let slot = block.cast::<u8>().add(16);
         let mut raw = [0_u8; 8];
         core::ptr::copy_nonoverlapping(slot, raw.as_mut_ptr(), 8);
-        usize::from_ne_bytes(raw) as *mut c_void
+        // arm64e guests store the invoke pointer signed; calling it unsigned-ly
+        // would fault, so drop the signature.
+        crate::kh_core::sys::strip_ptrauth_ia(usize::from_ne_bytes(raw)) as *mut c_void
     }
 }
 

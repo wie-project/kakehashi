@@ -1798,3 +1798,33 @@ pub fn fchmodat_path(dirfd: RawFd, path: &std::ffi::CStr, mode: u32) -> Result<(
     let rc = unsafe { libc::fchmodat(dirfd, path.as_ptr(), mode, 0) };
     if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
+
+/// Strips the pointer-authentication signature (`XPACI`) from a guest code pointer.
+///
+/// arm64e guests store function pointers signed; the translator runs guest code
+/// natively and never authenticates, so it must jump to the plain address.
+#[must_use]
+pub fn strip_ptrauth_ia(ptr: u64) -> u64 {
+    #[cfg(target_arch = "aarch64")]
+    {
+        let mut p = ptr;
+        // SAFETY: `XPACI` only rewrites its register operand.
+        unsafe {
+            // `XPACLRI` (hint #7) works on the link register and is a NOP on cores
+            // without pointer authentication, so no `pauth` target feature is needed.
+            std::arch::asm!(
+                "mov x30, {p}",
+                "hint #7",
+                "mov {p}, x30",
+                p = inout(reg) p,
+                out("lr") _,
+                options(nomem, nostack, preserves_flags)
+            );
+        }
+        p
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    {
+        ptr
+    }
+}

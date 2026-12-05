@@ -207,8 +207,15 @@ fn install_guest_handler(darwin_sig: i32, act: SoftSigAct) -> Result<(), i32> {
 }
 
 fn read_sigaction(addr: u64) -> SoftSigAct {
+    let raw = guest_read_u64(addr);
+    // arm64e guests store the handler signed; real handlers sit above SIG_IGN.
+    let handler = if raw > DARWIN_SIG_IGN && raw != u64::MAX {
+        crate::host::strip_ptrauth_ia(raw)
+    } else {
+        raw
+    };
     SoftSigAct {
-        handler: guest_read_u64(addr),
+        handler,
         mask: guest_read_u32(addr.wrapping_add(8)),
         flags: guest_read_i32(addr.wrapping_add(12)),
     }

@@ -524,6 +524,17 @@ pub(crate) unsafe fn helper0(number: u32) -> isize {
     unsafe { syscall0(number) }
 }
 
+/// Strips the PAC signature from a function pointer taking one pointer argument.
+#[inline]
+pub(crate) unsafe fn strip_fn1(
+    f: unsafe extern "C" fn(*mut core::ffi::c_void),
+) -> unsafe extern "C" fn(*mut core::ffi::c_void) {
+    #[allow(clippy::as_conversions)]
+    let plain = strip_ptrauth_ia(f as usize);
+    // SAFETY: same address minus the signature bits; identical signature.
+    unsafe { core::mem::transmute::<usize, unsafe extern "C" fn(*mut core::ffi::c_void)>(plain) }
+}
+
 /// Strip an instruction-pointer PAC signature (`XPACI`).
 ///
 /// arm64e guests (macOS `/bin/bash`) pass signed function pointers into

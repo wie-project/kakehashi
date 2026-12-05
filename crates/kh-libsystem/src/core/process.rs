@@ -336,7 +336,7 @@ pub(crate) unsafe extern "C" fn atexit(func: Option<unsafe extern "C" fn()>) -> 
         return -1;
     };
     #[allow(clippy::as_conversions)] // fn pointer -> data pointer, same size on arm64
-    let raw = f as *mut c_void;
+    let raw = crate::kh_core::sys::strip_ptrauth_ia(f as usize) as *mut c_void;
     register_exit_handler(call_plain, raw, core::ptr::null_mut())
 }
 
@@ -369,4 +369,10 @@ pub(crate) unsafe extern "C" fn abort() -> ! {
         crate::dylib::libsystem_c::posix::kill(pid, 6);
         exit_now(134);
     }
+}
+
+/// Darwin `_NSGetProgname` → nlist `__NSGetProgname` (address of `__progname`).
+#[unsafe(export_name = "_NSGetProgname")]
+pub(crate) unsafe extern "C" fn ns_get_progname() -> *mut *mut c_char {
+    core::ptr::addr_of_mut!(__progname)
 }
