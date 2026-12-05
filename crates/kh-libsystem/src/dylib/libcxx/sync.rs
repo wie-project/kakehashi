@@ -128,9 +128,9 @@ pub(crate) unsafe extern "C" fn std_call_once(
         .is_ok()
     {
         if let Some(f) = func {
-            // SAFETY: callee is guest code expecting `arg`.
+            // SAFETY: callee is guest code expecting `arg`; arm64e passes it signed.
             unsafe {
-                f(arg);
+                crate::kh_core::sys::strip_fn1(f)(arg);
             }
         }
         cell.store(ONCE_DONE, Ordering::Release);

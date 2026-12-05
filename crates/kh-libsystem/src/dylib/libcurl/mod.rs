@@ -1531,7 +1531,7 @@ pub(crate) unsafe extern "C" fn kh_curl_easy_setopt_impl(
                 None
             } else {
                 // SAFETY: guest passes a C function pointer matching WriteCb.
-                Some(unsafe { core::mem::transmute::<u64, WriteCb>(param) })
+                Some(unsafe { core::mem::transmute::<u64, WriteCb>(strip_cb(param)) })
             };
         }
         CURLOPT_READDATA => easy.read_data = as_ptr,
@@ -1539,7 +1539,7 @@ pub(crate) unsafe extern "C" fn kh_curl_easy_setopt_impl(
             easy.read_fn = if param == 0 {
                 None
             } else {
-                Some(unsafe { core::mem::transmute::<u64, ReadCb>(param) })
+                Some(unsafe { core::mem::transmute::<u64, ReadCb>(strip_cb(param)) })
             };
         }
         CURLOPT_ERRORBUFFER => {
@@ -2056,4 +2056,12 @@ pub(crate) unsafe extern "C" fn curl_multi_strerror(code: c_int) -> *const c_cha
         CURLM_OUT_OF_MEMORY => b"Out of memory\0".as_ptr().cast(),
         _ => b"curl multi error\0".as_ptr().cast(),
     }
+}
+
+/// Callback address without the arm64e pointer-authentication signature.
+fn strip_cb(addr: u64) -> u64 {
+    u64::try_from(crate::kh_core::sys::strip_ptrauth_ia(
+        usize::try_from(addr).unwrap_or(0),
+    ))
+    .unwrap_or(addr)
 }

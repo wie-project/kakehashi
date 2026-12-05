@@ -649,6 +649,10 @@ pub(crate) unsafe extern "C" fn tputs(
     let Some(putc) = putc else {
         return -1;
     };
+    // arm64e guests (zsh, bash) pass the output function signed.
+    #[allow(clippy::as_conversions)]
+    let putc: unsafe extern "C" fn(c_int) -> c_int =
+        unsafe { core::mem::transmute(crate::kh_core::sys::strip_ptrauth_ia(putc as usize)) };
     if s.is_null() {
         return 0;
     }
