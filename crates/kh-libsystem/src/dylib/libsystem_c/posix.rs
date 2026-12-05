@@ -787,10 +787,15 @@ pub(crate) unsafe extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_
     out
 }
 
-/// C `chmod` → nlist `_chmod` (soft success for path mode; prefer `fchmod` for `+x`).
+/// C `chmod` → nlist `_chmod` (BSD #15).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn chmod(_path: *const c_char, _mode: c_int) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn chmod(path: *const c_char, mode: c_int) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe { sys::syscall2(15, ptr_u64(path.cast()), u64::from(mode.cast_unsigned())) };
+    ret_c_int(ret)
 }
 
 /// C `fchmod` → nlist `_fchmod` (real BSD; guest `ld` sets executable bits).

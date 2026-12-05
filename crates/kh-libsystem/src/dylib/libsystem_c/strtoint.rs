@@ -65,7 +65,11 @@ unsafe fn scan(s: *const c_char, endp: *mut *mut c_char, base: c_int) -> Option<
             p = p.add(2);
             radix = 16;
         } else if radix == 0 {
-            radix = if p.read().cast_unsigned() == b'0' { 8 } else { 10 };
+            radix = if p.read().cast_unsigned() == b'0' {
+                8
+            } else {
+                10
+            };
         }
         let start = p;
         let mut magnitude = 0_u64;

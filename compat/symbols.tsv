@@ -303,7 +303,7 @@ __tlv_atexit	real	_tlv_atexit; oracle:tlv. Per-thread LIFO list in the guest TLS
 __tlv_bootstrap	unreviewed		
 _abort	real	man:abort(3); oracle:signals, oracle:sigmisc. Unblocks SIGABRT, lets a handler run, then resets to the default action and dies by SIGABRT (also when blocked or ignored)	oracle:sigmisc
 _accept	unreviewed		
-_access	unreviewed		
+_access	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _acl_free	soft-stub	no ACLs: NULL with ENOENT	
 _acl_get_fd_np	soft-stub	no ACLs: NULL with ENOENT	
 _acl_get_file	soft-stub	no ACLs: NULL with ENOENT	
@@ -346,7 +346,7 @@ _cfsetispeed	unreviewed
 _cfsetospeed	unreviewed		
 _cfsetspeed	unreviewed		
 _chdir	unreviewed		
-_chmod	soft-stub	soft success for path mode; prefer fchmod for +x	
+_chmod	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _chown	unreviewed		
 _class_getName	unreviewed		
 _clearerr	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -476,8 +476,8 @@ _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for negative/bad whence, ESPIPE on pipes	oracle:stdioalias
 _fsetxattr	soft-stub	soft success; curl --xattr	
-_fstat	unreviewed		
-_fstatat	unreviewed		
+_fstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_fstatat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fsync	unreviewed		
 _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
@@ -627,7 +627,7 @@ _log10	unreviewed
 _log2	unreviewed		
 _longjmp	unreviewed		
 _lseek	unreviewed		
-_lstat	unreviewed		
+_lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _lutimes	soft-stub	soft success	
 _mach_absolute_time	unreviewed		
 _mach_continuous_time	unreviewed		
@@ -878,7 +878,7 @@ _socketpair	unreviewed
 _sprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _srand	unreviewed		
 _sscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf
-_stat	unreviewed		
+_stat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _stpcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strcasecmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strcat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
@@ -1060,3 +1060,10 @@ ___stpncpy_chk	hard-stub
 ___strlcat_chk	hard-stub		
 _strtoq	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtouq	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
+_faccessat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_fstatfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_fstatvfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_getfsstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_mkfifo	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_statfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
+_statvfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat

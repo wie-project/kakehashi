@@ -255,7 +255,10 @@ unsafe fn find(
 
 /// Darwin `strcasestr` → nlist `_strcasestr`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strcasestr(hay: *const c_char, needle: *const c_char) -> *mut c_char {
+pub(crate) unsafe extern "C" fn strcasestr(
+    hay: *const c_char,
+    needle: *const c_char,
+) -> *mut c_char {
     // SAFETY: both are strings.
     unsafe { find(hay, needle, usize::MAX, |a, b| lower(a) == lower(b)) }
 }
@@ -280,7 +283,8 @@ unsafe fn fill_pattern(b: *mut c_void, pattern: *const c_void, width: usize, len
     // SAFETY: `b` is writable for `len` bytes, `pattern` readable for `width`.
     unsafe {
         while i < len {
-            dst.add(i).write(pat.add(i.checked_rem(width).unwrap_or(0)).read());
+            dst.add(i)
+                .write(pat.add(i.checked_rem(width).unwrap_or(0)).read());
             i = i.wrapping_add(1);
         }
     }
@@ -288,14 +292,22 @@ unsafe fn fill_pattern(b: *mut c_void, pattern: *const c_void, width: usize, len
 
 /// Darwin `memset_pattern4` → nlist `_memset_pattern4`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn memset_pattern4(b: *mut c_void, pattern: *const c_void, len: usize) {
+pub(crate) unsafe extern "C" fn memset_pattern4(
+    b: *mut c_void,
+    pattern: *const c_void,
+    len: usize,
+) {
     // SAFETY: forwarded contract.
     unsafe { fill_pattern(b, pattern, 4, len) };
 }
 
 /// Darwin `memset_pattern8` → nlist `_memset_pattern8`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn memset_pattern8(b: *mut c_void, pattern: *const c_void, len: usize) {
+pub(crate) unsafe extern "C" fn memset_pattern8(
+    b: *mut c_void,
+    pattern: *const c_void,
+    len: usize,
+) {
     // SAFETY: forwarded contract.
     unsafe { fill_pattern(b, pattern, 8, len) };
 }

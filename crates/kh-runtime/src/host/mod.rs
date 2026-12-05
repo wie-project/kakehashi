@@ -1570,3 +1570,231 @@ mod spawn_plan_tests {
         assert_eq!(pgid, pid);
     }
 }
+
+/// File metadata in a platform-neutral shape (what a Darwin `stat64` needs).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HostStat {
+    pub dev: (u32, u32),
+    pub mode: u32,
+    pub nlink: u64,
+    pub ino: u64,
+    pub uid: u32,
+    pub gid: u32,
+    pub rdev: (u32, u32),
+    /// `(seconds, nanoseconds)`.
+    pub atime: (i64, i64),
+    pub mtime: (i64, i64),
+    pub ctime: (i64, i64),
+    /// Birth time when the host reports one.
+    pub btime: Option<(i64, i64)>,
+    pub size: u64,
+    pub blocks: u64,
+    pub blksize: u32,
+}
+
+/// Stat of `path` relative to `dirfd` (`AT_SYMLINK_NOFOLLOW` through `nofollow`).
+/// With `empty_path`, `path` is ignored and `dirfd` itself is described.
+/// Returns the host `errno` on failure.
+pub fn stat_at(
+    dirfd: RawFd,
+    path: &std::ffi::CStr,
+    nofollow: bool,
+    empty_path: bool,
+) -> Result<HostStat, i32> {
+    #[cfg(target_os = "linux")]
+    {
+        let mut flags = 0;
+        if nofollow {
+            flags |= libc::AT_SYMLINK_NOFOLLOW;
+        }
+        if empty_path {
+            flags |= libc::AT_EMPTY_PATH;
+        }
+        // SAFETY: zeroed `statx` is a valid output buffer; arguments are valid for the call.
+        unsafe {
+            let mut st: libc::statx = std::mem::zeroed();
+            let rc = libc::statx(
+                dirfd,
+                path.as_ptr(),
+                flags,
+                libc::STATX_BASIC_STATS | libc::STATX_BTIME,
+                std::ptr::addr_of_mut!(st),
+            );
+            if rc != 0 {
+                return Err(last_errno());
+            }
+            let ts = |t: libc::statx_timestamp| (t.tv_sec, i64::from(t.tv_nsec));
+            Ok(HostStat {
+                dev: (st.stx_dev_major, st.stx_dev_minor),
+                mode: u32::from(st.stx_mode),
+                nlink: u64::from(st.stx_nlink),
+                ino: st.stx_ino,
+                uid: st.stx_uid,
+                gid: st.stx_gid,
+                rdev: (st.stx_rdev_major, st.stx_rdev_minor),
+                atime: ts(st.stx_atime),
+                mtime: ts(st.stx_mtime),
+                ctime: ts(st.stx_ctime),
+                btime: (st.stx_mask & libc::STATX_BTIME != 0).then(|| ts(st.stx_btime)),
+                size: st.stx_size,
+                blocks: st.stx_blocks,
+                blksize: st.stx_blksize,
+            })
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        // Development hosts (macOS): same shape from `fstatat`.
+        let mut flags = 0;
+        if nofollow {
+            flags |= libc::AT_SYMLINK_NOFOLLOW;
+        }
+        let _ = empty_path;
+        // SAFETY: zeroed `stat` is a valid output buffer; arguments are valid.
+        unsafe {
+            let mut st: libc::stat = std::mem::zeroed();
+            if libc::fstatat(dirfd, path.as_ptr(), std::ptr::addr_of_mut!(st), flags) != 0 {
+                return Err(last_errno());
+            }
+            let split = |d: libc::dev_t| {
+                (
+                    u32::try_from(libc::major(d)).unwrap_or(0),
+                    u32::try_from(libc::minor(d)).unwrap_or(0),
+                )
+            };
+            Ok(HostStat {
+                dev: split(st.st_dev),
+                mode: u32::from(st.st_mode),
+                nlink: u64::from(st.st_nlink),
+                ino: st.st_ino,
+                uid: st.st_uid,
+                gid: st.st_gid,
+                rdev: split(st.st_rdev),
+                atime: (st.st_atime, st.st_atime_nsec),
+                mtime: (st.st_mtime, st.st_mtime_nsec),
+                ctime: (st.st_ctime, st.st_ctime_nsec),
+                btime: None,
+                size: u64::try_from(st.st_size).unwrap_or(0),
+                blocks: u64::try_from(st.st_blocks).unwrap_or(0),
+                blksize: u32::try_from(st.st_blksize).unwrap_or(4096),
+            })
+        }
+    }
+}
+
+/// `faccessat(dirfd, path, mode, flags)`; returns the host `errno` on failure.
+pub fn faccessat_mode(
+    dirfd: RawFd,
+    path: &std::ffi::CStr,
+    mode: i32,
+    flags: i32,
+) -> Result<(), i32> {
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    let rc = unsafe { libc::faccessat(dirfd, path.as_ptr(), mode, flags) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// File system statistics in a platform-neutral shape.
+#[derive(Debug, Clone, Default)]
+pub struct HostFsStat {
+    /// Fundamental block size.
+    pub bsize: u64,
+    /// Preferred I/O size.
+    pub iosize: u64,
+    pub blocks: u64,
+    pub bfree: u64,
+    pub bavail: u64,
+    pub files: u64,
+    pub ffree: u64,
+    /// Linux mount flags (`ST_RDONLY` = 1, `ST_NOSUID` = 2, `ST_NODEV` = 4, `ST_NOEXEC` = 8).
+    pub flags: u64,
+    /// Linux `f_type` magic (0 when unknown).
+    pub magic: i64,
+}
+
+#[allow(clippy::useless_conversion)] // field widths differ per platform
+fn fs_stat_from(st: &libc::statfs) -> HostFsStat {
+    #[cfg(target_os = "linux")]
+    {
+        HostFsStat {
+            bsize: u64::try_from(st.f_frsize).unwrap_or(0),
+            iosize: u64::try_from(st.f_bsize).unwrap_or(0),
+            blocks: st.f_blocks,
+            bfree: st.f_bfree,
+            bavail: st.f_bavail,
+            files: st.f_files,
+            ffree: st.f_ffree,
+            flags: 0,
+            magic: i64::from(st.f_type),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        HostFsStat {
+            bsize: u64::from(st.f_bsize),
+            iosize: u64::try_from(st.f_iosize).unwrap_or(0),
+            blocks: st.f_blocks,
+            bfree: st.f_bfree,
+            bavail: st.f_bavail,
+            files: st.f_files,
+            ffree: st.f_ffree,
+            flags: 0,
+            magic: 0,
+        }
+    }
+}
+
+/// `fstatfs(fd)`; returns the host `errno` on failure.
+pub fn fstatfs_fd(fd: RawFd) -> Result<HostFsStat, i32> {
+    // SAFETY: zeroed `statfs` is a valid output buffer; `fd` is passed through.
+    unsafe {
+        let mut st: libc::statfs = std::mem::zeroed();
+        let rc = libc::fstatfs(fd, std::ptr::addr_of_mut!(st));
+        if rc == 0 {
+            Ok(fs_stat_from(&st))
+        } else {
+            Err(last_errno())
+        }
+    }
+}
+
+/// `statfs` of a path relative to `dirfd`.
+pub fn statfs_at(dirfd: RawFd, path: &std::ffi::CStr) -> Result<HostFsStat, i32> {
+    #[cfg(target_os = "linux")]
+    let open_flags = libc::O_PATH | libc::O_CLOEXEC;
+    #[cfg(not(target_os = "linux"))]
+    let open_flags = libc::O_RDONLY | libc::O_CLOEXEC;
+    // SAFETY: valid C string; the temporary descriptor is closed before returning.
+    unsafe {
+        let fd = libc::openat(dirfd, path.as_ptr(), open_flags);
+        if fd < 0 {
+            return Err(last_errno());
+        }
+        let r = fstatfs_fd(fd);
+        libc::close(fd);
+        r
+    }
+}
+
+/// `mkfifoat(dirfd, path, mode)`; returns the host `errno` on failure.
+pub fn mkfifoat(dirfd: RawFd, path: &std::ffi::CStr, mode: u32) -> Result<(), i32> {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: valid C string and descriptor for the duration of the call.
+        let rc = unsafe { libc::mkfifoat(dirfd, path.as_ptr(), mode) };
+        if rc == 0 { Ok(()) } else { Err(last_errno()) }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (dirfd, path, mode);
+        Err(libc::ENOSYS)
+    }
+}
+
+/// `fchmodat(dirfd, path, mode, 0)`; returns the host `errno` on failure.
+pub fn fchmodat_path(dirfd: RawFd, path: &std::ffi::CStr, mode: u32) -> Result<(), i32> {
+    let mode = libc::mode_t::try_from(mode).unwrap_or(0);
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    let rc = unsafe { libc::fchmodat(dirfd, path.as_ptr(), mode, 0) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
