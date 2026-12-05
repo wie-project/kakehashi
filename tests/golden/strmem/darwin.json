@@ -1,0 +1,13 @@
+{
+  "scenarios": [
+    {"scenario": "compare", "output": "strcmp lt=-1 gt=1 eq=0 empty=-1,1 hi=1 lo=-1\nstrcmp prefix=-1,1 far=-1\nstrncmp n0=0 n2=0 n3=-1 n9=-1 hi=1\nmemcmp eq=0 lt=-1 gt=1 n0=0 hi=1 far=1\nstrcasecmp eq=0 lt=-1 gt=1 mixed=-1 empty=-97 hi=32\nstrncasecmp n0=0 n2=0 n3=-1 far=-25\nstrcoll=-1,1,0\nbcmp eq=0 ne=1\n"},
+    {"scenario": "copy", "output": "strcpy ret_is_dst=1 len=2 next=x\nstrncpy pad ret_is_dst=1 bytes=104,105,0,0,0,0,x\nstrncpy trunc term=0 bytes=helx\nstpcpy ret=+3 len=3\nstpncpy short ret=+2 bytes=97,98,0,0,0,x\nstpncpy trunc ret=+3 b3=x\nstrcat ret_is_dst=1 abcd\nstrncat abcd len=4 nul=1\nstrncat0 abcd\n"},
+    {"scenario": "strl", "output": "strlcpy fit n=3 abc b4=120\nstrlcpy trunc n=10 abcdefg len=7\nstrlcpy size0 n=3 b0=x\nstrlcpy size1 n=3 b0=0 b1=x\nstrlcpy exact n=7 abcdefg\nstrlcat fit n=4 abcd\nstrlcat trunc n=10 abcdefg len=7\nstrlcat unterminated n=10 b0=x\nstrlcat size0 n=2 abc\nstrlcat size_eq_len n=5 abc\nstrlcat size_len_plus1 n=5 abc\n"},
+    {"scenario": "len", "output": "strlen=0,5\nstrnlen=3,5,5,0\nstrnlen_unterminated=4\nstrdup copy 1\nstrdup_empty len=0\nstrndup3 hel len=3\nstrndup_long hi\nstrndup0 len=0\n"},
+    {"scenario": "search", "output": "strchr l=+2 o=+4 nul=+12 missing=NULL\nstrrchr l=+10 o=+8 nul=+12 missing=NULL\nstrchr_int_wrap=+2,+2\nindex=+7 rindex=+8\nstrchr_high=+0 strrchr_high=+2\nstrstr mid=+3 start=+0 end=+7 missing=NULL empty=+0 long=NULL\nstrcasestr=+7,+0,NULL\nstrnstr=+7,NULL,+0\nstrpbrk=+4,NULL,NULL\nstrspn=4,0,0,0\nstrcspn=2,5,5,0\nmemchr=+3,+7,NULL,NULL\nmemchr_zero=+2 memchr_high=+1\nmemmem=+3,NULL,NULL,+5\n"},
+    {"scenario": "tokenize", "output": "tok0=[a] tok1=[b] tok2=[c] \nafter_end=NULL\nonly_delims=NULL\nchange_delim=[(null)]\nsep0=[a] sep1=[] sep2=[b] sep3=[] \nfinal_p=NULL\nsep_empty_delims=[abc] p=NULL\nsep_first=[x] rest=[y] sep_nul=0\nstrtok_r a b c NULL\n"},
+    {"scenario": "mem", "output": "memset ret_is_dst=1 b3=11 b4=aa\nmemset_int_trunc b0=ff\nmemset0 b0=ff\nbzero b2=00 b3=aa\nmemcpy ret_is_dst=1 abcd b4=aa\nmemcpy0 b0=a\nmemmove_fwd ret=1 01012345\nmemmove_back 23456767\nmemmove_self 01234\nbcopy_overlap 001235\nmemset_s ok=0 d0=q d3=0\nmemset_s_too_big=84\nmemset_s_null=22\nmemset_pattern16 b0=1 b15=16 b16=1 b34=3 b35=ee\nmemset_pattern4 wxyzwx\nmemset_pattern8 abcdefghab\n"},
+    {"scenario": "bits", "output": "ffs=0,1,4,1,32\nfls=0,1,4,32,31\nffsl=0,41 flsl=0,41\nffsll=51 flsll=51\n"},
+    {"scenario": "atoi", "output": "atoi=42,-7,5,0,0,2147483647,-2147483648\natoi_big=1215752191 atoi_neg=2147483647 atoi_hex=0\natol=123456789012,-1 atoll=9223372036854775807\natoll_over=9223372036854775807\n"}
+  ]
+}

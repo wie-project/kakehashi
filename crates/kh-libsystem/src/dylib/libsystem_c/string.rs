@@ -946,46 +946,16 @@ pub(crate) unsafe extern "C" fn memchr(
     core::ptr::null_mut()
 }
 
-/// C `atoi` → nlist `_atoi` (ASCII decimal, no errno).
+/// C `atoi` → nlist `_atoi`: `strtol` in base 10 truncated to `int`
+/// (out-of-range values wrap to the low 32 bits, as on Darwin).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn atoi(s: *const c_char) -> c_int {
     if s.is_null() {
         return 0;
     }
-    unsafe {
-        let mut p = s;
-        // skip leading space
-        loop {
-            let b = p.read().cast_unsigned();
-            if b == 0 {
-                return 0;
-            }
-            if b == b' ' || b == b'\t' || b == b'\n' || b == b'\r' || b == b'\x0b' || b == b'\x0c' {
-                p = p.add(1);
-                continue;
-            }
-            break;
-        }
-        let mut sign = 1_i32;
-        let b0 = p.read().cast_unsigned();
-        if b0 == b'+' {
-            p = p.add(1);
-        } else if b0 == b'-' {
-            sign = -1;
-            p = p.add(1);
-        }
-        let mut acc = 0_i32;
-        loop {
-            let b = p.read().cast_unsigned();
-            if !b.is_ascii_digit() {
-                break;
-            }
-            let digit = i32::from(b.wrapping_sub(b'0'));
-            acc = acc.saturating_mul(10).saturating_add(digit);
-            p = p.add(1);
-        }
-        acc.saturating_mul(sign)
-    }
+    // SAFETY: `s` is a NUL-terminated string.
+    let v = unsafe { strto_i64(s, core::ptr::null_mut(), 10) };
+    u32::try_from(v & 0xffff_ffff).unwrap_or(0).cast_signed()
 }
 
 /// C `strcasecmp` → nlist `_strcasecmp`.
@@ -1292,10 +1262,8 @@ pub(crate) unsafe extern "C" fn memmem(
     needle: *const c_void,
     needlelen: usize,
 ) -> *mut c_void {
-    if needlelen == 0 {
-        return haystack.cast_mut();
-    }
-    if haystack.is_null() || needle.is_null() || haystacklen < needlelen {
+    // Darwin finds nothing for an empty needle.
+    if needlelen == 0 || haystack.is_null() || needle.is_null() || haystacklen < needlelen {
         return core::ptr::null_mut();
     }
     unsafe {
@@ -1323,7 +1291,7 @@ pub(crate) unsafe extern "C" fn memset_s(s: *mut c_void, smax: usize, c: c_int, 
         if !s.is_null() && smax > 0 {
             let _ = unsafe { crate::dylib::libsystem_c::stdio::memset(s, c, smax) };
         }
-        return 22;
+        return 84; // EOVERFLOW
     }
     if n > 0 && !s.is_null() {
         let _ = unsafe { crate::dylib::libsystem_c::stdio::memset(s, c, n) };

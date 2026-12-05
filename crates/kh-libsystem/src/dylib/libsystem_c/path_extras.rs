@@ -29,7 +29,8 @@ use crate::kh_core::heap::malloc;
 
 const EINVAL: i32 = 22;
 
-/// C `strlcat`.
+/// C `strlcat`: appends within `size` bytes; returns the length it tried to
+/// build (`size` plus `strlen(src)` when `dst` has no NUL inside `size`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn strlcat(
     dst: *mut c_char,
@@ -39,34 +40,25 @@ pub(crate) unsafe extern "C" fn strlcat(
     if dst.is_null() || src.is_null() {
         return 0;
     }
-    let dlen = if size == 0 {
-        0
-    } else {
-        // Find current length limited by size-1.
-        let mut n = 0_usize;
-        unsafe {
-            while n + 1 < size && dst.add(n).read() != 0 {
-                n = n.saturating_add(1);
-            }
-        }
-        n
-    };
-    let slen = unsafe { strlen(src) };
-    if size == 0 {
-        return slen.saturating_add(dlen);
-    }
-    let room = size.saturating_sub(dlen).saturating_sub(1);
-    let mut i = 0_usize;
+    // SAFETY: `dst` is readable up to `size` bytes or its NUL; `src` is a string.
     unsafe {
+        let mut dlen = 0_usize;
+        while dlen < size && dst.add(dlen).read() != 0 {
+            dlen = dlen.saturating_add(1);
+        }
+        let slen = strlen(src);
+        if dlen == size {
+            return size.saturating_add(slen);
+        }
+        let room = size.saturating_sub(dlen).saturating_sub(1);
+        let mut i = 0_usize;
         while i < room && src.add(i).read() != 0 {
-            dst.add(dlen + i).write(src.add(i).read());
+            dst.add(dlen.saturating_add(i)).write(src.add(i).read());
             i = i.saturating_add(1);
         }
-        if dlen < size {
-            dst.add(dlen + i).write(0);
-        }
+        dst.add(dlen.saturating_add(i)).write(0);
+        dlen.saturating_add(slen)
     }
-    dlen.saturating_add(slen)
 }
 
 /// C `strndup`.

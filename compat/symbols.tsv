@@ -320,7 +320,7 @@ _asctime_r	unreviewed
 _asprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _atexit	real	man:atexit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
 _atof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
-_atoi	unreviewed		
+_atoi	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
 _backtrace_symbols	soft-stub	null = failure	
 _backtrace_symbols_fd	soft-stub	trivial body empty	
@@ -329,7 +329,7 @@ _bind	unreviewed
 _bsd_signal	real	same as signal; oracle:sigmisc	oracle:sigmisc
 _bsearch	unreviewed		
 _btowc	unreviewed		
-_bzero	unreviewed		
+_bzero	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _calloc	unreviewed		
 _catclose	soft-stub	trivial body const	
 _catgets	unreviewed		
@@ -556,7 +556,7 @@ _iconv_open	unreviewed
 _if_indextoname	unreviewed		
 _if_nametoindex	unreviewed		
 _imaxabs	unreviewed		
-_index	unreviewed		
+_index	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _inet_ntop	unreviewed		
 _inet_pton	unreviewed		
 _inflate	unreviewed		
@@ -658,14 +658,14 @@ _mbsinit	unreviewed
 _mbsrtowcs	unreviewed		
 _mbstowcs	real	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
 _mbtowc	unreviewed		
-_memchr	unreviewed		
-_memcmp	unreviewed		
-_memcpy	unreviewed		
-_memmem	unreviewed		
-_memmove	unreviewed		
-_memset	unreviewed		
-_memset_pattern16	unreviewed		
-_memset_s	unreviewed		
+_memchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
+_memcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memmem	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memmove	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memset	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memset_pattern16	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memset_s	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _mkdir	unreviewed		
 _mkdtemp	real	man:mkdtemp(3); oracle:errmsg. Mode 0700	oracle:errmsg
 _mkpath_np	unreviewed		
@@ -818,7 +818,7 @@ _remove	unreviewed
 _removexattr	soft-stub	ENOATTR	
 _rename	unreviewed		
 _rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_rindex	unreviewed		
+_rindex	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _rl_readline_name	unreviewed		
 _rmdir	unreviewed		
 _rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
@@ -879,36 +879,36 @@ _sprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, posit
 _srand	unreviewed		
 _sscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf
 _stat	unreviewed		
-_stpcpy	unreviewed		
-_strcasecmp	unreviewed		
-_strcat	unreviewed		
-_strchr	unreviewed		
-_strcmp	unreviewed		
-_strcoll	unreviewed		
-_strcpy	unreviewed		
-_strcspn	unreviewed		
-_strdup	unreviewed		
+_stpcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strcasecmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strcat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
+_strcoll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
+_strcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strcspn	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strdup	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strerror	real	man:strerror(3); oracle:errmsg. Full Darwin table 0..107 recorded on macOS; "Unknown error: N" otherwise	oracle:errmsg
 _strerror_r	real	man:strerror_r(3); oracle:errmsg. Same table; ERANGE for a short buffer, EINVAL for unknown numbers	oracle:errmsg
 _strftime	unreviewed		
-_strlcat	unreviewed		
-_strlcpy	unreviewed		
-_strlen	unreviewed		
-_strncasecmp	unreviewed		
-_strncmp	unreviewed		
-_strncpy	unreviewed		
-_strndup	unreviewed		
-_strnlen	unreviewed		
-_strpbrk	unreviewed		
-_strrchr	unreviewed		
-_strsep	unreviewed		
+_strlcat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strlcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strlen	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strncasecmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strncmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
+_strncpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strndup	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strnlen	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strpbrk	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strrchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strsep	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strsignal	real	man:strsignal(3). Darwin texts include the number ("Hangup: 1"); "Unknown signal: N" otherwise; oracle:sigmisc	oracle:sigmisc
-_strspn	unreviewed		
-_strstr	unreviewed		
+_strspn	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strstr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strtod	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtoimax	unreviewed		
-_strtok	unreviewed		
+_strtok	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strtol	unreviewed		
 _strtold	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtoll	unreviewed		
@@ -1038,3 +1038,23 @@ _xpc_dictionary_set_int64	soft-stub	xpc_dictionary_set_int64 — soft no-op
 _xpc_dictionary_set_string	soft-stub	xpc_dictionary_set_string — soft no-op	
 _zError	unreviewed		
 _zlibVersion	unreviewed		
+_strncat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_stpncpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strtok_r	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_bcopy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_bcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_ffs	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_fls	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_ffsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_flsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_ffsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_flsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_atol	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_atoll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strcasestr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strnstr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memset_pattern4	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_memset_pattern8	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+___strncat_chk	hard-stub		
+___stpncpy_chk	hard-stub		
+___strlcat_chk	hard-stub		
