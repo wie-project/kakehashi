@@ -3532,6 +3532,50 @@ unsafe fn env_name_len(name: *const c_char) -> Option<usize> {
 /// never appear on real Apple. Match Darwin length class (not `/tmp`).
 const DARWIN_USER_TEMP_DIR: &[u8] = b"/var/folders/xx/kakehashi_default_user_temp000/T/\0";
 
+/// Loader hook: makes `environ` the stack `envp` handed to `main`.
+///
+/// Entries stay in place (not owned); later `setenv` calls copy as usual.
+/// Without it, `environ` is NULL until a libc call seeds defaults.
+#[unsafe(export_name = "kh_env_adopt")]
+pub(crate) unsafe extern "C" fn kh_env_adopt(envp: *mut *mut c_char) {
+    if envp.is_null() {
+        return;
+    }
+    // SAFETY: loader-only, before any guest code runs.
+    unsafe {
+        if SOFT_ENV_SEEDED {
+            return;
+        }
+        SOFT_ENV_SEEDED = true;
+    }
+    env_lock(|t| unsafe {
+        let mut i = 0_usize;
+        loop {
+            let entry = *envp.add(i);
+            if entry.is_null() {
+                break;
+            }
+            i += 1;
+            let mut has_eq = false;
+            let mut k = 0_usize;
+            while *entry.add(k) != 0 {
+                if *entry.add(k) == b'='.cast_signed() && k > 0 {
+                    has_eq = true;
+                    break;
+                }
+                k += 1;
+            }
+            if !has_eq || !t.reserve() {
+                continue;
+            }
+            *t.vec.add(t.len) = entry;
+            *t.owned.add(t.len) = false;
+            t.len += 1;
+        }
+        t.publish();
+    });
+}
+
 /// Seed PATH/HOME/TMPDIR to match the loader stack env (execute.rs), plus
 /// host `GIT_*` (clone nested re-exec: `GIT_DIR` must reach git-remote-http).
 pub(crate) fn soft_env_seed_defaults() {

@@ -144,78 +144,7 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     argv_owned.extend(opts.guest_args.iter().cloned());
     proc_state::set_guest_argv(argv_owned.clone());
     let argv_refs: Vec<&str> = argv_owned.iter().map(String::as_str).collect();
-    // Minimal macOS-like environment so guests see a real PATH under the bottle.
-    // HOME bridges the host home via `/Volumes/linux…` so host
-    // `git config --global` (and `~/.gitconfig`) is visible to Apple git under
-    // `kh run`. Fall back to bottle `/var/root` when host HOME is unset/odd.
-    let home = guest_home_env();
-    // Base env + host `GIT_*` (nested re-exec of git-remote-* inherits
-    // `GIT_DIR` / `GIT_OBJECT_DIRECTORY` via inject_kh_env → host environ).
-    // Without this, clone dies: "remote-curl: fetch attempted without a local repo".
-    let mut env_owned = vec![
-        // git-core first so `execvp("git-remote-https")` finds CLT helpers (G4).
-        // CLT usr/bin next: guest make/cc look up gcc/clang via PATH (bottle
-        // has no /usr/bin gcc shim — only git is symlinked there).
-        "PATH=/Library/Developer/CommandLineTools/usr/libexec/git-core:\
-/Library/Developer/CommandLineTools/usr/bin:\
-/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-            .to_owned(),
-        home,
-        // Match Darwin `confstr(_CS_DARWIN_USER_TEMP_DIR)` length class
-        // (`/var/folders/…/T/`, ~49 chars). Soft `/tmp` made clang `-flto`
-        // `-object_path_lto` paths too short for freestanding LTO materialize.
-        "TMPDIR=/var/folders/xx/kakehashi_default_user_temp000/T/".to_owned(),
-        // Guest HOME is the host home via `/Volumes/linux…`. Non-interactive
-        // bash still honours `BASH_ENV` / posix `ENV`; pointing them at
-        // `/dev/null` stops Linux `~/.bashrc` (`return` → exit 1) from running
-        // as a Darwin startup file.
-        "BASH_ENV=/dev/null".to_owned(),
-        "ENV=/dev/null".to_owned(),
-        // Apple zsh/zle need a UTF-8 codeset (host LANG is not forwarded).
-        "LANG=en_US.UTF-8".to_owned(),
-        "LC_CTYPE=en_US.UTF-8".to_owned(),
-        "TERM=xterm-256color".to_owned(),
-    ];
-    // Apple clang without a working `xcrun` does not auto-pick
-    // `…/SDKs/MacOSX.sdk` (see `clang -v`: only CLT usr/include). Point the
-    // driver at the bottle SDK when `kh install xcode-tools` laid it down.
-    if let Some(sdk_env) = guest_sdk_env(opts.root.as_deref()) {
-        env_owned.extend(sdk_env);
-    }
-    for (k, v) in std::env::vars() {
-        // Nested re-exec: pass through GIT_* and DYLD_* so guest `main` envp and
-        // freestanding soft-seed (via host getenv) see the same values. Modern
-        // `ld` stages `libLTO` under `/tmp/ld-support-*` and re-execs with
-        // `DYLD_LIBRARY_PATH` set; dropping that var caused an infinite re-exec.
-        let keep = k.starts_with("GIT_")
-            || k.starts_with("LC_")
-            || k == "LANG"
-            || k == "LANGUAGE"
-            || k == "TERM"
-            || k == "COLORTERM"
-            || k == "COLUMNS"
-            || k == "LINES"
-            || k == "DYLD_LIBRARY_PATH"
-            || k == "DYLD_FALLBACK_LIBRARY_PATH"
-            || k == "DYLD_FRAMEWORK_PATH"
-            || k == "RUSTUP_LOG"
-            || k == "RUST_LOG"
-            || k == "RUST_BACKTRACE";
-        if !keep || k.contains('\0') || v.contains('\0') {
-            continue;
-        }
-        // Soft-cap: skip absurdly large values.
-        if k.len().saturating_add(v.len()) > 512 {
-            continue;
-        }
-        // Linux spells the codeset `.utf8`; macOS only knows `.UTF-8`.
-        let v = if k == "LANG" || k.starts_with("LC_") {
-            v.replace(".utf8", ".UTF-8").replace(".UTF8", ".UTF-8")
-        } else {
-            v
-        };
-        env_owned.push(format!("{k}={v}"));
-    }
+    let env_owned = build_guest_env(opts.root.as_deref());
     let env_refs: Vec<&str> = env_owned.iter().map(String::as_str).collect();
 
     let stack_base = stack.guest_addr;
@@ -280,6 +209,21 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
         );
     }
 
+    // `environ` is the stack `envp` from the first instruction: libc reads it
+    // (`/usr/bin/env` walks it directly) before anything seeds defaults.
+    if let Some(va) = freestanding_export_va(&session, "_kh_env_adopt")
+        .or_else(|| freestanding_export_va(&session, "kh_env_adopt"))
+    {
+        let envp_va = sp.wrapping_add(8).wrapping_add(
+            u64::try_from(argv_owned.len().saturating_add(1))
+                .unwrap_or(0)
+                .saturating_mul(8),
+        );
+        // SAFETY: freestanding `_kh_env_adopt(char **envp)`; `envp_va` is the
+        // NULL-terminated vector on the bootstrapped stack.
+        let _ = unsafe { call_guest(va, sp, envp_va) };
+    }
+
     // dyld-order: constructors (dylibs bottom-up, then main) before LC_MAIN.
     let initializers_run =
         crate::load_timing::time_result("initializers", || init::run_initializers(&session, sp))?;
@@ -302,7 +246,11 @@ pub fn run_micro(path: &Path, opts: &RunOptions) -> Result<RunResult, LoadError>
     let argc = u64::try_from(argv_owned.len()).unwrap_or(0);
     let argv_ptr = sp.wrapping_add(8);
     let envp_ptr = argv_ptr.wrapping_add(argc.saturating_add(1).saturating_mul(8));
-    let apple_ptr = envp_ptr.wrapping_add(8); // empty env → envp NULL then apple NULL
+    let apple_ptr = envp_ptr.wrapping_add(
+        u64::try_from(env_refs.len().saturating_add(1))
+            .unwrap_or(0)
+            .saturating_mul(8),
+    );
 
     // Resolve freestanding heap dump before forget (exports live on session).
     // `main` return never enters guest `_exit`, so dig counters need this call.
@@ -726,4 +674,118 @@ fn write_libsystem_u64(img: &mut crate::session::ProcessImage, va: u64, value: u
         }
     }
     ok
+}
+
+/// Whether a host variable is dropped from a top-level guest environment.
+///
+/// These either name Linux-only paths/loaders, or are replaced by the guest
+/// defaults below. A nested `kh run` (guest `execve` of another guest) already
+/// carries a guest environment and is forwarded untouched.
+fn host_var_hidden(key: &str) -> bool {
+    matches!(
+        key,
+        "PATH"
+            | "HOME"
+            | "TMPDIR"
+            | "SDKROOT"
+            | "DEVELOPER_DIR"
+            | "BASH_ENV"
+            | "ENV"
+            | "SHELL"
+            | "PWD"
+            | "OLDPWD"
+            | "_"
+            | "LD_PRELOAD"
+            | "LD_LIBRARY_PATH"
+            | "LD_AUDIT"
+    ) || key.starts_with("XDG_")
+        || key.starts_with("DBUS_")
+}
+
+/// Builds the guest `envp` (`KEY=VALUE`, no duplicate names).
+///
+/// Top level: the host environment minus [`host_var_hidden`], with the guest
+/// defaults (PATH under the bottle, HOME via the `/Volumes/linux` bridge,
+/// Darwin-length TMPDIR, UTF-8 locale) on top. Nested: the inherited guest
+/// environment as is, defaults filling only what is missing.
+fn build_guest_env(bottle: Option<&Path>) -> Vec<String> {
+    const MAX_ENTRY: usize = 32 * 1024;
+    let host_home = std::env::var("HOME").unwrap_or_default();
+    let nested = host_home.starts_with("/Volumes/linux");
+    let mut env: Vec<(String, String)> = Vec::new();
+    let mut put = |k: &str, v: String, over: bool| {
+        if let Some(slot) = env.iter_mut().find(|(n, _)| n == k) {
+            if over {
+                slot.1 = v;
+            }
+        } else {
+            env.push((k.to_owned(), v));
+        }
+    };
+    for (k, v) in std::env::vars() {
+        if k.is_empty() || k.contains(['\0', '=']) || v.contains('\0') {
+            continue;
+        }
+        // `KAKEHASHI_*` is runtime plumbing (spawn plans, bottle paths): the
+        // runtime re-injects it for nested runs, the guest never sees it.
+        if k.starts_with("KAKEHASHI_")
+            || k.len().saturating_add(v.len()) > MAX_ENTRY
+            || (!nested && host_var_hidden(&k))
+        {
+            continue;
+        }
+        // Linux spells the codeset `.utf8`; macOS only knows `.UTF-8`.
+        let v = if k == "LANG" || k.starts_with("LC_") {
+            if v.starts_with("C.") {
+                // glibc-only locale name; macOS knows `C` and `en_US.UTF-8`.
+                "en_US.UTF-8".to_owned()
+            } else {
+                v.replace(".utf8", ".UTF-8").replace(".UTF8", ".UTF-8")
+            }
+        } else {
+            v
+        };
+        put(&k, v, true);
+    }
+    // git-core first so `execvp("git-remote-https")` finds CLT helpers; CLT
+    // usr/bin next so guest make/cc find gcc/clang via PATH.
+    let defaults = [
+        (
+            "PATH",
+            "/Library/Developer/CommandLineTools/usr/libexec/git-core:\
+/Library/Developer/CommandLineTools/usr/bin:\
+/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                .to_owned(),
+        ),
+        (
+            "HOME",
+            guest_home_env().trim_start_matches("HOME=").to_owned(),
+        ),
+        // Darwin `confstr(_CS_DARWIN_USER_TEMP_DIR)` length class; a short
+        // `/tmp` made clang `-flto` object paths too short for LTO materialize.
+        (
+            "TMPDIR",
+            "/var/folders/xx/kakehashi_default_user_temp000/T/".to_owned(),
+        ),
+        // Linux `~/.bashrc` must not run as a Darwin startup file.
+        ("BASH_ENV", "/dev/null".to_owned()),
+        ("ENV", "/dev/null".to_owned()),
+        ("LANG", "en_US.UTF-8".to_owned()),
+        ("LC_CTYPE", "en_US.UTF-8".to_owned()),
+        ("TERM", "xterm-256color".to_owned()),
+    ];
+    for (k, v) in defaults {
+        // Top level: PATH/HOME/TMPDIR/BASH_ENV/ENV are always the guest's
+        // (hidden above). Locale and TERM keep a host value when present.
+        put(k, v, false);
+    }
+    // Apple clang without a working `xcrun` needs the bottle SDK.
+    if let Some(sdk_env) = guest_sdk_env(bottle) {
+        for e in sdk_env {
+            if let Some((k, v)) = e.split_once('=') {
+                put(k, v.to_owned(), !nested);
+            }
+        }
+    }
+    env.into_iter().map(|(k, v)| format!("{k}={v}")).collect()
 }
