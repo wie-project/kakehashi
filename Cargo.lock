@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "kakehashi"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "anyhow",
  "clap",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "kh-libsystem"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "cc",
  "miniz_oxide",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "kh-loader"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "goblin",
  "kh-runtime",
@@ -305,7 +305,7 @@ dependencies = [
 
 [[package]]
 name = "kh-runtime"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "flate2",
  "libc",
