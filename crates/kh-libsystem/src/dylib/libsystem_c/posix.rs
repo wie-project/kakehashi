@@ -27,8 +27,8 @@ use crate::kh_core::sys::{
     SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
 use crate::{
-    KH_HELPER_ARGV, KH_HELPER_EXECUTABLE_PATH, KH_HELPER_GUEST_HOME, KH_HELPER_NCPU,
-    KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
+    KH_HELPER_ARGV, KH_HELPER_DIRCTL, KH_HELPER_EXECUTABLE_PATH, KH_HELPER_GUEST_HOME,
+    KH_HELPER_NCPU, KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
 };
 
 const ENOSYS: i32 = 78;
@@ -1396,24 +1396,17 @@ struct DirStub {
     ent: [u8; DIRENT_SIZE],
     /// Scratch for host helper name out.
     name_scratch: [u8; 256],
-    d_type_scratch: u8,
+    /// Byte 0: `d_type`; bytes 8..16: inode (filled by the host helper).
+    d_type_scratch: [u8; 16],
 }
 
-/// C `opendir` → nlist `_opendir`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn opendir(name: *const c_char) -> *mut c_void {
-    if name.is_null() {
-        errno::set_errno(14);
-        return core::ptr::null_mut();
-    }
-    // O_RDONLY = 0. Directory open succeeds on Linux when path is a dir.
-    let fd = unsafe { kh_open_impl(name, 0, 0) };
-    if fd < 0 {
-        return core::ptr::null_mut();
-    }
+/// Darwin `O_DIRECTORY | O_CLOEXEC` for `opendir`.
+const OPENDIR_FLAGS: c_int = 0x0010_0000 | 0x0100_0000;
+
+/// Wraps an open directory descriptor into a `DIR` stream.
+unsafe fn dirstub_new(fd: c_int) -> *mut c_void {
     let raw = unsafe { malloc(core::mem::size_of::<DirStub>()) };
     if raw.is_null() {
-        let _ = unsafe { close(fd) };
         errno::set_errno(ENOMEM);
         return core::ptr::null_mut();
     }
@@ -1427,9 +1420,185 @@ pub(crate) unsafe extern "C" fn opendir(name: *const c_char) -> *mut c_void {
             (*d).name_scratch.as_mut_ptr().cast(),
             (*d).name_scratch.len(),
         );
-        (*d).d_type_scratch = 0;
+        (*d).d_type_scratch = [0; 16];
     }
     raw
+}
+
+/// C `opendir` → nlist `_opendir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn opendir(name: *const c_char) -> *mut c_void {
+    if name.is_null() {
+        errno::set_errno(14);
+        return core::ptr::null_mut();
+    }
+    let fd = unsafe { kh_open_impl(name, OPENDIR_FLAGS, 0) };
+    if fd < 0 {
+        return core::ptr::null_mut();
+    }
+    let d = unsafe { dirstub_new(fd) };
+    if d.is_null() {
+        let _ = unsafe { close(fd) };
+    }
+    d
+}
+
+/// C `fdopendir` → nlist `_fdopendir`: the stream owns `fd` (closed by `closedir`).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fdopendir(fd: c_int) -> *mut c_void {
+    let mut st = [0_u8; 144];
+    if unsafe {
+        sys::syscall2(
+            SYS_FSTAT64,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(st.as_mut_ptr().cast()),
+        )
+    } < 0
+    {
+        let _ = apply_ret(unsafe {
+            sys::syscall2(
+                SYS_FSTAT64,
+                u64::from(fd.cast_unsigned()),
+                ptr_u64(st.as_mut_ptr().cast()),
+            )
+        });
+        return core::ptr::null_mut();
+    }
+    let mode = u16::from_le_bytes([st[4], st[5]]);
+    if mode & 0o170_000 != 0o040_000 {
+        errno::set_errno(20);
+        return core::ptr::null_mut();
+    }
+    unsafe { dirstub_new(fd) }
+}
+
+unsafe fn dir_ctl(dirp: *mut c_void, op: u64, arg: u64) -> i64 {
+    if dirp.is_null() {
+        errno::set_errno(9);
+        return -1;
+    }
+    let d = dirp.cast::<DirStub>();
+    if unsafe { (*d).magic } != DIR_MAGIC {
+        errno::set_errno(9);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::helper3(
+            KH_HELPER_DIRCTL,
+            u64::from((*d).fd.cast_unsigned()),
+            op,
+            arg,
+        )
+    };
+    if ret < 0 {
+        errno::set_errno(i32::try_from(ret.saturating_neg()).unwrap_or(1));
+        return -1;
+    }
+    i64::try_from(ret).unwrap_or(-1)
+}
+
+/// C `rewinddir` → nlist `_rewinddir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn rewinddir(dirp: *mut c_void) {
+    let _ = unsafe { dir_ctl(dirp, 0, 0) };
+}
+
+/// C `telldir` → nlist `_telldir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn telldir(dirp: *mut c_void) -> i64 {
+    unsafe { dir_ctl(dirp, 1, 0) }
+}
+
+/// C `seekdir` → nlist `_seekdir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn seekdir(dirp: *mut c_void, loc: i64) {
+    let _ = unsafe { dir_ctl(dirp, 2, loc.cast_unsigned()) };
+}
+
+/// C `alphasort` → nlist `_alphasort`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn alphasort(a: *mut *const c_void, b: *mut *const c_void) -> c_int {
+    let na = unsafe { (*a).cast::<u8>().add(DIRENT_NAME_OFF) };
+    let nb = unsafe { (*b).cast::<u8>().add(DIRENT_NAME_OFF) };
+    unsafe { crate::dylib::libsystem_c::string::strcoll(na.cast(), nb.cast()) }
+}
+
+/// C `scandir` → nlist `_scandir`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn scandir(
+    path: *const c_char,
+    namelist: *mut *mut *mut c_void,
+    select: Option<unsafe extern "C" fn(*const c_void) -> c_int>,
+    compar: Option<unsafe extern "C" fn(*mut *const c_void, *mut *const c_void) -> c_int>,
+) -> c_int {
+    let dir = unsafe { opendir(path) };
+    if dir.is_null() {
+        return -1;
+    }
+    // Entries are copied out of the stream; the array grows by doubling.
+    let mut cap = 32_usize;
+    let mut len = 0_usize;
+    let mut list =
+        unsafe { malloc(cap * core::mem::size_of::<*mut c_void>()) }.cast::<*mut c_void>();
+    if list.is_null() {
+        let _ = unsafe { closedir(dir) };
+        errno::set_errno(ENOMEM);
+        return -1;
+    }
+    loop {
+        let ent = unsafe { readdir(dir) };
+        if ent.is_null() {
+            break;
+        }
+        if let Some(sel) = select {
+            let sel = unsafe {
+                core::mem::transmute::<usize, unsafe extern "C" fn(*const c_void) -> c_int>(
+                    sys::strip_ptrauth_ia(sel as usize),
+                )
+            };
+            if unsafe { sel(ent) } == 0 {
+                continue;
+            }
+        }
+        if len == cap {
+            cap *= 2;
+            let grown = unsafe { realloc(list.cast(), cap * core::mem::size_of::<*mut c_void>()) }
+                .cast::<*mut c_void>();
+            if grown.is_null() {
+                break;
+            }
+            list = grown;
+        }
+        let copy = unsafe { malloc(DIRENT_SIZE) };
+        if copy.is_null() {
+            break;
+        }
+        unsafe {
+            core::ptr::copy_nonoverlapping(ent.cast::<u8>(), copy.cast::<u8>(), DIRENT_SIZE);
+            *list.add(len) = copy;
+        }
+        len += 1;
+    }
+    let _ = unsafe { closedir(dir) };
+    if let Some(cmp) = compar
+        && len > 1
+    {
+        let cmp = unsafe {
+            core::mem::transmute::<usize, unsafe extern "C" fn(*const c_void, *const c_void) -> c_int>(
+                sys::strip_ptrauth_ia(cmp as usize),
+            )
+        };
+        unsafe {
+            qsort(
+                list.cast(),
+                len,
+                core::mem::size_of::<*mut c_void>(),
+                Some(cmp),
+            );
+        }
+    }
+    unsafe { *namelist = list };
+    c_int::try_from(len).unwrap_or(c_int::MAX)
 }
 
 /// C `closedir` → nlist `_closedir`.
@@ -1468,7 +1637,7 @@ pub(crate) unsafe extern "C" fn readdir(dirp: *mut c_void) -> *mut c_void {
 
     let fd = unsafe { (*d).fd };
     let name_ptr = unsafe { (*d).name_scratch.as_mut_ptr() };
-    let dtype_ptr = unsafe { core::ptr::addr_of_mut!((*d).d_type_scratch) };
+    let dtype_ptr = unsafe { core::ptr::addr_of_mut!((*d).d_type_scratch).cast::<u8>() };
 
     // KH_HELPER_READDIR(fd, name_buf, &d_type) → 1 entry / 0 EOF / -errno
     let ret = unsafe {
@@ -1491,8 +1660,14 @@ pub(crate) unsafe extern "C" fn readdir(dirp: *mut c_void) -> *mut c_void {
     unsafe {
         let ent = (*d).ent.as_mut_ptr();
         crate::dylib::libsystem_c::stdio::bzero(ent.cast(), DIRENT_SIZE);
-        // d_ino = 1 (non-zero), d_seekoff = 0
-        let ino: u64 = 1;
+        // d_ino from the host entry (never 0), d_seekoff = 0
+        let mut ino_bytes = [0_u8; 8];
+        core::ptr::copy_nonoverlapping(
+            core::ptr::addr_of!((*d).d_type_scratch).cast::<u8>().add(8),
+            ino_bytes.as_mut_ptr(),
+            8,
+        );
+        let ino = u64::from_ne_bytes(ino_bytes).max(1);
         core::ptr::copy_nonoverlapping(ino.to_ne_bytes().as_ptr(), ent, 8);
         // d_reclen at +16
         let reclen: u16 = u16::try_from(DIRENT_SIZE).unwrap_or(u16::MAX);
@@ -1508,7 +1683,8 @@ pub(crate) unsafe extern "C" fn readdir(dirp: *mut c_void) -> *mut c_void {
         let namelen_u: u16 = u16::try_from(namelen).unwrap_or(0);
         core::ptr::copy_nonoverlapping(namelen_u.to_ne_bytes().as_ptr(), ent.add(18), 2);
         // d_type at +20
-        ent.add(20).write((*d).d_type_scratch);
+        ent.add(20)
+            .write(*core::ptr::addr_of!((*d).d_type_scratch).cast::<u8>());
         // d_name at +21
         core::ptr::copy_nonoverlapping(
             (*d).name_scratch.as_ptr(),
@@ -5342,22 +5518,18 @@ pub(crate) unsafe extern "C" fn posix_memalign(
 // Returns 0 for all well-formed ops; EINVAL on bad `operation` bits.
 // Public contract: flock(2) man page (LOCK_SH/EX/UN/NB).
 //
-const LOCK_SH: c_int = 1;
-const LOCK_EX: c_int = 2;
-const LOCK_NB: c_int = 4;
-const LOCK_UN: c_int = 8;
 
-/// C `flock` → nlist `_flock`.
+/// C `flock` → nlist `_flock` (BSD #131).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn flock(fd: c_int, operation: c_int) -> c_int {
-    let _ = fd;
-    let op = operation & !LOCK_NB;
-    if op != LOCK_SH && op != LOCK_EX && op != LOCK_UN {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    // Soft success (no host lock). LOCK_NB ignored.
-    0
+    let ret = unsafe {
+        sys::syscall2(
+            131,
+            u64::from(fd.cast_unsigned()),
+            u64::from(operation.cast_unsigned()),
+        )
+    };
+    ret_c_int(ret)
 }
 
 // ── getopt (POSIX; guest `ar` / CLI tools) ───────────────────────────────────

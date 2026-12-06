@@ -23,6 +23,7 @@ mod boundary_bench;
 mod boundary_stats;
 mod common;
 mod fd;
+mod fd_lock;
 mod fs;
 mod fs_stat;
 mod helpers;
@@ -147,6 +148,7 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Ftruncate) => fs::handle_ftruncate(args),
         Some(BsdSyscall::Fchmod) => fs::handle_fchmod(args),
         Some(BsdSyscall::Fsync) => fs::handle_fsync(args),
+        Some(BsdSyscall::Flock) => fd_lock::handle_flock(args),
         Some(BsdSyscall::Linkat) => fs::handle_linkat(args),
         Some(BsdSyscall::Unlinkat) => fs::handle_unlinkat(args),
         Some(BsdSyscall::Readlinkat) => fs::handle_readlinkat(args),

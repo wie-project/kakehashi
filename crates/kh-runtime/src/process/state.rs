@@ -564,7 +564,7 @@ impl ProcessState {
     /// Returns the next directory entry for `gfd`, opening a stream on first use.
     ///
     /// `None` means end-of-directory (or empty). `Err(errno)` on failure.
-    pub(crate) fn readdir_next(&mut self, gfd: i32) -> Result<Option<(Vec<u8>, u8)>, i64> {
+    pub(crate) fn readdir_next(&mut self, gfd: i32) -> Result<Option<(Vec<u8>, u8, u64)>, i64> {
         let Some(host_fd) = fd_get(gfd) else {
             return Err(9); // EBADF
         };
@@ -582,6 +582,36 @@ impl ProcessState {
             return Err(9);
         };
         Ok(stream.read_next())
+    }
+
+    /// Directory stream control for `gfd`: `0` rewind, `1` tell, `2` seek to `arg`.
+    pub(crate) fn dir_ctl(&mut self, gfd: i32, op: u64, arg: i64) -> Result<i64, i64> {
+        let Some(host_fd) = fd_get(gfd) else {
+            return Err(9); // EBADF
+        };
+        if let std::collections::hash_map::Entry::Vacant(e) = self.dir_streams.entry(gfd) {
+            match host::HostDir::open_dup(host_fd) {
+                Ok(dir) => {
+                    e.insert(dir);
+                }
+                Err(err) => return Err(i64::from(err)),
+            }
+        }
+        let Some(stream) = self.dir_streams.get_mut(&gfd) else {
+            return Err(9);
+        };
+        match op {
+            0 => {
+                stream.rewind();
+                Ok(0)
+            }
+            1 => Ok(stream.tell()),
+            2 => {
+                stream.seek(arg);
+                Ok(0)
+            }
+            _ => Err(22),
+        }
     }
 
     #[must_use]

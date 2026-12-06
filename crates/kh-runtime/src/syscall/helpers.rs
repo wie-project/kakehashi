@@ -308,6 +308,10 @@ pub(crate) const KH_HELPER_ARGV: u32 = KH_HELPER_BASE | 0x18;
 /// `x0` = guest fd, `x1` = hostname C string. Returns 0 or `-errno`.
 pub(crate) const KH_HELPER_TLS_WRAP: u32 = KH_HELPER_BASE | 0x19;
 
+/// Directory stream control: `x0` = guest fd, `x1` = op (`0` rewind, `1` tell,
+/// `2` seek), `x2` = position for seek. Returns the position (tell) or `-errno`.
+pub(crate) const KH_HELPER_DIRCTL: u32 = KH_HELPER_BASE | 0x1A;
+
 const CSTR_MAX: usize = 1 << 20;
 const NAME_MAX: usize = 255;
 const GAI_REC: usize = 48;
@@ -327,6 +331,7 @@ pub(crate) fn dispatch_helper(args: SyscallArgs) -> SyscallResult {
         KH_HELPER_PUTS => handle_puts(args),
         KH_HELPER_PRINTF => handle_printf(args),
         KH_HELPER_READDIR => handle_readdir(args),
+        KH_HELPER_DIRCTL => handle_dirctl(args),
         KH_HELPER_YIELD => handle_yield(),
         KH_HELPER_NCPU => handle_ncpu(),
         KH_HELPER_PARK => handle_park(args),
@@ -1726,7 +1731,7 @@ fn handle_readdir(args: SyscallArgs) -> SyscallResult {
     let next = proc_state::with_mut(|p| p.readdir_next(gfd));
     match next {
         Ok(None) => SyscallResult::ok(name, 0),
-        Ok(Some((bytes, d_type))) => {
+        Ok(Some((bytes, d_type, ino))) => {
             let mut out = [0_u8; NAME_MAX.saturating_add(1)];
             let n = bytes.len().min(NAME_MAX);
             if let (Some(dst), Some(src)) = (out.get_mut(..n), bytes.get(..n)) {
@@ -1734,7 +1739,13 @@ fn handle_readdir(args: SyscallArgs) -> SyscallResult {
             }
             // already zero-terminated via out init
             guest_write(name_buf, &out);
-            if dtype_ptr != 0 && registry_check_range(dtype_ptr, 1, true) {
+            // `d_type` byte; with room for 16 bytes the inode follows at +8.
+            if dtype_ptr != 0 && registry_check_range(dtype_ptr, 16, true) {
+                let mut rec = [0_u8; 16];
+                rec[0] = d_type;
+                rec[8..].copy_from_slice(&ino.to_le_bytes());
+                guest_write(dtype_ptr, &rec);
+            } else if dtype_ptr != 0 && registry_check_range(dtype_ptr, 1, true) {
                 guest_write(dtype_ptr, &[d_type]);
             }
             SyscallResult::ok(name, 1)
@@ -1747,6 +1758,16 @@ fn handle_readdir(args: SyscallArgs) -> SyscallResult {
             retval: Some(e.unsigned_abs()),
             error: true,
         },
+    }
+}
+
+fn handle_dirctl(args: SyscallArgs) -> SyscallResult {
+    let name = "kh_dirctl";
+    let gfd = reg_as_i32(args.x0);
+    let arg = i64::from_ne_bytes(args.x2.to_ne_bytes());
+    match proc_state::with_mut(|p| p.dir_ctl(gfd, args.x1, arg)) {
+        Ok(v) => SyscallResult::ok(name, u64::from_ne_bytes(v.to_ne_bytes())),
+        Err(e) => SyscallResult::err(name, e),
     }
 }
 

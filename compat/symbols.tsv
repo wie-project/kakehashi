@@ -354,8 +354,8 @@ _clock_gettime	unreviewed
 _clock_gettime_nsec_np	unreviewed		
 _clonefile	unreviewed		
 _clonefileat	unreviewed		
-_close	unreviewed		
-_closedir	unreviewed		
+_close	real	oracle:fdio. EBADF for bad and already closed descriptors	oracle:fdio
+_closedir	real	oracle:fdio. Closes the descriptor	oracle:fdio
 _compat_mode	soft-stub	Apple shells query this to pick legacy vs modern behavior. 0 = current Darwin sem	
 _compress	unreviewed		
 _compress2	unreviewed		
@@ -400,7 +400,7 @@ _deflateReset	unreviewed
 _deflateSetHeader	unreviewed		
 _difftime	unreviewed		
 _digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
-_dirfd	unreviewed		
+_dirfd	real	oracle:fdio. Descriptor of the stream	oracle:fdio
 _dirname	unreviewed		
 _dirname_r	unreviewed		
 _dispatch_apply	unreviewed		
@@ -420,8 +420,8 @@ _dlclose	soft-stub	C dlclose → 0 images stay mapped for the process
 _dlerror	unreviewed		
 _dlopen	unreviewed		
 _dlsym	unreviewed		
-_dup	unreviewed		
-_dup2	unreviewed		
+_dup	real	oracle:fdio. Shares the offset, clears close-on-exec, EBADF	oracle:fdio
+_dup2	real	oracle:fdio. Same descriptor is a no-op, EBADF, replaces the target, high targets, clears close-on-exec; lowest-free numbering is not claimed	oracle:fdio
 _dyld_get_image_name	soft-stub	trivial body const	
 _dyld_image_count	soft-stub	trivial body const	
 _dyld_stub_binder	unreviewed		
@@ -441,7 +441,7 @@ _fchmod	real	oracle:fsops. Errno per failure kind (EBADF); mode bits	oracle:fsop
 _fchmodat	real	oracle:fsops. AT_FDCWD and dirfd forms, AT_SYMLINK_NOFOLLOW on a regular file, EBADF, EINVAL for unknown flags	oracle:fsops
 _fclonefileat	unreviewed		
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fcntl	unreviewed		
+_fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC), F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
 _fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), "a" sets O_APPEND, bad fd EBADF	oracle:stdioalias
 _feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -453,7 +453,7 @@ _fgetwc	unreviewed
 _fgetxattr	soft-stub	no extended attributes: ENOATTR; Apple ld	
 _fileno	real	oracle:stdioalias, oracle:stdiobuf	oracle:stdioalias
 _flistxattr	soft-stub	empty list	
-_flock	unreviewed		
+_flock	real	oracle:fdio. Shared/exclusive/unlock, LOCK_NB gives EWOULDBLOCK, upgrade conflicts, released on close, EOPNOTSUPP for pipes, EBADF	oracle:fdio
 _flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
 _fmtcheck	unreviewed		
 _fnmatch	unreviewed		
@@ -568,7 +568,7 @@ _ioctl	unreviewed
 _isalnum	real	man:isalnum(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isalpha	real	man:isalpha(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isascii	real	man:isascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
-_isatty	unreviewed		
+_isatty	real	oracle:fdio. ENOTTY for files, pipes and /dev/null, EBADF	oracle:fdio
 _isblank	real	man:isblank(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _iscntrl	real	man:iscntrl(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isdigit	real	man:isdigit(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
@@ -626,7 +626,7 @@ _localtime_r	unreviewed
 _log10	unreviewed		
 _log2	unreviewed		
 _longjmp	unreviewed		
-_lseek	unreviewed		
+_lseek	real	oracle:fdio. SEEK_SET/CUR/END and Darwin SEEK_HOLE/SEEK_DATA, EINVAL for negative results and bad whence, ESPIPE, ENXIO, /dev/null reports the requested offset	oracle:fdio
 _lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _lutimes	real	oracle:fsops. Sets times on the link itself	oracle:fsops
 _mach_absolute_time	unreviewed		
@@ -700,7 +700,7 @@ _objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue
 _objc_storeStrong	unreviewed		
 _open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; lowest free fd number is not claimed	oracle:fsat
 _openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
-_opendir	unreviewed		
+_opendir	real	oracle:fdio. ENOENT, ENOTDIR (file or symlink to file), symlink to directory, directories of 700 entries	oracle:fdio
 _optarg	unreviewed		
 _opterr	unreviewed		
 _optind	unreviewed		
@@ -718,7 +718,7 @@ _os_unfair_lock_unlock	unreviewed
 _pathconf	unreviewed		
 _pause	real	man:pause(3). Suspends with the current mask; oracle:sigmisc	oracle:sigmisc
 _perror	unreviewed		
-_pipe	unreviewed		
+_pipe	real	oracle:fdio. Both ends, EOF, EPIPE, non-blocking EAGAIN, ESPIPE on seek/pread, capacity at least 4096	oracle:fdio
 _poll	unreviewed		
 _posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
 _posix_memalign	unreviewed		
@@ -736,7 +736,7 @@ _posix_spawnattr_setpgroup	real	man:posix_spawn(2); header:spawn.h; oracle:spawn
 _posix_spawnattr_setsigdefault	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnattr_setsigmask	real	man:posix_spawn(2); header:spawn.h; oracle:spawn. Pure guest-side data structure	kh-runtime spawn_args::tests + host::spawn_plan_tests
 _posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. SETEXEC runs the new image as a child and ends like it (same exit code / fatal signal; the pid differs from a real exec). START_SUSPENDED stops the nested kh before the guest runs (non-Mach-O targets ignore it). SETSCHEDPARAM/SETSCHEDULER return EINVAL (not declared in the macOS SDK). dup2(fd,fd) is unverified	oracle:spawn; oracle:spawnflags
-_pread	unreviewed		
+_pread	real	oracle:fdio. Offset independent of the descriptor position, EOF, EINVAL for a negative offset, ESPIPE on pipes, EBADF for write-only	oracle:fdio
 _printf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _proc_name	unreviewed		
 _proc_pidinfo	unreviewed		
@@ -791,18 +791,18 @@ _putenv	unreviewed
 _puts	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putwc	unreviewed		
 _putwchar	real	oracle:stdioalias, oracle:stdiobuf. encodes through LC_CTYPE; EILSEQ without error flag	oracle:stdioalias
-_pwrite	unreviewed		
+_pwrite	real	oracle:fdio. Does not move the offset, extends the file, EINVAL for a negative offset, EBADF for read-only	oracle:fdio
 _qsort	unreviewed		
 _qsort_b	unreviewed		
 _qsort_r	unreviewed		
 _raise	real	man:raise(3); oracle:signals, oracle:sigmisc. Values and errno for 0, invalid numbers and ignored signals	oracle:sigmisc
 _rand	unreviewed		
-_read	unreviewed		
-_readdir	unreviewed		
+_read	real	oracle:fdio. Short reads, EOF, EBADF, EISDIR for a directory, /dev/null and /dev/zero	oracle:fdio
+_readdir	real	oracle:fdio. Names, d_type, d_namlen, d_reclen alignment, inode set, rewind/seek, entries removed during the scan; d_seekoff is always 0	oracle:fdio
 _readdir_r	unreviewed		
 _readline	unreviewed		
 _readlink	real	oracle:fsops. Errno per failure kind; truncation without NUL; zero-length buffer returns 0	oracle:fsops
-_readv	unreviewed		
+_readv	real	oracle:fdio. Gather, non-positive count EINVAL, EBADF	oracle:fdio
 _realloc	unreviewed		
 _reallocf	unreviewed		
 _realpath	real	oracle:fsat. Resolves symlinks, . and .. component by component; ENOENT, ENOTDIR, ELOOP, EINVAL for NULL, empty path ENOENT; NULL buffer allocates	oracle:fsat
@@ -1009,8 +1009,8 @@ _wmemchr	unreviewed
 _wmemcmp	unreviewed		
 _wmemcpy	unreviewed		
 _wmemmove	unreviewed		
-_write	unreviewed		
-_writev	unreviewed		
+_write	real	oracle:fdio. Extends files, EBADF on read-only descriptors, EPIPE, /dev/null	oracle:fdio
+_writev	real	oracle:fdio. Scatter, non-positive count EINVAL, EBADF	oracle:fdio
 _xar_add_frombuffer	unreviewed		
 _xar_close	soft-stub	trivial body macro-stub	
 _xar_extract_tobuffersz	unreviewed		
@@ -1082,3 +1082,9 @@ _renameat	real	oracle:fsat. Cross-directory, ENOENT, EBADF, ENOTDIR	oracle:fsat
 _symlinkat	real	oracle:fsat. dirfd form, EEXIST	oracle:fsat
 _readlinkat	real	oracle:fsat. dirfd form, EINVAL for a non-link, ENOENT, EBADF	oracle:fsat
 _mkdirat	real	oracle:fsat. dirfd and AT_FDCWD forms, EEXIST, EBADF, mode filtered by umask	oracle:fsat
+_rewinddir	real	oracle:fdio. Restarts the scan	oracle:fdio
+_telldir	real	oracle:fdio. Position usable with seekdir	oracle:fdio
+_seekdir	real	oracle:fdio. Restores a position from telldir	oracle:fdio
+_fdopendir	real	oracle:fdio. Takes ownership of the descriptor, ENOTDIR for a file	oracle:fdio
+_scandir	real	oracle:fdio. With alphasort and a select callback	oracle:fdio
+_alphasort	real	oracle:fdio. strcoll order of names	oracle:fdio

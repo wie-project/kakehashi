@@ -21,6 +21,7 @@ typedef __builtin_va_list va_list;
 #define F_SETFD 2
 #define F_SETFL 4
 #define F_SETOWN 6
+#define F_GETLK 7
 #define F_SETLK 8
 #define F_SETLKW 9
 #define F_SETLKWTIMEOUT 10
@@ -78,6 +79,7 @@ static int fcntl_cmd_takes_arg(int cmd) {
   case F_SETFD:
   case F_SETFL:
   case F_SETOWN:
+  case F_GETLK:
   case F_SETLK:
   case F_SETLKW:
   case F_SETLKWTIMEOUT:

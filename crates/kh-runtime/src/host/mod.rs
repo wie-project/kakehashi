@@ -1014,6 +1014,65 @@ pub fn fcntl_set(fd: RawFd, cmd: libc::c_int, arg: libc::c_int) -> Option<i32> {
     if rc < 0 { None } else { Some(rc) }
 }
 
+/// True when `fd` refers to a character device.
+#[must_use]
+pub fn is_char_device(fd: RawFd) -> bool {
+    fstat_fd(fd).is_some_and(|st| st.st_mode & libc::S_IFMT == libc::S_IFCHR)
+}
+
+/// True when `fd` refers to a FIFO (pipe) or a socket.
+#[must_use]
+pub fn is_fifo_or_socket(fd: RawFd) -> bool {
+    fstat_fd(fd).is_some_and(|st| {
+        let t = st.st_mode & libc::S_IFMT;
+        t == libc::S_IFIFO || t == libc::S_IFSOCK
+    })
+}
+
+/// Host `(F_RDLCK, F_UNLCK, F_WRLCK)` as the `struct flock` field type
+/// (`c_short` there, but `c_int` constants on Linux).
+#[must_use]
+#[allow(clippy::useless_conversion, clippy::unnecessary_fallible_conversions)]
+pub fn host_lock_types() -> (i16, i16, i16) {
+    (
+        i16::try_from(libc::F_RDLCK).unwrap_or(0),
+        i16::try_from(libc::F_UNLCK).unwrap_or(2),
+        i16::try_from(libc::F_WRLCK).unwrap_or(1),
+    )
+}
+
+/// Builds a host `struct flock` (pid 0).
+#[must_use]
+pub fn new_flock(l_type: i16, l_whence: i16, l_start: i64, l_len: i64) -> libc::flock {
+    // SAFETY: an all-zero `struct flock` is valid; the fields are set below.
+    let mut lock: libc::flock = unsafe { std::mem::zeroed() };
+    lock.l_type = l_type;
+    lock.l_whence = l_whence;
+    lock.l_start = l_start;
+    lock.l_len = l_len;
+    lock
+}
+
+/// `fcntl` record locking (`F_GETLK` / `F_SETLK` / `F_SETLKW`); returns the host `errno`.
+pub fn fcntl_lock(fd: RawFd, cmd: libc::c_int, lock: &mut libc::flock) -> Result<(), i32> {
+    // SAFETY: live fd; `lock` is a valid `struct flock` for the call.
+    let rc = unsafe { libc::fcntl(fd, cmd, std::ptr::from_mut(lock)) };
+    if rc < 0 { Err(last_errno()) } else { Ok(()) }
+}
+
+/// `fcntl(fd, F_DUPFD[_CLOEXEC], min)`; returns the new host fd or the host `errno`.
+pub fn fcntl_dupfd(fd: RawFd, min: libc::c_int) -> Result<RawFd, i32> {
+    // SAFETY: live fd.
+    let rc = unsafe { libc::fcntl(fd, libc::F_DUPFD, min) };
+    if rc < 0 { Err(last_errno()) } else { Ok(rc) }
+}
+
+/// `flock(fd, op)`; returns the host `errno` on failure.
+pub fn flock_fd(fd: RawFd, op: libc::c_int) -> Result<(), i32> {
+    // SAFETY: live fd.
+    zero_or_errno(unsafe { libc::flock(fd, op) })
+}
+
 /// `open(path, flags, mode)` — prefers libc over `std::fs::OpenOptions` so
 /// directories open with `O_RDONLY` (archive walks) and we avoid extra syscalls.
 pub fn open_path(path: &std::ffi::CStr, flags: libc::c_int, mode: libc::c_uint) -> Option<RawFd> {
@@ -1630,8 +1689,27 @@ impl HostDir {
         Ok(Self { ptr: dir })
     }
 
-    /// Next entry: `(name_bytes, d_type)`. `None` at end of stream.
-    pub fn read_next(&mut self) -> Option<(Vec<u8>, u8)> {
+    /// Rewinds the stream to the first entry.
+    pub fn rewind(&mut self) {
+        // SAFETY: `ptr` from fdopendir.
+        unsafe { libc::rewinddir(self.ptr) };
+    }
+
+    /// Opaque position of the next entry (`telldir`).
+    #[must_use]
+    pub fn tell(&mut self) -> i64 {
+        // SAFETY: `ptr` from fdopendir.
+        unsafe { libc::telldir(self.ptr) }
+    }
+
+    /// Moves the stream to a position returned by [`HostDir::tell`].
+    pub fn seek(&mut self, pos: i64) {
+        // SAFETY: `ptr` from fdopendir; `pos` is an opaque cookie.
+        unsafe { libc::seekdir(self.ptr, libc::c_long::try_from(pos).unwrap_or(0)) };
+    }
+
+    /// Next entry: `(name_bytes, d_type, inode)`. `None` at end of stream.
+    pub fn read_next(&mut self) -> Option<(Vec<u8>, u8, u64)> {
         use std::ffi::CStr;
         loop {
             // SAFETY: `ptr` from fdopendir; readdir is the iterator.
@@ -1641,13 +1719,15 @@ impl HostDir {
             }
             // SAFETY: ent valid until next readdir/closedir.
             let d_type = unsafe { (*ent).d_type };
+            #[allow(clippy::useless_conversion)] // `d_ino` is `u32` on some hosts
+            let ino = u64::from(unsafe { (*ent).d_ino });
             let name_ptr = unsafe { (*ent).d_name.as_ptr() };
             let name = unsafe { CStr::from_ptr(name_ptr) };
             let bytes = name.to_bytes().to_vec();
             if bytes.is_empty() {
                 continue;
             }
-            return Some((bytes, d_type));
+            return Some((bytes, d_type, ino));
         }
     }
 }

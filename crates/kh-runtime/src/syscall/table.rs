@@ -109,6 +109,8 @@ pub enum BsdSyscall {
     Faccessat,
     /// `mkfifo`.
     Mkfifo,
+    /// `flock`.
+    Flock,
     /// `linkat`.
     Linkat,
     /// `unlinkat`.
@@ -292,6 +294,7 @@ impl BsdSyscall {
             Self::Fstatat => "fstatat",
             Self::Faccessat => "faccessat",
             Self::Mkfifo => "mkfifo",
+            Self::Flock => "flock",
             Self::Linkat => "linkat",
             Self::Unlinkat => "unlinkat",
             Self::Readlinkat => "readlinkat",
@@ -430,6 +433,7 @@ impl BsdSyscall {
             Self::Fstatat => 470,
             Self::Faccessat => 466,
             Self::Mkfifo => 132,
+            Self::Flock => 131,
             Self::Linkat => 560,
             Self::Unlinkat => 561,
             Self::Readlinkat => 562,
@@ -568,6 +572,7 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         470 | 471 => Some(BsdSyscall::Fstatat), // fstatat / nocancel
         466 => Some(BsdSyscall::Faccessat),
         132 => Some(BsdSyscall::Mkfifo),
+        131 => Some(BsdSyscall::Flock),
         560 => Some(BsdSyscall::Linkat),
         561 => Some(BsdSyscall::Unlinkat),
         562 => Some(BsdSyscall::Readlinkat),
