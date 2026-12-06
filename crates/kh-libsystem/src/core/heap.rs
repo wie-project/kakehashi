@@ -78,6 +78,7 @@ struct Hdr {
 
 const HDR_SIZE: usize = core::mem::size_of::<Hdr>();
 
+#[repr(C, align(16))]
 struct Arena {
     buf: core::cell::UnsafeCell<[u8; ARENA_SIZE]>,
     /// Bump cursor for never-before-used arena bytes.
@@ -582,10 +583,11 @@ pub unsafe extern "C" fn realloc(ptr: *mut c_void, size: usize) -> *mut c_void {
         return allocate(size);
     }
     if size == 0 {
+        // Darwin: the old block is released and a minimal valid one returned.
         unsafe {
             free(ptr);
         }
-        return core::ptr::null_mut();
+        return allocate(0);
     }
 
     let h = hdr_from_user(ptr);

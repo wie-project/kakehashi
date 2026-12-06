@@ -52,8 +52,8 @@ test -f "$BOTTLE/.kakehashi-bottle"
 test -f "$BOTTLE/usr/lib/libSystem.B.dylib"
 test -L "$BOTTLE/usr/lib/libc++.1.dylib"
 test "$(readlink "$BOTTLE/usr/lib/libc++.1.dylib")" = "libSystem.B.dylib"
-kh bottle status | grep -q "libSystem: true"
-kh bottle status | grep -q "libc++:    true"
+kh bottle status | grep "libSystem: true" >/dev/null
+kh bottle status | grep "libc++:    true" >/dev/null
 
 # Host (Linux) file readable through the bottle bridge.
 TOKEN="kh-vol-$$"
@@ -73,11 +73,11 @@ fi
 # ensure is idempotent and refreshes libSystem without destroy.
 kh bottle ensure --libsystem "$LIBSYS"
 test -f "$BOTTLE/usr/lib/libSystem.B.dylib"
-kh bottle status | grep -q "libSystem: true"
+kh bottle status | grep "libSystem: true" >/dev/null
 
 kh bottle destroy --yes
 test ! -e "$BOTTLE"
-kh bottle status | grep -q "no bottle"
+kh bottle status | grep "no bottle" >/dev/null
 
 # ensure with no prior bottle behaves like create.
 kh bottle ensure --path "$BOTTLE" --libsystem "$LIBSYS"

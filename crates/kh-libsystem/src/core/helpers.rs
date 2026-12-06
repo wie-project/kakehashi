@@ -6,6 +6,8 @@ pub const KH_HELPER_PUTS: u32 = 0x4B48_0001;
 pub const KH_HELPER_PRINTF: u32 = 0x4B48_0002;
 /// Host-helper id for `readdir` next entry.
 pub const KH_HELPER_READDIR: u32 = 0x4B48_0003;
+/// Host-helper id for directory stream control (rewind, tell, seek).
+pub const KH_HELPER_DIRCTL: u32 = 0x4B48_001A;
 /// Host-helper id for `sched_yield` / pthread backoff.
 pub const KH_HELPER_YIELD: u32 = 0x4B48_0004;
 /// Host-helper id for online CPU count (`sysconf(_SC_NPROCESSORS_ONLN)`).

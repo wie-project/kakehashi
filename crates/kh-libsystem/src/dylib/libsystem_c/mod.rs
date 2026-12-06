@@ -14,6 +14,7 @@ pub(crate) mod mbcs;
 pub(crate) mod net;
 pub(crate) mod path_extras;
 pub(crate) mod posix;
+pub(crate) mod random;
 pub(crate) mod regex;
 pub(crate) mod simple;
 pub(crate) mod stdio;

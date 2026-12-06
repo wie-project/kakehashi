@@ -43,11 +43,9 @@ pub(crate) fn handle_writev(args: SyscallArgs) -> SyscallResult {
     let Some(host_fd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
-    if iovcnt < 0 {
-        return SyscallResult::err(name, EFAULT);
-    }
-    if iovcnt == 0 {
-        return SyscallResult::ok(name, 0);
+    // Darwin: a non-positive count is EINVAL.
+    if iovcnt <= 0 {
+        return SyscallResult::err(name, super::common::EINVAL);
     }
     let Ok(n_iov) = usize::try_from(iovcnt) else {
         return SyscallResult::err(name, EFAULT);
@@ -252,11 +250,9 @@ pub(crate) fn handle_readv(args: SyscallArgs) -> SyscallResult {
     let Some(host_fd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
-    if iovcnt < 0 {
-        return SyscallResult::err(name, EFAULT);
-    }
-    if iovcnt == 0 {
-        return SyscallResult::ok(name, 0);
+    // Darwin: a non-positive count is EINVAL.
+    if iovcnt <= 0 {
+        return SyscallResult::err(name, super::common::EINVAL);
     }
     let Ok(n_iov) = usize::try_from(iovcnt) else {
         return SyscallResult::err(name, EFAULT);

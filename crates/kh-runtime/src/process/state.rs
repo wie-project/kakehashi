@@ -200,6 +200,8 @@ pub fn fd_take(gfd: i32) -> Option<RawFd> {
     };
     let slot = FD_HOST.get(idx)?;
     let v = slot.swap(FD_EMPTY, Ordering::AcqRel);
+    // Keep the allocation hint at the lowest free number (POSIX: lowest fd).
+    FD_NEXT.fetch_min(gfd, Ordering::Relaxed);
     fd_reset_cloexec(idx);
     if let Some(t) = FD_TLS.get(idx) {
         t.store(0, Ordering::Release);
@@ -321,7 +323,14 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
         if try_claim_slot(idx, host_fd) {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
-            FD_NEXT.store(gfd.saturating_add(1), Ordering::Relaxed);
+            // Everything below `gfd` is taken: advance the hint, unless a
+            // concurrent `close` already lowered it.
+            let _ = FD_NEXT.compare_exchange(
+                i32::try_from(start).unwrap_or(3),
+                gfd.saturating_add(1),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
             return Some(gfd);
         }
     }
@@ -330,6 +339,23 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
             FD_NEXT.store(gfd.saturating_add(1), Ordering::Relaxed);
+            return Some(gfd);
+        }
+    }
+    None
+}
+
+/// Allocates the lowest free guest FD slot at or above `min` (`F_DUPFD`).
+#[must_use]
+pub fn fd_alloc_min(host_fd: RawFd, min: i32) -> Option<i32> {
+    if host_fd < 0 {
+        return None;
+    }
+    let start = usize::try_from(min.max(3)).unwrap_or(3);
+    for idx in start..FD_SLOTS {
+        if try_claim_slot(idx, host_fd) {
+            let gfd = i32::try_from(idx).ok()?;
+            fd_set_guest_nonblock(gfd, false);
             return Some(gfd);
         }
     }
@@ -564,7 +590,7 @@ impl ProcessState {
     /// Returns the next directory entry for `gfd`, opening a stream on first use.
     ///
     /// `None` means end-of-directory (or empty). `Err(errno)` on failure.
-    pub(crate) fn readdir_next(&mut self, gfd: i32) -> Result<Option<(Vec<u8>, u8)>, i64> {
+    pub(crate) fn readdir_next(&mut self, gfd: i32) -> Result<Option<(Vec<u8>, u8, u64)>, i64> {
         let Some(host_fd) = fd_get(gfd) else {
             return Err(9); // EBADF
         };
@@ -582,6 +608,36 @@ impl ProcessState {
             return Err(9);
         };
         Ok(stream.read_next())
+    }
+
+    /// Directory stream control for `gfd`: `0` rewind, `1` tell, `2` seek to `arg`.
+    pub(crate) fn dir_ctl(&mut self, gfd: i32, op: u64, arg: i64) -> Result<i64, i64> {
+        let Some(host_fd) = fd_get(gfd) else {
+            return Err(9); // EBADF
+        };
+        if let std::collections::hash_map::Entry::Vacant(e) = self.dir_streams.entry(gfd) {
+            match host::HostDir::open_dup(host_fd) {
+                Ok(dir) => {
+                    e.insert(dir);
+                }
+                Err(err) => return Err(i64::from(err)),
+            }
+        }
+        let Some(stream) = self.dir_streams.get_mut(&gfd) else {
+            return Err(9);
+        };
+        match op {
+            0 => {
+                stream.rewind();
+                Ok(0)
+            }
+            1 => Ok(stream.tell()),
+            2 => {
+                stream.seek(arg);
+                Ok(0)
+            }
+            _ => Err(22),
+        }
     }
 
     #[must_use]

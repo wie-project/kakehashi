@@ -24,8 +24,13 @@ const F_GETFL: i32 = 3;
 const F_SETFL: i32 = 4;
 /// Darwin `F_DUPFD_CLOEXEC` (same as `F_DUPFD` + `FD_CLOEXEC`).
 const F_DUPFD_CLOEXEC: i32 = 67;
+/// Darwin `EMFILE`.
+const EMFILE: i64 = 24;
 /// Darwin `F_GETPATH` — write path of `fd` into `arg` buffer (`MAXPATHLEN`).
 const F_GETPATH: i32 = 50;
+const F_GETLK: i32 = 7;
+const F_SETLK: i32 = 8;
+const F_SETLKW: i32 = 9;
 /// Darwin `MAXPATHLEN` / `PATH_MAX` for `F_GETPATH` buffer.
 const DARWIN_MAXPATHLEN: usize = 1024;
 
@@ -48,6 +53,9 @@ const DARWIN_O_CLOEXEC: u64 = 0x0100_0000;
 const SEEK_SET: i32 = 0;
 const SEEK_CUR: i32 = 1;
 const SEEK_END: i32 = 2;
+/// Darwin `SEEK_HOLE` / `SEEK_DATA` (swapped relative to Linux).
+const DARWIN_SEEK_HOLE: i32 = 3;
+const DARWIN_SEEK_DATA: i32 = 4;
 
 /// Resolves a guest FD register value to a host `RawFd`.
 #[must_use]
@@ -297,10 +305,6 @@ fn mkdirat_p(dirfd: RawFd, rel: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn finish_open(name: &'static str, host_fd: RawFd) -> SyscallResult {
-    finish_open_maybe_thin(name, host_fd, false, None)
-}
-
 /// Like [`finish_open`], but when `thin_fat` is set (read-only file open),
 /// fat/universal Mach-O is replaced with an arm64-only view for the guest.
 ///
@@ -437,9 +441,16 @@ pub(crate) fn handle_lseek(args: SyscallArgs) -> SyscallResult {
         SEEK_SET => libc::SEEK_SET,
         SEEK_CUR => libc::SEEK_CUR,
         SEEK_END => libc::SEEK_END,
+        DARWIN_SEEK_HOLE => libc::SEEK_HOLE,
+        DARWIN_SEEK_DATA => libc::SEEK_DATA,
         _ => return SyscallResult::err(name, EINVAL),
     };
     match host::lseek_fd(h, offset, host_whence) {
+        // Character devices (`/dev/null`) keep no position on Linux; macOS
+        // reports the requested offset.
+        Ok(0) if whence == SEEK_SET && offset > 0 && host::is_char_device(h) => {
+            SyscallResult::ok(name, u64::from_ne_bytes(offset.to_ne_bytes()))
+        }
         Ok(rc) => SyscallResult::ok(name, u64::from_ne_bytes(rc.to_ne_bytes())),
         Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
@@ -505,8 +516,12 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             }
         }
         F_DUPFD | F_DUPFD_CLOEXEC => {
-            let Some(rc) = host::fcntl_set(h, libc::F_DUPFD, arg.max(0)) else {
-                return SyscallResult::err(name, EBADF);
+            if arg < 0 {
+                return SyscallResult::err(name, EINVAL);
+            }
+            let rc = match host::fcntl_dupfd(h, arg) {
+                Ok(rc) => rc,
+                Err(e) => return SyscallResult::err(name, crate::errno::host_to_darwin(e)),
             };
             if cmd == F_DUPFD_CLOEXEC {
                 let flags = host::fcntl_get(rc, libc::F_GETFD).unwrap_or(0);
@@ -514,7 +529,13 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             }
             let old = reg_as_i32(args.x0);
             let nb = process::fd_guest_nonblock(old);
-            let r = finish_open(name, rc);
+            // The new descriptor is the lowest free guest number >= `arg`.
+            let r = if let Some(gfd) = process::fd_alloc_min(rc, arg) {
+                SyscallResult::ok(name, u64::try_from(gfd).unwrap_or(0))
+            } else {
+                host::close_fd(rc);
+                SyscallResult::err(name, EMFILE)
+            };
             if !r.error
                 && let Some(gfd) = r.retval.and_then(|v| i32::try_from(v).ok())
             {
@@ -533,8 +554,11 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
                 return SyscallResult::err(name, EFAULT);
             }
             let gfd = reg_as_i32(args.x0);
-            let Some(guest_path) =
-                process::fd_guest_path(gfd).or_else(|| guest_path_for_host_fd(h))
+            // The path recorded at open may be relative; macOS reports an absolute one.
+            let recorded = process::fd_guest_path(gfd).filter(|p| p.starts_with('/'));
+            let Some(guest_path) = recorded
+                .or_else(|| guest_path_for_host_fd(h))
+                .or_else(|| process::fd_guest_path(gfd))
             else {
                 return SyscallResult::err(name, ENOENT);
             };
@@ -549,6 +573,7 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             tracing::debug!(%guest_path, "fcntl F_GETPATH");
             SyscallResult::ok(name, 0)
         }
+        F_GETLK | F_SETLK | F_SETLKW => super::fd_lock::handle_record_lock(name, h, cmd, args.x2),
         _ => {
             // Soft-success for unknown fcntl cmds (F_FULLFSYNC, F_NOCACHE, …).
             // Hard EINVAL made guests spin; macOS ignores many optional cmds.
