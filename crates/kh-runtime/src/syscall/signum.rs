@@ -91,6 +91,10 @@ pub(crate) fn host_sig_to_darwin(host: i32) -> Option<i32> {
 /// the signal number changes. A host signal with no Darwin equivalent is kept
 /// as is.
 pub(crate) fn host_wait_status_to_darwin(status: i32) -> i32 {
+    if status == 0xffff {
+        // Continued: Darwin reports a stop status carrying SIGCONT.
+        return 0x137f;
+    }
     let low = status & 0x7f;
     if low == 0 {
         return status; // exited

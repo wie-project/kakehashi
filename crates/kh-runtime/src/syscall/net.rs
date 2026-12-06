@@ -1065,6 +1065,9 @@ pub(crate) fn handle_recvmsg(args: SyscallArgs) -> SyscallResult {
 }
 
 /// Darwin `struct pollfd` matches Linux: `{ int fd; short events; short revents; }`.
+/// Largest `nfds` Darwin `poll` accepts.
+const POLL_MAX_FDS: i32 = 10_240;
+
 pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
     let name = "poll";
     let nfds = reg_as_i32(args.x1);
@@ -1072,6 +1075,9 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
         return SyscallResult::err(name, EINVAL);
     }
     let timeout = reg_as_i32(args.x2);
+    if nfds > POLL_MAX_FDS {
+        return SyscallResult::err(name, EINVAL);
+    }
     net_log(&format!("poll nfds={nfds} timeout={timeout}"));
     if nfds == 0 {
         return match host::poll(&mut [], timeout) {
@@ -1089,6 +1095,7 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
     let guest = guest_slice_mut(args.x0, bytes);
     let mut host_fds = Vec::with_capacity(n_us);
     let mut guest_fds = Vec::with_capacity(n_us);
+    let mut invalid: Vec<bool> = Vec::with_capacity(n_us);
     for i in 0..n_us {
         let off = i.saturating_mul(8);
         let gfd_bytes = guest.get(off..off.saturating_add(4)).unwrap_or(&[0; 4][..]);
@@ -1097,7 +1104,19 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
             .get(off.saturating_add(4)..off.saturating_add(6))
             .unwrap_or(&[0; 2][..]);
         let events = i16::from_le_bytes(ev_bytes.try_into().unwrap_or([0; 2]));
-        let host_fd = guest_to_host_fd(u64::from(gfd.cast_unsigned())).unwrap_or(-1);
+        let mapped = if gfd < 0 {
+            None
+        } else {
+            guest_to_host_fd(u64::from(gfd.cast_unsigned()))
+        };
+        // A descriptor that is not open reports POLLNVAL; a negative one is ignored.
+        invalid.push(gfd >= 0 && mapped.is_none());
+        // No requested events: Darwin reports nothing, the host would still say POLLHUP.
+        let host_fd = if events == 0 {
+            -1
+        } else {
+            mapped.unwrap_or(-1)
+        };
         net_log(&format!(
             "poll[{i}] gfd={gfd} hfd={host_fd} events={events:#x}"
         ));
@@ -1109,8 +1128,15 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
         });
     }
     match host::poll(&mut host_fds, timeout) {
-        Ok(n) => {
-            for (i, h) in host_fds.iter().enumerate() {
+        Ok(mut n) => {
+            for (i, h) in host_fds.iter_mut().enumerate() {
+                if invalid.get(i).copied().unwrap_or(false) {
+                    h.revents = libc::POLLNVAL;
+                    n = n.saturating_add(1);
+                } else if h.revents & libc::POLLHUP != 0 && h.events & libc::POLLIN != 0 {
+                    // Darwin reports a hung-up reader as readable too.
+                    h.revents |= libc::POLLIN;
+                }
                 let off = i.saturating_mul(8).saturating_add(6);
                 let rev = h.revents.to_le_bytes();
                 if let Some(slot) = guest.get_mut(off) {
@@ -1604,6 +1630,9 @@ pub(crate) fn handle_select(args: SyscallArgs) -> SyscallResult {
     if nfds < 0 {
         return SyscallResult::err(name, EINVAL);
     }
+    if args.x4 != 0 && !timeval_valid(args.x4) {
+        return SyscallResult::err(name, EINVAL);
+    }
     let timeout_ms = timeval_to_ms(args.x4);
     if nfds == 0 {
         return match host::poll(&mut [], timeout_ms) {
@@ -1736,6 +1765,20 @@ fn set_bit(ptr: u64, fd: i32) {
     }
 }
 
+/// Darwin rejects a negative field or microseconds of a second or more.
+fn timeval_valid(ptr: u64) -> bool {
+    if !registry_check_range(ptr, 16, false) {
+        return true;
+    }
+    let sec = i64::from_le_bytes(guest_slice(ptr, 8).try_into().unwrap_or([0; 8]));
+    let usec = i32::from_le_bytes(
+        guest_slice(ptr.wrapping_add(8), 4)
+            .try_into()
+            .unwrap_or([0; 4]),
+    );
+    sec >= 0 && (0..1_000_000).contains(&usec)
+}
+
 fn timeval_to_ms(ptr: u64) -> i32 {
     if ptr == 0 {
         return -1; // infinite
@@ -1752,6 +1795,6 @@ fn timeval_to_ms(ptr: u64) -> i32 {
     );
     let ms = sec
         .saturating_mul(1000)
-        .saturating_add(i64::from(usec).saturating_div(1000));
+        .saturating_add(i64::from(usec).saturating_add(999).saturating_div(1000));
     i32::try_from(ms).unwrap_or(i32::MAX)
 }

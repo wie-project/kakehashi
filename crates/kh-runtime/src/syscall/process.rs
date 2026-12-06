@@ -33,6 +33,8 @@ pub(crate) fn handle_fork(_args: SyscallArgs) -> SyscallResult {
             } else if pid == 0 {
                 // The child starts with no children of its own.
                 crate::process::child_pids_clear();
+                // `--expect-code` belongs to the top-level run, not to forked children.
+                crate::cpu::trap::clear_expect_code();
             }
             tracing::debug!(pid, "fork");
             SyscallResult::ok(name, u64::try_from(pid).unwrap_or(0))
@@ -54,8 +56,8 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
     let Some(options) = host_wait_options(darwin_options) else {
         return SyscallResult::err(name, EINVAL);
     };
-    match host::wait_pid(pid, options) {
-        Ok((wpid, status)) => {
+    match host::wait4_rusage(pid, options) {
+        Ok((wpid, status, rusage)) => {
             // wpid == 0 with WNOHANG: no child ready (not a reap).
             // A stop / continue report (`WUNTRACED`, `WCONTINUED`) is not a reap.
             let ended = status & 0xff != 0x7f && status != 0xffff;
@@ -69,9 +71,9 @@ pub(crate) fn handle_wait4(args: SyscallArgs) -> SyscallResult {
                     &super::signum::host_wait_status_to_darwin(status).to_ne_bytes(),
                 );
             }
-            // Soft-zero rusage if requested (guest may only check the pointer).
-            if args.x3 != 0 && registry_check_range(args.x3, 128, true) {
-                guest_write(args.x3, &[0_u8; 128]);
+            if args.x3 != 0 && registry_check_range(args.x3, 144, true) {
+                let usage = if wpid > 0 { rusage } else { [0_i64; 18] };
+                guest_write(args.x3, &super::ident::darwin_rusage(&usage));
             }
             SyscallResult::ok(name, u64::try_from(wpid).unwrap_or(0))
         }

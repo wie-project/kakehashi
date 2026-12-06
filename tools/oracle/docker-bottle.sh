@@ -17,7 +17,7 @@ docker run --rm --entrypoint bash -v "$VOL":/kh -w /app "$IMAGE" -c '
   export KAKEHASHI_CONFIG_DIR=/kh/cfg KAKEHASHI_DATA_DIR=/kh/data
   rm -rf /kh/data/bottle
   kh bottle create --path /kh/data/bottle \
-    --libsystem /app/crates/kh-runtime/resources/libSystem.B.dylib >/dev/null 2>&1
+    --libsystem /app/crates/kh-runtime/resources/libSystem.B.dylib >/dev/null 2>&1 || true
 '
 COPYFILE_DISABLE=1 tar -C / -cf - bin sbin usr/bin 2>/dev/null |
   docker run --rm -i --entrypoint tar -v "$VOL":/kh "$IMAGE" -xf - -C /kh/data/bottle 2>/dev/null

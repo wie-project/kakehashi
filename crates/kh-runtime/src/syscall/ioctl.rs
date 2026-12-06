@@ -12,6 +12,8 @@ use crate::host;
 use crate::mem::registry_check_range;
 use crate::process;
 
+const ENODEV: i64 = 19;
+
 use super::common::{
     EBADF, EFAULT, ENOTTY, SyscallArgs, SyscallResult, guest_read_i32, guest_write,
     guest_write_u32, reg_as_i32,
@@ -34,10 +36,12 @@ const D_VREPRINT: usize = 6;
 const D_VINTR: usize = 8;
 const D_VQUIT: usize = 9;
 const D_VSUSP: usize = 10;
+const D_VDSUSP: usize = 11;
 const D_VSTART: usize = 12;
 const D_VSTOP: usize = 13;
 const D_VLNEXT: usize = 14;
 const D_VDISCARD: usize = 15;
+const D_VSTATUS: usize = 18;
 const D_VMIN: usize = 16;
 const D_VTIME: usize = 17;
 
@@ -168,6 +172,10 @@ pub(crate) fn handle_ioctl(args: SyscallArgs) -> SyscallResult {
     let req = u32::try_from(args.x1 & 0xFFFF_FFFF).unwrap_or(0);
     let group = u8::try_from((req >> 8) & 0xff).unwrap_or(0);
     let num = u8::try_from(req & 0xff).unwrap_or(0);
+    // Darwin's /dev/null has no terminal ioctls and says so with ENODEV.
+    if group == b't' && host::is_dev_null(h) {
+        return SyscallResult::err(name, ENODEV);
+    }
     match (group, num) {
         (b't', 19) => ioctl_get_termios(name, h, args.x2),
         (b't', 20) => ioctl_set_termios(name, h, args.x2, libc::TCSANOW),
@@ -176,27 +184,167 @@ pub(crate) fn handle_ioctl(args: SyscallArgs) -> SyscallResult {
         (b't', 104) => ioctl_get_winsize(name, h, args.x2),
         (b't', 103) => ioctl_set_winsize(name, h, args.x2),
         (b't', 119) => ioctl_get_int(name, h, args.x2, libc::TIOCGPGRP),
-        (b't', 118) => ioctl_set_int(name, h, args.x2, libc::TIOCSPGRP),
+        (b't', 118) => {
+            let r = ioctl_set_int(name, h, args.x2, libc::TIOCSPGRP);
+            // A group that does not exist is EINVAL on Darwin (ESRCH on Linux).
+            if r.error && r.retval == Some(3) {
+                SyscallResult::err(name, 22)
+            } else {
+                r
+            }
+        }
         (b't', 94) => match host::tcdrain(h) {
             Ok(()) => SyscallResult::ok(name, 0),
             Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
         },
         (b't', 16) => ioctl_flush(name, h, args.x2),
         (b't', 115) => ioctl_get_int(name, h, args.x2, libc::TIOCOUTQ),
+        (b't', 97) => match host::tiocsctty(h, reg_as_i32(args.x2)) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        },
+        (b't', 113) => ioctl_none(name, h, host_req(libc::TIOCNOTTY)),
+        (b't', 99) => ioctl_get_sid(name, h, args.x2),
+        (b't', 111) => match host::tcflow(h, libc::TCOOFF) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        },
+        (b't', 110) => match host::tcflow(h, libc::TCOON) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        },
+        (b't', 123) => ioctl_none(name, h, host_req(libc::TIOCSBRK)),
+        (b't', 122) => ioctl_none(name, h, host_req(libc::TIOCCBRK)),
+        (b't', 13) => ioctl_none(name, h, host_req(libc::TIOCEXCL)),
+        (b't', 14) => ioctl_none(name, h, host_req(libc::TIOCNXCL)),
+        (b't', 26) => ioctl_get_int(name, h, args.x2, host_req(libc::TIOCGETD)),
+        (b't', 106) => ioctl_get_int(name, h, args.x2, host_req(libc::TIOCMGET)),
+        (b't', 112) => ioctl_set_int(name, h, args.x2, host_req(libc::TIOCPKT)),
+        (b't', 84) => ioctl_pty_grant(name, h),
+        (b't', 82) => ioctl_pty_unlock(name, h),
+        (b't', 83) => ioctl_pty_name(name, h, args.x2),
         (b'f', 127) => ioctl_get_int(name, h, args.x2, libc::FIONREAD),
         (b'f', 126) => ioctl_fionbio(name, h, args.x0, args.x2),
         (b'f', 1) => match host::fcntl_set(h, libc::F_SETFD, libc::FD_CLOEXEC) {
-            Some(_) => SyscallResult::ok(name, 0),
+            Some(_) => {
+                process::fd_set_cloexec(reg_as_i32(args.x0), true);
+                SyscallResult::ok(name, 0)
+            }
             None => SyscallResult::err(name, EBADF),
         },
         (b'f', 2) => match host::fcntl_set(h, libc::F_SETFD, 0) {
-            Some(_) => SyscallResult::ok(name, 0),
+            Some(_) => {
+                process::fd_set_cloexec(reg_as_i32(args.x0), false);
+                SyscallResult::ok(name, 0)
+            }
             None => SyscallResult::err(name, EBADF),
         },
         _ => {
             tracing::debug!(req, group, num, "ioctl ENOTTY (unmapped)");
             SyscallResult::err(name, ENOTTY)
         }
+    }
+}
+
+/// Host request code as `c_ulong` (the libc constants differ in type per host).
+fn host_req<T: TryInto<libc::c_ulong>>(v: T) -> libc::c_ulong {
+    v.try_into().unwrap_or(0)
+}
+
+/// An ioctl that takes no argument.
+fn ioctl_none(name: &'static str, h: i32, host_req: libc::c_ulong) -> SyscallResult {
+    match host::ioctl_none(h, host_req) {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
+}
+
+/// `TIOCGSID`: session of the terminal.
+fn ioctl_get_sid(name: &'static str, h: i32, buf: u64) -> SyscallResult {
+    if !registry_check_range(buf, 4, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    match host::tcgetsid(h) {
+        Ok(sid) => {
+            guest_write_u32(buf, u32::from_ne_bytes(sid.to_ne_bytes()));
+            SyscallResult::ok(name, 0)
+        }
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
+}
+
+/// termios a new pty starts with on macOS (the host's differs).
+fn macos_pty_termios() -> DarwinTermios {
+    let mut cc = [POSIX_VDISABLE; DARWIN_NCCS];
+    for (idx, v) in [
+        (D_VEOF, 0x04),
+        (D_VERASE, 0x7f),
+        (D_VWERASE, 0x17),
+        (D_VKILL, 0x15),
+        (D_VREPRINT, 0x12),
+        (D_VINTR, 0x03),
+        (D_VQUIT, 0x1c),
+        (D_VSUSP, 0x1a),
+        (D_VDSUSP, 0x19),
+        (D_VSTART, 0x11),
+        (D_VSTOP, 0x13),
+        (D_VLNEXT, 0x16),
+        (D_VDISCARD, 0x0f),
+        (D_VMIN, 0x01),
+        (D_VTIME, 0x00),
+        (D_VSTATUS, 0x14),
+    ] {
+        if let Some(slot) = cc.get_mut(idx) {
+            *slot = v;
+        }
+    }
+    DarwinTermios {
+        c_iflag: D_BRKINT | D_ICRNL | D_IXON | D_IXANY | D_IMAXBEL,
+        c_oflag: D_OPOST | D_ONLCR,
+        c_cflag: D_CS8 | D_CREAD | D_HUPCL,
+        c_lflag: D_ECHOKE | D_ECHOE | D_ECHO | D_ECHOCTL | D_ISIG | D_ICANON | D_IEXTEN,
+        c_cc: cc,
+        c_ispeed: 9600,
+        c_ospeed: 9600,
+    }
+}
+
+/// `TIOCPTYGRANT`: the host needs no grant; only check this is a pty master
+/// and give the pair the termios a macOS pty starts with.
+fn ioctl_pty_grant(name: &'static str, h: i32) -> SyscallResult {
+    if let Err(e) = host::pty_number(h) {
+        return SyscallResult::err(name, crate::errno::host_to_darwin(e));
+    }
+    let host_t = darwin_to_host_termios(&macos_pty_termios());
+    // Failure leaves the host defaults, which is still a working terminal.
+    let _ = host::tcsetattr(h, libc::TCSANOW, &host_t);
+    SyscallResult::ok(name, 0)
+}
+
+/// `TIOCPTYUNLK`.
+fn ioctl_pty_unlock(name: &'static str, h: i32) -> SyscallResult {
+    match host::pty_unlock(h) {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+    }
+}
+
+/// `TIOCPTYGNAME`: 128-byte buffer receives the slave path.
+fn ioctl_pty_name(name: &'static str, h: i32, buf: u64) -> SyscallResult {
+    if !registry_check_range(buf, 128, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    match host::pty_number(h) {
+        Ok(n) => {
+            let mut raw = [0_u8; 128];
+            let path = format!("/dev/pts/{n}");
+            if let Some(dst) = raw.get_mut(..path.len()) {
+                dst.copy_from_slice(path.as_bytes());
+            }
+            guest_write(buf, &raw);
+            SyscallResult::ok(name, 0)
+        }
+        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
     }
 }
 
@@ -457,6 +605,13 @@ fn host_to_darwin_termios(host: &libc::termios) -> DarwinTermios {
     copy_cc(host.c_cc.as_ref(), libc::VDISCARD, &mut cc, D_VDISCARD);
     copy_cc(host.c_cc.as_ref(), libc::VMIN, &mut cc, D_VMIN);
     copy_cc(host.c_cc.as_ref(), libc::VTIME, &mut cc, D_VTIME);
+    // The host has no delayed-suspend or status character; report the defaults.
+    if let Some(slot) = cc.get_mut(D_VDSUSP) {
+        *slot = 0x19;
+    }
+    if let Some(slot) = cc.get_mut(D_VSTATUS) {
+        *slot = 0x14;
+    }
     DarwinTermios {
         c_iflag: iflag,
         c_oflag: oflag,

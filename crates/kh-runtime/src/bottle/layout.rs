@@ -254,7 +254,7 @@ fn looks_like_macho_file(path: &Path) -> bool {
 
 /// Host device basenames exposed under bottle `dev/` via `Volumes/linux`.
 const DEV_HOST_NODES: &[&str] = &[
-    "null", "zero", "urandom", "random", "tty", "stdin", "stdout", "stderr",
+    "null", "zero", "urandom", "random", "tty", "stdin", "stdout", "stderr", "ptmx", "pts",
 ];
 
 /// Ensure guest `/dev/{null,zero,…}` exist as symlinks to the host devices.

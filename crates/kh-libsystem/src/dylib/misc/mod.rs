@@ -155,78 +155,174 @@ const JMP_SIGMASK: usize = 22;
 const JMP_SAVEMASK: usize = 23;
 const SIG_SETMASK: c_int = 3;
 
-macro_rules! setjmp_asm {
-    () => {
-        core::arch::naked_asm!(
-            "stp x19, x20, [x0, #0]",
-            "stp x21, x22, [x0, #16]",
-            "stp x23, x24, [x0, #32]",
-            "stp x25, x26, [x0, #48]",
-            "stp x27, x28, [x0, #64]",
-            "stp x29, x30, [x0, #80]",
-            "mov x2, sp",
-            "stp x2, x18, [x0, #96]",
-            "stp d8, d9, [x0, #112]",
-            "stp d10, d11, [x0, #128]",
-            "stp d12, d13, [x0, #144]",
-            "stp d14, d15, [x0, #160]",
-            "mov w0, #0",
-            "ret",
-        )
-    };
+/// Saves the signal mask into the jump buffer (`setjmp` semantics on Darwin).
+unsafe extern "C" fn kh_jmp_save_mask(env: *mut u64) {
+    unsafe {
+        env.add(JMP_SAVEMASK).write(1);
+        let _ = crate::dylib::libsystem_c::posix::sigprocmask(
+            SIG_SETMASK,
+            core::ptr::null(),
+            env.add(JMP_SIGMASK).cast::<c_void>(),
+        );
+    }
 }
 
-macro_rules! longjmp_asm {
-    () => {
-        core::arch::naked_asm!(
-            "ldp x19, x20, [x0, #0]",
-            "ldp x21, x22, [x0, #16]",
-            "ldp x23, x24, [x0, #32]",
-            "ldp x25, x26, [x0, #48]",
-            "ldp x27, x28, [x0, #64]",
-            "ldp x29, x30, [x0, #80]",
-            "ldp x2, x18, [x0, #96]",
-            "mov sp, x2",
-            "ldp d8, d9, [x0, #112]",
-            "ldp d10, d11, [x0, #128]",
-            "ldp d12, d13, [x0, #144]",
-            "ldp d14, d15, [x0, #160]",
-            "cmp w1, #0",
-            "csinc w0, w1, wzr, ne",
-            "ret",
-        )
-    };
+/// Restores the mask `kh_jmp_save_mask` stored, when there is one.
+unsafe extern "C" fn kh_jmp_restore_mask(env: *mut u64) {
+    unsafe {
+        if env.add(JMP_SAVEMASK).read() != 0 {
+            let _ = crate::dylib::libsystem_c::posix::sigprocmask(
+                SIG_SETMASK,
+                env.add(JMP_SIGMASK).cast::<c_void>(),
+                core::ptr::null_mut(),
+            );
+        }
+    }
 }
 
-/// C `setjmp` → nlist `_setjmp`.
+/// Registers only (no mask handling, flag slot untouched): shared by `sigsetjmp`.
+#[unsafe(naked)]
+unsafe extern "C" fn raw_setjmp(_env: *mut u64) -> c_int {
+    core::arch::naked_asm!(
+        "stp x19, x20, [x0, #0]",
+        "stp x21, x22, [x0, #16]",
+        "stp x23, x24, [x0, #32]",
+        "stp x25, x26, [x0, #48]",
+        "stp x27, x28, [x0, #64]",
+        "stp x29, x30, [x0, #80]",
+        "mov x2, sp",
+        "stp x2, x18, [x0, #96]",
+        "stp d8, d9, [x0, #112]",
+        "stp d10, d11, [x0, #128]",
+        "stp d12, d13, [x0, #144]",
+        "stp d14, d15, [x0, #160]",
+        "mov w0, #0",
+        "ret",
+    )
+}
+
+/// Counterpart of `raw_setjmp`.
+#[unsafe(naked)]
+unsafe extern "C" fn raw_longjmp(_env: *mut u64, _val: c_int) -> ! {
+    core::arch::naked_asm!(
+        "ldp x19, x20, [x0, #0]",
+        "ldp x21, x22, [x0, #16]",
+        "ldp x23, x24, [x0, #32]",
+        "ldp x25, x26, [x0, #48]",
+        "ldp x27, x28, [x0, #64]",
+        "ldp x29, x30, [x0, #80]",
+        "ldp x2, x18, [x0, #96]",
+        "mov sp, x2",
+        "ldp d8, d9, [x0, #112]",
+        "ldp d10, d11, [x0, #128]",
+        "ldp d12, d13, [x0, #144]",
+        "ldp d14, d15, [x0, #160]",
+        "cmp w1, #0",
+        "csinc w0, w1, wzr, ne",
+        "ret",
+    )
+}
+
+/// C `setjmp` → nlist `_setjmp`: also saves the signal mask, as on Darwin.
 #[unsafe(no_mangle)]
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn setjmp(_env: *mut u64) -> c_int {
-    setjmp_asm!()
+    core::arch::naked_asm!(
+        "stp x19, x20, [x0, #0]",
+        "stp x21, x22, [x0, #16]",
+        "stp x23, x24, [x0, #32]",
+        "stp x25, x26, [x0, #48]",
+        "stp x27, x28, [x0, #64]",
+        "stp x29, x30, [x0, #80]",
+        "mov x2, sp",
+        "stp x2, x18, [x0, #96]",
+        "stp d8, d9, [x0, #112]",
+        "stp d10, d11, [x0, #128]",
+        "stp d12, d13, [x0, #144]",
+        "stp d14, d15, [x0, #160]",
+        "stp x0, x30, [sp, #-16]!",
+        "bl {save}",
+        "ldp x0, x30, [sp], #16",
+        "mov w0, #0",
+        "ret",
+        save = sym kh_jmp_save_mask,
+    )
 }
 
-/// Darwin `_setjmp` → nlist `__setjmp` (same save as `setjmp`).
+/// Darwin `_setjmp` → nlist `__setjmp`: registers only, the mask is not saved.
 ///
 /// On Darwin, `export_name` is decorated with a leading `_`, so `"_setjmp"`
 /// is the C `_setjmp` nlist.
 #[unsafe(export_name = "_setjmp")]
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn darwin_under_setjmp(_env: *mut u64) -> c_int {
-    setjmp_asm!()
+    core::arch::naked_asm!(
+        "stp x19, x20, [x0, #0]",
+        "stp x21, x22, [x0, #16]",
+        "stp x23, x24, [x0, #32]",
+        "stp x25, x26, [x0, #48]",
+        "stp x27, x28, [x0, #64]",
+        "stp x29, x30, [x0, #80]",
+        "mov x2, sp",
+        "stp x2, x18, [x0, #96]",
+        "stp d8, d9, [x0, #112]",
+        "stp d10, d11, [x0, #128]",
+        "stp d12, d13, [x0, #144]",
+        "stp d14, d15, [x0, #160]",
+        "str xzr, [x0, #184]",
+        "mov w0, #0",
+        "ret",
+    )
 }
 
-/// C `longjmp` → nlist `_longjmp`. Restores the `setjmp` frame; never `ret`s here.
+/// C `longjmp` → nlist `_longjmp`: restores the mask `setjmp` saved.
 #[unsafe(no_mangle)]
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn longjmp(_env: *mut u64, _val: c_int) -> ! {
-    longjmp_asm!()
+    core::arch::naked_asm!(
+        "stp x0, x1, [sp, #-16]!",
+        "bl {restore}",
+        "ldp x0, x1, [sp], #16",
+        "ldp x19, x20, [x0, #0]",
+        "ldp x21, x22, [x0, #16]",
+        "ldp x23, x24, [x0, #32]",
+        "ldp x25, x26, [x0, #48]",
+        "ldp x27, x28, [x0, #64]",
+        "ldp x29, x30, [x0, #80]",
+        "ldp x2, x18, [x0, #96]",
+        "mov sp, x2",
+        "ldp d8, d9, [x0, #112]",
+        "ldp d10, d11, [x0, #128]",
+        "ldp d12, d13, [x0, #144]",
+        "ldp d14, d15, [x0, #160]",
+        "cmp w1, #0",
+        "csinc w0, w1, wzr, ne",
+        "ret",
+        restore = sym kh_jmp_restore_mask,
+    )
 }
 
-/// Darwin `_longjmp` → nlist `__longjmp`.
+/// Darwin `_longjmp` → nlist `__longjmp`: registers only.
 #[unsafe(export_name = "_longjmp")]
 #[unsafe(naked)]
 pub(crate) unsafe extern "C" fn darwin_under_longjmp(_env: *mut u64, _val: c_int) -> ! {
-    longjmp_asm!()
+    core::arch::naked_asm!(
+        "ldp x19, x20, [x0, #0]",
+        "ldp x21, x22, [x0, #16]",
+        "ldp x23, x24, [x0, #32]",
+        "ldp x25, x26, [x0, #48]",
+        "ldp x27, x28, [x0, #64]",
+        "ldp x29, x30, [x0, #80]",
+        "ldp x2, x18, [x0, #96]",
+        "mov sp, x2",
+        "ldp d8, d9, [x0, #112]",
+        "ldp d10, d11, [x0, #128]",
+        "ldp d12, d13, [x0, #144]",
+        "ldp d14, d15, [x0, #160]",
+        "cmp w1, #0",
+        "csinc w0, w1, wzr, ne",
+        "ret",
+    )
 }
 
 /// C `sigsetjmp` → nlist `_sigsetjmp`.
@@ -245,7 +341,7 @@ pub(crate) unsafe extern "C" fn sigsetjmp(env: *mut u64, savemask: c_int) -> c_i
                 mask_slot,
             );
         }
-        setjmp(env)
+        raw_setjmp(env)
     }
 }
 
@@ -262,7 +358,7 @@ pub(crate) unsafe extern "C" fn siglongjmp(env: *mut u64, val: c_int) -> ! {
                     core::ptr::null_mut(),
                 );
             }
-            longjmp(env, val);
+            raw_longjmp(env, val);
         }
     }
     unsafe {
@@ -494,10 +590,15 @@ pub(crate) unsafe extern "C" fn tcsetattr(
         errno::set_errno(EINVAL);
         return -1;
     }
-    let req = match optional_actions & 0x0f {
+    // `TCSASOFT` (0x10) may be or-ed in; the action itself is 0, 1 or 2.
+    let req = match optional_actions & !0x10 {
+        0 => TIOCSETA,
         TCSADRAIN => TIOCSETAW,
         TCSAFLUSH => TIOCSETAF,
-        _ => TIOCSETA,
+        _ => {
+            errno::set_errno(EINVAL);
+            return -1;
+        }
     };
     ioctl_ret(unsafe {
         sys::syscall3(
@@ -518,6 +619,10 @@ pub(crate) unsafe extern "C" fn tcdrain(fd: c_int) -> c_int {
 /// C `tcflush` → `ioctl(TIOCFLUSH)` (`TCIFLUSH`/`TCOFLUSH`/`TCIOFLUSH`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn tcflush(fd: c_int, queue_selector: c_int) -> c_int {
+    if !(1..=3).contains(&queue_selector) {
+        errno::set_errno(EINVAL);
+        return -1;
+    }
     let mut which = queue_selector;
     ioctl_ret(unsafe {
         sys::syscall3(
@@ -581,24 +686,21 @@ pub(crate) unsafe extern "C" fn cfsetspeed(termios_p: *mut c_void, speed: u64) -
     0
 }
 
-/// C `cfmakeraw` — documented POSIX/BSD raw-mode flag mask.
+/// C `cfmakeraw`: the flag masks macOS applies (recorded in `tests/golden/tty`).
+/// `c_lflag` is masked as a 32-bit value, so its upper half ends up zero.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn cfmakeraw(termios_p: *mut c_void) {
     let Some(t) = (unsafe { termios_ref(termios_p) }) else {
         return;
     };
-    t.c_iflag &= !(DARWIN_IGNBRK
-        | DARWIN_BRKINT
-        | DARWIN_PARMRK
-        | DARWIN_ISTRIP
-        | DARWIN_INLCR
-        | DARWIN_IGNCR
-        | DARWIN_ICRNL
-        | DARWIN_IXON);
+    t.c_iflag &= !0x27fe_u64;
+    t.c_iflag |= DARWIN_IGNBRK;
     t.c_oflag &= !DARWIN_OPOST;
-    t.c_lflag &= !(DARWIN_ECHO | DARWIN_ECHONL | DARWIN_ICANON | DARWIN_ISIG | DARWIN_IEXTEN);
+    t.c_lflag = (t.c_lflag & 0xffff_ffff) & !0xa040_059e_u64;
     t.c_cflag &= !(DARWIN_CSIZE | DARWIN_PARENB);
-    t.c_cflag |= DARWIN_CS8;
+    t.c_cflag |= DARWIN_CS8 | 0x0000_0800;
+    t.c_cc[16] = 1;
+    t.c_cc[17] = 0;
 }
 
 unsafe fn termios_ref<'a>(p: *mut c_void) -> Option<&'a mut DarwinTermios> {

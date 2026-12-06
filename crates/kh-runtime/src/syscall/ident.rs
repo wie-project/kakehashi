@@ -104,6 +104,13 @@ pub(crate) fn handle_getrusage(args: SyscallArgs) -> SyscallResult {
     if !registry_check_range(args.x1, 144, true) {
         return SyscallResult::err(name, EFAULT);
     }
+    guest_write(args.x1, &darwin_rusage(&r));
+    SyscallResult::ok(name, 0)
+}
+
+/// Darwin `struct rusage` (144 bytes): `timeval` is `i64` seconds + `i32`
+/// microseconds, `ru_maxrss` is in bytes.
+pub(crate) fn darwin_rusage(r: &[i64; 18]) -> [u8; 144] {
     let mut b = [0_u8; 144];
     let put = |b: &mut [u8; 144], off: usize, v: i64| {
         if let Some(d) = b.get_mut(off..off.saturating_add(8)) {
@@ -118,6 +125,5 @@ pub(crate) fn handle_getrusage(args: SyscallArgs) -> SyscallResult {
     for (i, v) in r.iter().skip(5).enumerate() {
         put(&mut b, 40usize.saturating_add(i.saturating_mul(8)), *v);
     }
-    guest_write(args.x1, &b);
-    SyscallResult::ok(name, 0)
+    b
 }

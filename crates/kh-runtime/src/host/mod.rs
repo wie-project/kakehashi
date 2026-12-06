@@ -1419,6 +1419,90 @@ pub fn ioctl_set_int(fd: RawFd, request: libc::c_ulong, value: i32) -> Result<()
     if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
+/// Host ioctl without an argument (`TIOCEXCL`, `TIOCSBRK`, …).
+pub fn ioctl_none(fd: RawFd, request: libc::c_ulong) -> Result<(), i32> {
+    // SAFETY: live fd; the request takes no argument.
+    let rc = unsafe { libc::ioctl(fd, request) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// Whether `fd` is the host `/dev/null` character device.
+#[must_use]
+pub fn is_dev_null(fd: RawFd) -> bool {
+    // SAFETY: zeroed `stat` is a valid out-parameter; `fd` may be any number.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::fstat(fd, &raw mut st) };
+    rc == 0
+        && (st.st_mode & libc::S_IFMT) == libc::S_IFCHR
+        && libc::major(st.st_rdev) == 1
+        && libc::minor(st.st_rdev) == 3
+}
+
+/// Host `TIOCSCTTY` (`steal` is the request argument).
+#[allow(clippy::useless_conversion)] // the request type differs per host
+pub fn tiocsctty(fd: RawFd, steal: i32) -> Result<(), i32> {
+    // SAFETY: live fd; the argument is an integer.
+    let rc = unsafe { libc::ioctl(fd, libc::TIOCSCTTY.into(), libc::c_int::from(steal)) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// Host `tcgetsid`.
+pub fn tcgetsid(fd: RawFd) -> Result<i32, i32> {
+    // SAFETY: live fd.
+    let rc = unsafe { libc::tcgetsid(fd) };
+    if rc >= 0 { Ok(rc) } else { Err(last_errno()) }
+}
+
+/// Host `tcflow`.
+pub fn tcflow(fd: RawFd, action: libc::c_int) -> Result<(), i32> {
+    // SAFETY: live fd; `action` is a `TC*` constant.
+    let rc = unsafe { libc::tcflow(fd, action) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// Number of the slave of a pty master (`TIOCGPTN`); `ENOTTY` for other fds.
+#[cfg(target_os = "linux")]
+pub fn pty_number(fd: RawFd) -> Result<u32, i32> {
+    let mut n: libc::c_uint = 0;
+    // SAFETY: live fd; stack `unsigned int` matches the ioctl ABI.
+    let rc = unsafe { libc::ioctl(fd, libc::TIOCGPTN, std::ptr::addr_of_mut!(n)) };
+    if rc == 0 { Ok(n) } else { Err(last_errno()) }
+}
+
+/// Number of the slave of a pty master (not available off Linux).
+#[cfg(not(target_os = "linux"))]
+pub fn pty_number(_fd: RawFd) -> Result<u32, i32> {
+    Err(libc::ENOTTY)
+}
+
+/// Unlock the slave of a pty master (`TIOCSPTLCK`).
+#[cfg(target_os = "linux")]
+pub fn pty_unlock(fd: RawFd) -> Result<(), i32> {
+    let off: libc::c_int = 0;
+    // SAFETY: live fd; stack `int` matches the ioctl ABI.
+    let rc = unsafe { libc::ioctl(fd, libc::TIOCSPTLCK, std::ptr::from_ref(&off)) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// Unlock the slave of a pty master (not available off Linux).
+#[cfg(not(target_os = "linux"))]
+pub fn pty_unlock(_fd: RawFd) -> Result<(), i32> {
+    Err(libc::ENOTTY)
+}
+
+/// Host `wait4` with resource usage of the reaped child.
+pub fn wait4_rusage(pid: i32, options: i32) -> Result<(i32, i32, [i64; 18]), i32> {
+    let mut status: libc::c_int = 0;
+    // SAFETY: zeroed `rusage` is a valid value; both outputs are stack-local.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    let rc = unsafe { libc::wait4(pid, &raw mut status, options, &raw mut ru) };
+    if rc < 0 {
+        Err(last_errno())
+    } else {
+        Ok((rc, status, rusage_array(&ru)))
+    }
+}
+
 /// Host `cfgetispeed`.
 #[must_use]
 pub fn cfgetispeed(termios: &libc::termios) -> libc::speed_t {
@@ -2141,7 +2225,11 @@ pub fn getrusage_host(who: i32) -> Result<[i64; 18], i32> {
     if r < 0 {
         return Err(last_errno());
     }
-    Ok([
+    Ok(rusage_array(&ru))
+}
+
+fn rusage_array(ru: &libc::rusage) -> [i64; 18] {
+    [
         wide(ru.ru_utime.tv_sec),
         wide(ru.ru_utime.tv_usec),
         wide(ru.ru_stime.tv_sec),
@@ -2160,5 +2248,5 @@ pub fn getrusage_host(who: i32) -> Result<[i64; 18], i32> {
         wide(ru.ru_nsignals),
         wide(ru.ru_nvcsw),
         wide(ru.ru_nivcsw),
-    ])
+    ]
 }

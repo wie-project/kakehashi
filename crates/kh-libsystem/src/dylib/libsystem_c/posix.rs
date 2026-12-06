@@ -1743,7 +1743,67 @@ pub(crate) unsafe extern "C" fn dirfd(dirp: *mut c_void) -> c_int {
 /// C `fork` → nlist `_fork` (host `fork` via runtime; parent pid / child 0).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fork() -> c_int {
-    ret_c_int(unsafe { sys::syscall0(SYS_FORK) })
+    let n = ATFORK_COUNT.load(core::sync::atomic::Ordering::Acquire);
+    for i in (0..n).rev() {
+        atfork_call(&ATFORK_PREPARE, i);
+    }
+    let pid = ret_c_int(unsafe { sys::syscall0(SYS_FORK) });
+    if pid >= 0 {
+        let table = if pid == 0 {
+            &ATFORK_CHILD
+        } else {
+            &ATFORK_PARENT
+        };
+        for i in 0..n {
+            atfork_call(table, i);
+        }
+    }
+    pid
+}
+
+const ATFORK_MAX: usize = 32;
+type AtforkTable = [core::sync::atomic::AtomicUsize; ATFORK_MAX];
+static ATFORK_PREPARE: AtforkTable =
+    [const { core::sync::atomic::AtomicUsize::new(0) }; ATFORK_MAX];
+static ATFORK_PARENT: AtforkTable = [const { core::sync::atomic::AtomicUsize::new(0) }; ATFORK_MAX];
+static ATFORK_CHILD: AtforkTable = [const { core::sync::atomic::AtomicUsize::new(0) }; ATFORK_MAX];
+static ATFORK_COUNT: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+fn atfork_call(table: &AtforkTable, i: usize) {
+    let addr = table
+        .get(i)
+        .map_or(0, |s| s.load(core::sync::atomic::Ordering::Acquire));
+    if addr != 0 {
+        // SAFETY: the address was registered through `pthread_atfork` as a
+        // `void (*)(void)` function.
+        let f: unsafe extern "C" fn() = unsafe { core::mem::transmute(addr) };
+        unsafe { f() };
+    }
+}
+
+/// C `pthread_atfork` → nlist `_pthread_atfork`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_atfork(
+    prepare: Option<unsafe extern "C" fn()>,
+    parent: Option<unsafe extern "C" fn()>,
+    child: Option<unsafe extern "C" fn()>,
+) -> c_int {
+    use core::sync::atomic::Ordering;
+    let i = ATFORK_COUNT.fetch_add(1, Ordering::AcqRel);
+    if i >= ATFORK_MAX {
+        ATFORK_COUNT.store(ATFORK_MAX, Ordering::Release);
+        return 12; // ENOMEM
+    }
+    for (table, f) in [
+        (&ATFORK_PREPARE, prepare),
+        (&ATFORK_PARENT, parent),
+        (&ATFORK_CHILD, child),
+    ] {
+        if let (Some(slot), Some(f)) = (table.get(i), f) {
+            slot.store(f as usize, Ordering::Release);
+        }
+    }
+    0
 }
 
 /// C `vfork` → nlist `_vfork` (implemented as `fork` in the translator).
@@ -2694,7 +2754,13 @@ pub(crate) unsafe extern "C" fn isatty(fd: c_int) -> c_int {
             ptr_u64(dummy.as_mut_ptr().cast()),
         )
     };
-    i32::from(apply_ret(ret) >= 0)
+    let ok = apply_ret(ret) >= 0;
+    // Darwin's isatty reports ENOTTY for everything but a bad descriptor,
+    // including /dev/null (whose raw ioctl says ENODEV).
+    if !ok && errno::get_errno() != 9 {
+        errno::set_errno(25);
+    }
+    i32::from(ok)
 }
 
 /// Impl for C `ioctl` (varargs wrapper in `ioctl_varargs.c`).
@@ -3254,15 +3320,17 @@ pub(crate) unsafe extern "C" fn psignal(sig: c_int, msg: *const c_char) {
     }
 }
 
-/// Darwin `___darwin_check_fd_set_overflow` → safe for small FD_SET uses.
+/// Darwin `___darwin_check_fd_set_overflow`: the SDK's `FD_SET`/`FD_CLR`/
+/// `FD_ISSET` only touch the set when this returns non-zero. A descriptor is
+/// usable when it is not negative and below `FD_SETSIZE`, or when the program
+/// opted into unlimited select (third argument).
 #[unsafe(export_name = "__darwin_check_fd_set_overflow")]
 pub(crate) unsafe extern "C" fn __darwin_check_fd_set_overflow(
-    _fd: c_int,
+    fd: c_int,
     _fdset: *const c_void,
-    _how: c_int,
+    unlimited: c_int,
 ) -> c_int {
-    // 0 = OK (no overflow). curl select/poll path only.
-    0
+    c_int::from(fd >= 0 && (fd < 1024 || unlimited != 0))
 }
 
 // ── Soft process environment (`getenv` / `setenv` / `unsetenv` / `environ`) ─

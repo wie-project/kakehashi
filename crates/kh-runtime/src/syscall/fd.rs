@@ -47,6 +47,7 @@ const DARWIN_O_NONBLOCK: u64 = 0x0004;
 const DARWIN_O_SYNC: u64 = 0x0080;
 const DARWIN_O_NOFOLLOW: u64 = 0x0100;
 const DARWIN_O_DIRECTORY: u64 = 0x0010_0000;
+const DARWIN_O_NOCTTY: u64 = 0x0002_0000;
 const DARWIN_O_CLOEXEC: u64 = 0x0100_0000;
 
 /// Darwin `lseek` whence.
@@ -727,6 +728,9 @@ pub(crate) fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
     }
     if raw & DARWIN_O_DIRECTORY != 0 {
         f |= libc::O_DIRECTORY;
+    }
+    if raw & DARWIN_O_NOCTTY != 0 {
+        f |= libc::O_NOCTTY;
     }
     if raw & DARWIN_O_SYNC != 0 {
         f |= libc::O_SYNC;
