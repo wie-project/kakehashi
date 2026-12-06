@@ -608,38 +608,7 @@ unsafe fn termios_ref<'a>(p: *mut c_void) -> Option<&'a mut DarwinTermios> {
     Some(unsafe { &mut *p.cast::<DarwinTermios>() })
 }
 
-/// C `ttyname` — static `/dev/tty` when `fd` is a host tty.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn ttyname(fd: c_int) -> *mut c_char {
-    if unsafe { crate::dylib::libsystem_c::posix::isatty(fd) } == 0 {
-        return core::ptr::null_mut();
-    }
-    TTYNAME.as_ptr().cast_mut().cast()
-}
-
 static TTYNAME: [u8; 9] = *b"/dev/tty\0";
-
-/// C `ttyname_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn ttyname_r(fd: c_int, buf: *mut c_char, buflen: usize) -> c_int {
-    if buf.is_null() || buflen == 0 {
-        errno::set_errno(EINVAL);
-        return EINVAL;
-    }
-    if unsafe { crate::dylib::libsystem_c::posix::isatty(fd) } == 0 {
-        errno::set_errno(ENOTTY);
-        return ENOTTY;
-    }
-    let name = b"/dev/tty\0";
-    if buflen < name.len() {
-        errno::set_errno(ERANGE_TTY);
-        return ERANGE_TTY;
-    }
-    unsafe {
-        core::ptr::copy_nonoverlapping(name.as_ptr(), buf.cast::<u8>(), name.len());
-    }
-    0
-}
 
 const ERANGE_TTY: i32 = 34;
 

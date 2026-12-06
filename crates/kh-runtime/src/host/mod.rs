@@ -2090,3 +2090,75 @@ pub fn strip_ptrauth_ia(ptr: u64) -> u64 {
         ptr
     }
 }
+
+/// Supplementary group ids (`getgroups`); at most `cap` entries are returned.
+pub fn getgroups_host(cap: usize) -> Result<Vec<u32>, i32> {
+    // SAFETY: a NULL list with size 0 only queries the count.
+    let n = unsafe { libc::getgroups(0, std::ptr::null_mut()) };
+    if n < 0 {
+        return Err(last_errno());
+    }
+    let mut list = vec![libc::gid_t::default(); usize::try_from(n).unwrap_or(0)];
+    if list.is_empty() {
+        return Ok(Vec::new());
+    }
+    // SAFETY: `list` has room for `n` ids.
+    let got = unsafe { libc::getgroups(n, list.as_mut_ptr()) };
+    if got < 0 {
+        return Err(last_errno());
+    }
+    list.truncate(usize::try_from(got).unwrap_or(0).min(cap));
+    Ok(list)
+}
+
+/// `getpgid(pid)`.
+pub fn getpgid_host(pid: i32) -> Result<i32, i32> {
+    // SAFETY: no pointers involved.
+    let r = unsafe { libc::getpgid(pid) };
+    if r < 0 { Err(last_errno()) } else { Ok(r) }
+}
+
+/// `getsid(pid)`.
+pub fn getsid_host(pid: i32) -> Result<i32, i32> {
+    // SAFETY: no pointers involved.
+    let r = unsafe { libc::getsid(pid) };
+    if r < 0 { Err(last_errno()) } else { Ok(r) }
+}
+
+/// `getrusage(who)` as `[utime_s, utime_us, stime_s, stime_us, maxrss_kb,
+/// ixrss, idrss, isrss, minflt, majflt, nswap, inblock, oublock, msgsnd,
+/// msgrcv, nsignals, nvcsw, nivcsw]`.
+/// Widens a platform-sized counter (the libc field types differ per target).
+fn wide<T: Into<i64>>(v: T) -> i64 {
+    v.into()
+}
+
+pub fn getrusage_host(who: i32) -> Result<[i64; 18], i32> {
+    // SAFETY: zeroed `rusage` is a valid out-parameter.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    // SAFETY: `ru` is a valid out-parameter.
+    let r = unsafe { libc::getrusage(who, &raw mut ru) };
+    if r < 0 {
+        return Err(last_errno());
+    }
+    Ok([
+        wide(ru.ru_utime.tv_sec),
+        wide(ru.ru_utime.tv_usec),
+        wide(ru.ru_stime.tv_sec),
+        wide(ru.ru_stime.tv_usec),
+        wide(ru.ru_maxrss),
+        wide(ru.ru_ixrss),
+        wide(ru.ru_idrss),
+        wide(ru.ru_isrss),
+        wide(ru.ru_minflt),
+        wide(ru.ru_majflt),
+        wide(ru.ru_nswap),
+        wide(ru.ru_inblock),
+        wide(ru.ru_oublock),
+        wide(ru.ru_msgsnd),
+        wide(ru.ru_msgrcv),
+        wide(ru.ru_nsignals),
+        wide(ru.ru_nvcsw),
+        wide(ru.ru_nivcsw),
+    ])
+}

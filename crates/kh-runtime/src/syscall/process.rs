@@ -861,7 +861,8 @@ pub(crate) fn handle_getpid() -> SyscallResult {
 pub(crate) fn handle_getppid() -> SyscallResult {
     // SAFETY: `getppid` is always defined and has no preconditions.
     let ppid = unsafe { libc::getppid() };
-    SyscallResult::ok("getppid", u64::try_from(ppid).unwrap_or(1))
+    // A parent of 0 (the translator running as container init) reads as init.
+    SyscallResult::ok("getppid", u64::try_from(ppid).unwrap_or(1).max(1))
 }
 
 /// `issetugid` — always 0 (not setuid in the translator).

@@ -119,23 +119,6 @@ pub(crate) unsafe extern "C" fn getentropy(buf: *mut c_void, buflen: usize) -> c
     0
 }
 
-/// C `gethostname` → `"kakehashi"`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn gethostname(name: *mut c_char, len: usize) -> c_int {
-    if name.is_null() || len == 0 {
-        errno::set_errno(EFAULT);
-        return -1;
-    }
-    let host = b"kakehashi\0";
-    let n = host.len().min(len);
-    unsafe {
-        core::ptr::copy_nonoverlapping(host.as_ptr(), name.cast::<u8>(), n);
-        // ensure NUL if truncated
-        *name.add(n.saturating_sub(1)) = 0;
-    }
-    0
-}
-
 /// C `pipe` → nlist `_pipe` (first G3 missing call).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pipe(fildes: *mut c_int) -> c_int {

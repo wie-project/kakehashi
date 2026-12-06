@@ -385,7 +385,7 @@ pub(crate) fn handle_dup(args: SyscallArgs) -> SyscallResult {
         SyscallResult::ok(name, u64::try_from(gfd).unwrap_or(0))
     } else {
         host::close_fd(new_host);
-        SyscallResult::err(name, EPERM)
+        SyscallResult::err(name, 24) // EMFILE
     }
 }
 
@@ -394,7 +394,7 @@ pub(crate) fn handle_dup2(args: SyscallArgs) -> SyscallResult {
     let name = "dup2";
     let old = reg_as_i32(args.x0);
     let new = reg_as_i32(args.x1);
-    if new < 0 {
+    if new < 0 || new >= process::nofile_limit().max(3) {
         return SyscallResult::err(name, EBADF);
     }
     let Some(host_old) = guest_to_host_fd_i32(old) else {
@@ -516,7 +516,7 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             }
         }
         F_DUPFD | F_DUPFD_CLOEXEC => {
-            if arg < 0 {
+            if arg < 0 || arg >= process::nofile_limit() {
                 return SyscallResult::err(name, EINVAL);
             }
             let rc = match host::fcntl_dupfd(h, arg) {

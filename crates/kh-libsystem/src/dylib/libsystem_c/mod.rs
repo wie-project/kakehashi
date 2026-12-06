@@ -6,6 +6,7 @@ pub(crate) mod dns_name;
 pub(crate) mod extra_path;
 pub(crate) mod fs_stats;
 pub(crate) mod fts;
+pub(crate) mod ident;
 pub(crate) mod locale;
 pub(crate) mod locale_ctype;
 pub(crate) mod locale_state;

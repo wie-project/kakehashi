@@ -28,6 +28,10 @@ const HW_PHYSMEM: i32 = 5;
 const HW_PAGESIZE: i32 = 7;
 const HW_MEMSIZE: i32 = 24;
 const HW_AVAILCPU: i32 = 25;
+const HW_PAGESIZE_NAMED: i32 = 115;
+
+/// Guest page size (Darwin arm64), independent of the host kernel.
+const GUEST_PAGESIZE: i32 = 16_384;
 
 /// Soft hostname (read-only stub; never mutated).
 const HOSTNAME: &[u8] = b"kakehashi";
@@ -96,7 +100,7 @@ fn resolve_mib(mib: &[i32]) -> Option<SysctlValue> {
         [CTL_KERN, KERN_OSTYPE] => Some(SysctlValue::String("Darwin")),
         [CTL_KERN, KERN_OSRELEASE] => Some(SysctlValue::String("24.0.0")),
         [CTL_KERN, KERN_VERSION] => Some(SysctlValue::String(
-            "Darwin Kernel Version 24.0.0: kakehashi stub",
+            "Darwin Kernel Version 24.0.0: kakehashi",
         )),
         [CTL_KERN, KERN_ARGMAX] => Some(SysctlValue::Int32(262_144)),
         [CTL_KERN, KERN_HOSTNAME] => Some(SysctlValue::Bytes(HOSTNAME.to_vec())),
@@ -104,7 +108,11 @@ fn resolve_mib(mib: &[i32]) -> Option<SysctlValue> {
         [CTL_HW, HW_MODEL] => Some(SysctlValue::String("Kakehashi")),
         [CTL_HW, HW_NCPU | HW_AVAILCPU] => Some(SysctlValue::Int32(host_ncpu())),
         [CTL_HW, HW_BYTEORDER] => Some(SysctlValue::Int32(1234)), // little-endian
-        [CTL_HW, HW_PAGESIZE] => Some(SysctlValue::Int32(host_pagesize_i32())),
+        [CTL_HW, HW_PAGESIZE] => Some(SysctlValue::Int32(GUEST_PAGESIZE)),
+        // New-style `hw.pagesize` is a 64-bit value (`sysctlnametomib` gives {6, 115}).
+        [CTL_HW, HW_PAGESIZE_NAMED] => Some(SysctlValue::UInt64(u64::from(
+            GUEST_PAGESIZE.unsigned_abs(),
+        ))),
         [CTL_HW, HW_PHYSMEM] => {
             let capped = host_memsize().min(u64::from(i32::MAX.unsigned_abs()));
             Some(SysctlValue::Int32(
@@ -121,22 +129,34 @@ fn resolve_by_name(key: &str) -> Option<SysctlValue> {
         "kern.ostype" => Some(SysctlValue::String("Darwin")),
         "kern.osrelease" => Some(SysctlValue::String("24.0.0")),
         "kern.version" => Some(SysctlValue::String(
-            "Darwin Kernel Version 24.0.0: kakehashi stub",
+            "Darwin Kernel Version 24.0.0: kakehashi",
         )),
         "kern.argmax" => Some(SysctlValue::Int32(262_144)),
         "kern.hostname" => resolve_mib(&[CTL_KERN, KERN_HOSTNAME]),
         "hw.machine" => Some(SysctlValue::String("arm64")),
         "hw.model" => Some(SysctlValue::String("Kakehashi")),
-        "hw.ncpu" | "hw.availcpu" | "hw.logicalcpu" | "hw.logicalcpu_max" | "hw.physicalcpu"
-        | "hw.physicalcpu_max" => Some(SysctlValue::Int32(host_ncpu())),
+        "hw.ncpu" | "hw.availcpu" | "hw.activecpu" | "hw.logicalcpu" | "hw.logicalcpu_max"
+        | "hw.physicalcpu" | "hw.physicalcpu_max" => Some(SysctlValue::Int32(host_ncpu())),
         "hw.byteorder" => Some(SysctlValue::Int32(1234)),
-        "hw.pagesize" => Some(SysctlValue::Int32(host_pagesize_i32())),
+        "hw.pagesize" | "hw.pagesize32" => Some(SysctlValue::UInt64(u64::from(
+            GUEST_PAGESIZE.unsigned_abs(),
+        ))),
+        "hw.cputype" => Some(SysctlValue::Int32(0x0100_000C)),
+        "hw.cpusubtype" => Some(SysctlValue::Int32(2)),
+        "kern.maxfiles" => Some(SysctlValue::Int32(245_760)),
+        "kern.maxfilesperproc" => Some(SysctlValue::Int32(122_880)),
+        "kern.maxproc" => Some(SysctlValue::Int32(4000)),
+        "kern.osversion" => Some(SysctlValue::String("24A335")),
+        "kern.osproductversion" => Some(SysctlValue::String("15.0")),
+        "kern.boottime" => Some(SysctlValue::Bytes(vec![0_u8; 16])),
         "hw.memsize" => Some(SysctlValue::UInt64(host_memsize())),
-        "hw.optional.arm64" | "hw.optional.neon" | "hw.packages" => Some(SysctlValue::Int32(1)),
-        "hw.cachelinesize" => Some(SysctlValue::Int32(64)),
-        "hw.l1dcachesize" => Some(SysctlValue::Int32(65_536)),
-        "hw.l1icachesize" => Some(SysctlValue::Int32(131_072)),
-        "hw.l2cachesize" => Some(SysctlValue::Int32(4_194_304)),
+        "hw.optional.arm64" | "hw.optional.floatingpoint" | "hw.optional.neon" | "hw.packages" => {
+            Some(SysctlValue::Int32(1))
+        }
+        "hw.cachelinesize" => Some(SysctlValue::UInt64(64)),
+        "hw.l1dcachesize" => Some(SysctlValue::UInt64(65_536)),
+        "hw.l1icachesize" => Some(SysctlValue::UInt64(131_072)),
+        "hw.l2cachesize" => Some(SysctlValue::UInt64(4_194_304)),
         _ => None,
     }
 }
@@ -184,7 +204,7 @@ fn write_sysctl_value(
         return SyscallResult::ok(name, 0);
     }
     if old_len < need {
-        write_usize(oldlenp, need);
+        write_usize(oldlenp, 0);
         return SyscallResult::err(name, ENOMEM);
     }
     if !registry_check_range(oldp, need, true) {
@@ -216,11 +236,6 @@ fn le_i32(b: &[u8]) -> i32 {
 fn host_ncpu() -> i32 {
     let n = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     i32::try_from(n).unwrap_or(1)
-}
-
-fn host_pagesize_i32() -> i32 {
-    let n = host::page_size().unwrap_or(4096);
-    i32::try_from(n).unwrap_or(4096)
 }
 
 fn host_memsize() -> u64 {

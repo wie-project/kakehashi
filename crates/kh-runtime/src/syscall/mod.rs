@@ -27,6 +27,7 @@ mod fd_lock;
 mod fs;
 mod fs_stat;
 mod helpers;
+mod ident;
 mod io;
 mod ioctl;
 mod mem_sys;
@@ -149,6 +150,12 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Fchmod) => fs::handle_fchmod(args),
         Some(BsdSyscall::Fsync) => fs::handle_fsync(args),
         Some(BsdSyscall::Flock) => fd_lock::handle_flock(args),
+        Some(BsdSyscall::Getgroups) => ident::handle_getgroups(args),
+        Some(BsdSyscall::Getrusage) => ident::handle_getrusage(args),
+        Some(BsdSyscall::Getpgid) => ident::handle_getpgid(args),
+        Some(BsdSyscall::Getrlimit) => ident::handle_getrlimit(args),
+        Some(BsdSyscall::Setrlimit) => ident::handle_setrlimit(args),
+        Some(BsdSyscall::Getsid) => ident::handle_getsid(args),
         Some(BsdSyscall::Linkat) => fs::handle_linkat(args),
         Some(BsdSyscall::Unlinkat) => fs::handle_unlinkat(args),
         Some(BsdSyscall::Readlinkat) => fs::handle_readlinkat(args),

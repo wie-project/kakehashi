@@ -28,7 +28,7 @@ use crate::kh_core::sys::{
 };
 use crate::{
     KH_HELPER_ARGV, KH_HELPER_DIRCTL, KH_HELPER_EXECUTABLE_PATH, KH_HELPER_GUEST_HOME,
-    KH_HELPER_NCPU, KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
+    KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
 };
 
 const ENOSYS: i32 = 78;
@@ -1937,21 +1937,6 @@ pub(crate) unsafe extern "C" fn getpgrp() -> c_int {
     ret_c_int(unsafe { sys::syscall0(SYS_GETPGRP) })
 }
 
-/// C `getpgid` → nlist `_getpgid` (pid 0 → self).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpgid(pid: c_int) -> c_int {
-    if pid == 0 {
-        return unsafe { getpgrp() };
-    }
-    // Soft: no full process table; treat as own group if positive pid.
-    if pid < 0 {
-        errno::set_errno(3); // ESRCH
-        return -1;
-    }
-    // Best-effort: return the pid as pgid (single-session bottle).
-    pid
-}
-
 /// Darwin `TIOCGPGRP` (`_IOR('t', 119, int)`).
 const TIOCGPGRP: u64 = 0x4004_7477;
 /// Darwin `TIOCSPGRP` (`_IOW('t', 118, int)`).
@@ -2697,28 +2682,6 @@ pub(crate) unsafe extern "C" fn getppid() -> c_int {
     }
 }
 
-/// C `getrlimit` → nlist `_getrlimit` (soft zeros).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getrlimit(_resource: c_int, rlp: *mut c_void) -> c_int {
-    if rlp.is_null() {
-        errno::set_errno(14);
-        return -1;
-    }
-    // Darwin rlimit is two u64s.
-    unsafe {
-        let p = rlp.cast::<u64>();
-        p.write(u64::MAX);
-        p.add(1).write(u64::MAX);
-    }
-    0
-}
-
-/// C `setrlimit` → nlist `_setrlimit`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setrlimit(_resource: c_int, _rlp: *const c_void) -> c_int {
-    0
-}
-
 /// C `isatty` → nlist `_isatty` (host tty via `TIOCGETA`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn isatty(fd: c_int) -> c_int {
@@ -2764,43 +2727,8 @@ pub(crate) unsafe extern "C" fn nanosleep(req: *const c_void, rem: *mut c_void) 
     ret_c_int(unsafe { sys::syscall2(SYS_NANOSLEEP, req as u64, rem as u64) })
 }
 
-/// C `getdtablesize` → nlist `_getdtablesize` (same ceiling as `_SC_OPEN_MAX`).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getdtablesize() -> c_int {
-    1024
-}
-
-/// C `sysconf` → nlist `_sysconf`.
-///
-/// Darwin name numbers (from `<unistd.h>` / XNU): `_SC_ARG_MAX=1`,
-/// `_SC_OPEN_MAX=5`, `_SC_PAGE_SIZE=29`, `_SC_NPROCESSORS_ONLN=58`, …
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn sysconf(name: c_int) -> i64 {
-    match name {
-        1 => 256 * 1024, // _SC_ARG_MAX
-        2 => 256,        // _SC_CHILD_MAX
-        3 => 100,        // _SC_CLK_TCK
-        5 => 1024,       // _SC_OPEN_MAX (must exceed guest FD numbers)
-        6 | 7 => 1,      // _SC_JOB_CONTROL / _SC_SAVED_IDS
-        8 => 200_809,    // _SC_VERSION
-        29 => 16_384,    // _SC_PAGE_SIZE (Darwin arm64 default guest page)
-        // Darwin: `_SC_NPROCESSORS_CONF=57`, `_SC_NPROCESSORS_ONLN=58`.
-        // (84 is a non-Darwin alias some guests probe.)
-        57 | 58 | 84 => {
-            let n = unsafe { sys::helper0(KH_HELPER_NCPU) };
-            if n > 0 {
-                i64::try_from(n).unwrap_or(1)
-            } else {
-                1
-            }
-        }
-        _ => {
-            errno::set_errno(EINVAL);
-            -1
-        }
-    }
-}
-
+/// `_CS_PATH`.
+const CS_PATH: c_int = 1;
 /// Darwin `_CS_DARWIN_USER_TEMP_DIR` (`unistd.h` = 65537).
 const CS_DARWIN_USER_TEMP_DIR: c_int = 65_537;
 /// Darwin `_CS_DARWIN_USER_CACHE_DIR` = 65538 (soft: same tree sibling).
@@ -2815,6 +2743,9 @@ const CS_DARWIN_USER_DIR: c_int = 65_536;
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn confstr(name: c_int, buf: *mut c_char, len: usize) -> usize {
     let val: &[u8] = match name {
+        CS_PATH => b"/usr/bin:/bin:/usr/sbin:/sbin\0",
+        // Environment-name queries with no value here.
+        2 | 3 => b"\0",
         CS_DARWIN_USER_TEMP_DIR => DARWIN_USER_TEMP_DIR,
         // Soft: cache dir next to temp (Darwin uses …/C/ vs …/T/).
         CS_DARWIN_USER_CACHE_DIR => b"/var/folders/xx/kakehashi_default_user_temp000/C/\0",
@@ -2885,46 +2816,6 @@ pub(crate) unsafe extern "C" fn sysctlbyname(
         )
     };
     ret_c_int(ret)
-}
-
-/// Darwin `struct utsname` field width on arm64.
-const UTSNAME_FIELD: usize = 256;
-
-unsafe fn write_utsname_field(dst: *mut u8, s: &[u8]) {
-    unsafe {
-        let mut i = 0_usize;
-        while i < 255 {
-            let b = s.get(i).copied().unwrap_or(0);
-            dst.add(i).write(b);
-            if b == 0 {
-                return;
-            }
-            i = i.saturating_add(1);
-        }
-        dst.add(255).write(0);
-    }
-}
-
-/// C `uname` → nlist `_uname` (fill Darwin-ish strings).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn uname(name: *mut c_void) -> c_int {
-    if name.is_null() {
-        errno::set_errno(14);
-        return -1;
-    }
-    // Darwin `struct utsname` is 5 × 256-byte fields on arm64.
-    unsafe {
-        let base = name.cast::<u8>();
-        write_utsname_field(base, b"Darwin");
-        write_utsname_field(base.add(UTSNAME_FIELD), b"kakehashi");
-        write_utsname_field(base.add(UTSNAME_FIELD.saturating_mul(2)), b"24.0.0");
-        write_utsname_field(
-            base.add(UTSNAME_FIELD.saturating_mul(3)),
-            b"Darwin Kernel Version 24.0.0",
-        );
-        write_utsname_field(base.add(UTSNAME_FIELD.saturating_mul(4)), b"arm64");
-    }
-    0
 }
 
 /// Darwin `struct sigaction` as the runtime reads it: handler, mask, flags.
@@ -4031,26 +3922,6 @@ pub(crate) unsafe extern "C" fn getegid() -> u32 {
     }
 }
 
-/// C `getgroups` → nlist `_getgroups` (primary gid only).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getgroups(gidsetsize: c_int, grouplist: *mut u32) -> c_int {
-    if gidsetsize < 0 {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    if gidsetsize == 0 {
-        return 1;
-    }
-    if grouplist.is_null() {
-        errno::set_errno(14);
-        return -1;
-    }
-    unsafe {
-        grouplist.write(getgid());
-    }
-    1
-}
-
 /// C `clock_gettime` → nlist `_clock_gettime` (BSD #266: Darwin clock ids).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn clock_gettime(clock_id: c_int, tp: *mut c_void) -> c_int {
@@ -4327,148 +4198,6 @@ pub(crate) unsafe extern "C" fn bsearch(
     core::ptr::null_mut()
 }
 
-/// C `getrusage` → nlist `_getrusage` (soft-zero Darwin `struct rusage`).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getrusage(_who: c_int, usage: *mut c_void) -> c_int {
-    if !usage.is_null() {
-        unsafe {
-            core::ptr::write_bytes(usage.cast::<u8>(), 0, 144);
-        }
-    }
-    0
-}
-
-/// C `getlogin` → nlist `_getlogin`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getlogin() -> *mut c_char {
-    static mut NAME: [u8; 10] = *b"kakehashi\0";
-    core::ptr::addr_of_mut!(NAME).cast()
-}
-
-/// Darwin `struct passwd` (arm64; public `pwd.h`, no `pw_fields` on current SDK).
-#[repr(C)]
-#[allow(clippy::struct_field_names)]
-struct Passwd {
-    pw_name: *mut c_char,
-    pw_passwd: *mut c_char,
-    pw_uid: u32,
-    pw_gid: u32,
-    pw_change: i64,
-    pw_class: *mut c_char,
-    pw_gecos: *mut c_char,
-    pw_dir: *mut c_char,
-    pw_shell: *mut c_char,
-    pw_expire: i64,
-}
-
-static mut PW_STORE: Passwd = Passwd {
-    pw_name: core::ptr::null_mut(),
-    pw_passwd: core::ptr::null_mut(),
-    pw_uid: 0,
-    pw_gid: 0,
-    pw_change: 0,
-    pw_class: core::ptr::null_mut(),
-    pw_gecos: core::ptr::null_mut(),
-    pw_dir: core::ptr::null_mut(),
-    pw_shell: core::ptr::null_mut(),
-    pw_expire: 0,
-};
-static mut PW_NAME: [u8; 64] = [0; 64];
-static mut PW_DIR: [u8; 256] = [0; 256];
-static mut PW_SHELL: [u8; 16] = *b"/bin/zsh\0\0\0\0\0\0\0\0";
-static mut PW_EMPTY: [u8; 1] = [0];
-static mut PW_PASS: [u8; 2] = *b"*\0";
-static mut PW_WALKED: bool = false;
-
-fn copy_cstr_to(dst: &mut [u8], src: *const c_char, fallback: &[u8]) {
-    dst.fill(0);
-    if src.is_null() {
-        let n = fallback.len().min(dst.len().saturating_sub(1));
-        if n > 0 {
-            dst[..n].copy_from_slice(&fallback[..n]);
-        }
-        return;
-    }
-    let n = unsafe { super::stdio::strlen(src) };
-    let n = n.min(dst.len().saturating_sub(1));
-    if n > 0 {
-        unsafe {
-            core::ptr::copy_nonoverlapping(src.cast::<u8>(), dst.as_mut_ptr(), n);
-        }
-    }
-}
-
-fn passwd_fill_store() -> *mut Passwd {
-    soft_env_seed_defaults();
-    let uid = unsafe { getuid() };
-    let gid = unsafe { getgid() };
-    let login = unsafe { getlogin() };
-    let home = unsafe { getenv(c"HOME".as_ptr()) };
-    unsafe {
-        copy_cstr_to(&mut PW_NAME, login, b"kakehashi");
-        copy_cstr_to(&mut PW_DIR, home, b"/var/root");
-        PW_STORE = Passwd {
-            pw_name: PW_NAME.as_mut_ptr().cast(),
-            pw_passwd: PW_PASS.as_mut_ptr().cast(),
-            pw_uid: uid,
-            pw_gid: gid,
-            pw_change: 0,
-            pw_class: PW_EMPTY.as_mut_ptr().cast(),
-            pw_gecos: PW_NAME.as_mut_ptr().cast(),
-            pw_dir: PW_DIR.as_mut_ptr().cast(),
-            pw_shell: PW_SHELL.as_mut_ptr().cast(),
-            pw_expire: 0,
-        };
-        core::ptr::addr_of_mut!(PW_STORE)
-    }
-}
-
-fn cstr_eq(left: *const c_char, right: *const c_char) -> bool {
-    if left.is_null() || right.is_null() {
-        return false;
-    }
-    let mut idx = 0_usize;
-    loop {
-        let lhs = unsafe { *left.add(idx) };
-        let rhs = unsafe { *right.add(idx) };
-        if lhs != rhs {
-            return false;
-        }
-        if lhs == 0 {
-            return true;
-        }
-        idx = idx.saturating_add(1);
-        if idx > 256 {
-            return false;
-        }
-    }
-}
-
-/// C `getpwuid` → nlist `_getpwuid`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpwuid(_uid: u32) -> *mut c_void {
-    passwd_fill_store().cast()
-}
-
-/// C `getpwnam` → nlist `_getpwnam`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpwnam(name: *const c_char) -> *mut c_void {
-    if name.is_null() {
-        return core::ptr::null_mut();
-    }
-    let pw = passwd_fill_store();
-    if cstr_eq(name, unsafe { (*pw).pw_name }) {
-        pw.cast()
-    } else {
-        core::ptr::null_mut()
-    }
-}
-
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getgrgid(_gid: u32) -> *mut c_void {
-    core::ptr::null_mut()
-}
-
 /// Decimal text of `id` in a static buffer (what the BSD name caches return for
 /// an id with no database entry).
 unsafe fn id_text(id: u32) -> *mut c_char {
@@ -4513,134 +4242,6 @@ pub(crate) unsafe extern "C" fn group_from_gid(gid: u32, nogroup: c_int) -> *mut
         return core::ptr::null_mut();
     }
     unsafe { id_text(gid) }
-}
-
-/// C `setpwent` → nlist `_setpwent`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setpwent() {
-    unsafe {
-        PW_WALKED = false;
-    }
-}
-
-/// C `endpwent` → nlist `_endpwent`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn endpwent() {
-    unsafe {
-        PW_WALKED = true;
-    }
-}
-
-/// C `getpwent` → nlist `_getpwent`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpwent() -> *mut c_void {
-    unsafe {
-        if PW_WALKED {
-            return core::ptr::null_mut();
-        }
-        PW_WALKED = true;
-    }
-    passwd_fill_store().cast()
-}
-
-fn passwd_copy_to(dst: *mut Passwd, buf: *mut c_char, buflen: usize) -> Result<(), c_int> {
-    if dst.is_null() || buf.is_null() {
-        return Err(EINVAL);
-    }
-    let src = passwd_fill_store();
-    let name = unsafe { (*src).pw_name };
-    let dir = unsafe { (*src).pw_dir };
-    let shell = unsafe { (*src).pw_shell };
-    let nlen = unsafe { super::stdio::strlen(name) }.saturating_add(1);
-    let dlen = unsafe { super::stdio::strlen(dir) }.saturating_add(1);
-    let slen = unsafe { super::stdio::strlen(shell) }.saturating_add(1);
-    let need = nlen
-        .saturating_add(dlen)
-        .saturating_add(slen)
-        .saturating_add(4);
-    if buflen < need {
-        return Err(34); // ERANGE
-    }
-    let mut off = 0_usize;
-    unsafe {
-        core::ptr::copy_nonoverlapping(name.cast::<u8>(), buf.add(off).cast::<u8>(), nlen);
-        let name_p = buf.add(off);
-        off = off.saturating_add(nlen);
-        core::ptr::copy_nonoverlapping(dir.cast::<u8>(), buf.add(off).cast::<u8>(), dlen);
-        let dir_p = buf.add(off);
-        off = off.saturating_add(dlen);
-        core::ptr::copy_nonoverlapping(shell.cast::<u8>(), buf.add(off).cast::<u8>(), slen);
-        let shell_p = buf.add(off);
-        off = off.saturating_add(slen);
-        buf.add(off).write(0);
-        let empty_p = buf.add(off);
-        off = off.saturating_add(1);
-        buf.add(off).write(b'*'.cast_signed());
-        buf.add(off.saturating_add(1)).write(0);
-        let pass_p = buf.add(off);
-        dst.write(Passwd {
-            pw_name: name_p,
-            pw_passwd: pass_p,
-            pw_uid: (*src).pw_uid,
-            pw_gid: (*src).pw_gid,
-            pw_change: 0,
-            pw_class: empty_p,
-            pw_gecos: name_p,
-            pw_dir: dir_p,
-            pw_shell: shell_p,
-            pw_expire: 0,
-        });
-    }
-    Ok(())
-}
-
-/// C `getpwuid_r` → nlist `_getpwuid_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpwuid_r(
-    _uid: u32,
-    pwd: *mut c_void,
-    buf: *mut c_char,
-    buflen: usize,
-    result: *mut *mut c_void,
-) -> c_int {
-    match passwd_copy_to(pwd.cast(), buf, buflen) {
-        Ok(()) => {
-            if !result.is_null() {
-                unsafe {
-                    result.write(pwd);
-                }
-            }
-            0
-        }
-        Err(e) => {
-            if !result.is_null() {
-                unsafe {
-                    result.write(core::ptr::null_mut());
-                }
-            }
-            e
-        }
-    }
-}
-
-/// C `getpwnam_r` → nlist `_getpwnam_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn getpwnam_r(
-    name: *const c_char,
-    pwd: *mut c_void,
-    buf: *mut c_char,
-    buflen: usize,
-    result: *mut *mut c_void,
-) -> c_int {
-    if name.is_null() || unsafe { getpwnam(name) }.is_null() {
-        if !result.is_null() {
-            unsafe {
-                result.write(core::ptr::null_mut());
-            }
-        }
-        return 0;
-    }
-    unsafe { getpwuid_r(0, pwd, buf, buflen, result) }
 }
 
 // ── mmap surface (OpenSSL / curl may map pages) ─────────────────────────────
@@ -5110,17 +4711,6 @@ pub(crate) unsafe extern "C" fn time(tloc: *mut i64) -> i64 {
         }
     }
     sec
-}
-
-/// C `times` → nlist `_times`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn times(buffer: *mut c_void) -> i64 {
-    if !buffer.is_null() {
-        unsafe {
-            crate::dylib::libsystem_c::stdio::bzero(buffer, 32);
-        }
-    }
-    0
 }
 
 /// C `timespec_get` → nlist `_timespec_get` (TIME_UTC = 1).
@@ -5818,31 +5408,6 @@ pub(crate) unsafe extern "C" fn getopt(
         }
         c_int::from(opt_ch)
     }
-}
-
-const PC_NAME_MAX: c_int = 4;
-const PC_PATH_MAX: c_int = 5;
-const PC_PIPE_BUF: c_int = 6;
-
-unsafe fn pathconf_value(name: c_int) -> i64 {
-    match name {
-        PC_NAME_MAX => 255,
-        PC_PATH_MAX => 1024,
-        PC_PIPE_BUF => 512,
-        _ => -1,
-    }
-}
-
-/// C `pathconf` → nlist `_pathconf`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pathconf(_path: *const c_char, name: c_int) -> i64 {
-    unsafe { pathconf_value(name) }
-}
-
-/// C `fpathconf` → nlist `_fpathconf`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn fpathconf(_fd: c_int, name: c_int) -> i64 {
-    unsafe { pathconf_value(name) }
 }
 
 /// Opaque blob for `setmode` / `getmode` (not Apple's layout).

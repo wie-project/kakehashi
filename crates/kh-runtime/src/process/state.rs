@@ -319,7 +319,8 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
         return None;
     }
     let start = usize::try_from(FD_NEXT.load(Ordering::Relaxed).max(3)).unwrap_or(3);
-    for idx in start..FD_SLOTS {
+    let limit = usize::try_from(nofile_limit()).unwrap_or(FD_SLOTS);
+    for idx in start..limit {
         if try_claim_slot(idx, host_fd) {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
@@ -334,7 +335,7 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
             return Some(gfd);
         }
     }
-    for idx in 3..start.min(FD_SLOTS) {
+    for idx in 3..start.min(limit) {
         if try_claim_slot(idx, host_fd) {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
@@ -352,7 +353,8 @@ pub fn fd_alloc_min(host_fd: RawFd, min: i32) -> Option<i32> {
         return None;
     }
     let start = usize::try_from(min.max(3)).unwrap_or(3);
-    for idx in start..FD_SLOTS {
+    let limit = usize::try_from(nofile_limit()).unwrap_or(FD_SLOTS);
+    for idx in start..limit {
         if try_claim_slot(idx, host_fd) {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
@@ -995,6 +997,54 @@ pub(crate) fn test_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
     LOCK.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Darwin `RLIM_INFINITY`.
+pub const RLIM_INFINITY: u64 = 0x7fff_ffff_ffff_ffff;
+/// Darwin resource numbers (`RLIMIT_CPU` … `RLIMIT_NOFILE`).
+const RLIM_COUNT: usize = 9;
+const RLIM_NOFILE: usize = 8;
+
+/// Emulated `(soft, hard)` limits, macOS defaults. A forked child inherits the
+/// table with the process image; `exec` starts from the defaults again.
+static RLIMITS: [[AtomicU64; 2]; RLIM_COUNT] = [
+    [AtomicU64::new(RLIM_INFINITY), AtomicU64::new(RLIM_INFINITY)], // CPU
+    [AtomicU64::new(RLIM_INFINITY), AtomicU64::new(RLIM_INFINITY)], // FSIZE
+    [AtomicU64::new(RLIM_INFINITY), AtomicU64::new(RLIM_INFINITY)], // DATA
+    [AtomicU64::new(8_388_608), AtomicU64::new(67_104_768)],        // STACK
+    [AtomicU64::new(0), AtomicU64::new(RLIM_INFINITY)],             // CORE
+    [AtomicU64::new(RLIM_INFINITY), AtomicU64::new(RLIM_INFINITY)], // RSS
+    [AtomicU64::new(RLIM_INFINITY), AtomicU64::new(RLIM_INFINITY)], // MEMLOCK
+    [AtomicU64::new(2666), AtomicU64::new(4000)],                   // NPROC
+    [AtomicU64::new(256), AtomicU64::new(RLIM_INFINITY)],           // NOFILE
+];
+
+/// `(soft, hard)` of Darwin resource `res`, if valid.
+#[must_use]
+pub fn rlimit_get(res: i32) -> Option<(u64, u64)> {
+    let pair = RLIMITS.get(usize::try_from(res).ok()?)?;
+    let [soft, hard] = pair;
+    Some((soft.load(Ordering::Acquire), hard.load(Ordering::Acquire)))
+}
+
+/// Stores `(soft, hard)` for Darwin resource `res`; false when `res` is invalid.
+pub fn rlimit_set(res: i32, soft: u64, hard: u64) -> bool {
+    let Some(pair) = usize::try_from(res).ok().and_then(|i| RLIMITS.get(i)) else {
+        return false;
+    };
+    let [s, h] = pair;
+    s.store(soft, Ordering::Release);
+    h.store(hard, Ordering::Release);
+    true
+}
+
+/// Soft `RLIMIT_NOFILE`: guest descriptors must stay below it.
+#[must_use]
+pub fn nofile_limit() -> i32 {
+    let soft = RLIMITS
+        .get(RLIM_NOFILE)
+        .map_or(RLIM_INFINITY, |p| p[0].load(Ordering::Acquire));
+    i32::try_from(soft.min(u64::try_from(FD_SLOTS).unwrap_or(1024))).unwrap_or(i32::MAX)
 }
 
 #[cfg(test)]
