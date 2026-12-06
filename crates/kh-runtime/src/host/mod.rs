@@ -1649,11 +1649,16 @@ pub fn stat_at(
         if nofollow {
             flags |= libc::AT_SYMLINK_NOFOLLOW;
         }
-        let _ = empty_path;
         // SAFETY: zeroed `stat` is a valid output buffer; arguments are valid.
         unsafe {
             let mut st: libc::stat = std::mem::zeroed();
-            if libc::fstatat(dirfd, path.as_ptr(), std::ptr::addr_of_mut!(st), flags) != 0 {
+            // No AT_EMPTY_PATH off Linux: an empty path means "the fd itself".
+            let rc = if empty_path && path.to_bytes().is_empty() {
+                libc::fstat(dirfd, std::ptr::addr_of_mut!(st))
+            } else {
+                libc::fstatat(dirfd, path.as_ptr(), std::ptr::addr_of_mut!(st), flags)
+            };
+            if rc != 0 {
                 return Err(last_errno());
             }
             let split = |d: libc::dev_t| {
