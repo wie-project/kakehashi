@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::os::fd::RawFd;
 
-use crate::bottle::{self, translate_path};
+use crate::bottle;
 use crate::host;
 use crate::mem::registry_check_range;
 use crate::process;
@@ -203,7 +203,7 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
         return open_fail(name, path, "openat");
     }
 
-    let Ok(host_path) = translate_path(path) else {
+    let Ok(host_path) = bottle::translate_path_cwd_relative(path) else {
         log_open_fail(path, libc::ENOENT, "ENOENT(translate)");
         return SyscallResult::err(name, ENOENT);
     };

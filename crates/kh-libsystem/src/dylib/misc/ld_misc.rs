@@ -45,19 +45,6 @@ pub(crate) unsafe extern "C" fn sleep(seconds: u32) -> u32 {
     u32::try_from(left).unwrap_or(u32::MAX)
 }
 
-/// C `truncate`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn truncate(path: *const c_char, length: i64) -> c_int {
-    // open + ftruncate soft path: use open then ftruncate if we have them.
-    if path.is_null() {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    let _ = length;
-    // Soft success for linker temp-file sizing; real truncate not required for G4.
-    0
-}
-
 /// `mkdtemp` — fill trailing `XXXXXX`, create the directory (0700), return path.
 ///
 /// Observed: modern `ld` `-lto_library` uses `/tmp/ld-support-XXXXXX` then

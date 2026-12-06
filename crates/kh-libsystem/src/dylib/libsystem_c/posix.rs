@@ -26,7 +26,6 @@ use crate::kh_core::sys::{
     SYS_SIGSUSPEND, SYS_SIGWAIT, SYS_STAT64, SYS_SYMLINK, SYS_SYSCTL, SYS_SYSCTLBYNAME, SYS_UNLINK,
     SYS_VFORK, SYS_WAIT4, SYS_WRITE,
 };
-use crate::kh_core::trace;
 use crate::{
     KH_HELPER_ARGV, KH_HELPER_EXECUTABLE_PATH, KH_HELPER_GUEST_HOME, KH_HELPER_NCPU,
     KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
@@ -79,13 +78,6 @@ fn ret_i64(ret: isize) -> i64 {
     } else {
         i64::try_from(r).unwrap_or(-1)
     }
-}
-
-#[inline]
-fn not_impl(name: &[u8]) -> c_int {
-    trace::note(name);
-    errno::set_errno(ENOSYS);
-    -1
 }
 
 #[inline]
@@ -668,6 +660,17 @@ pub(crate) unsafe extern "C" fn ftruncate(fd: c_int, length: i64) -> c_int {
     ret_c_int(ret)
 }
 
+/// C `truncate` → nlist `_truncate` (BSD #200).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn truncate(path: *const c_char, length: i64) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe { sys::syscall2(200, ptr_u64(path.cast()), length.cast_unsigned()) };
+    ret_c_int(ret)
+}
+
 /// C `fsync` → nlist `_fsync`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fsync(fd: c_int) -> c_int {
@@ -688,11 +691,30 @@ pub(crate) unsafe extern "C" fn unlink(path: *const c_char) -> c_int {
     ret_c_int(ret)
 }
 
-/// C `remove` → nlist `_remove` (file unlink; directories may need rmdir).
+const EPERM: c_int = 1;
+const ENOTDIR: c_int = 20;
+
+/// C `remove` → nlist `_remove`: `unlink`, falling back to `rmdir` for a
+/// directory (the kernel reports `EPERM` for `unlink` on a directory).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn remove(path: *const c_char) -> c_int {
-    // SAFETY: same contract as unlink.
-    unsafe { unlink(path) }
+    // SAFETY: same contract as unlink / rmdir.
+    unsafe {
+        if unlink(path) == 0 {
+            return 0;
+        }
+        if errno::get_errno() != EPERM {
+            return -1;
+        }
+        if rmdir(path) == 0 {
+            return 0;
+        }
+        // Not a directory after all: keep the original `unlink` failure.
+        if errno::get_errno() == ENOTDIR {
+            errno::set_errno(EPERM);
+        }
+        -1
+    }
 }
 
 /// C `rename` → nlist `_rename`.
@@ -754,7 +776,7 @@ pub(crate) unsafe extern "C" fn getcwd(buf: *mut c_char, size: usize) -> *mut c_
     // Darwin: `buf == NULL` allocates (as if by malloc). `size == 0` with a
     // non-null buf is EINVAL; with a null buf, pick a PATH_MAX-class buffer.
     let (out, cap, allocated) = if buf.is_null() {
-        let cap = if size == 0 { 1024 } else { size };
+        let cap = size.max(1024);
         let p = unsafe { malloc(cap) }.cast::<c_char>();
         if p.is_null() {
             errno::set_errno(ENOMEM);
@@ -811,31 +833,147 @@ pub(crate) unsafe extern "C" fn fchmod(fd: c_int, mode: c_int) -> c_int {
     ret_c_int(ret)
 }
 
-/// C `fchmodat` → nlist `_fchmodat` (`chmod` after `fts_*`).
+/// C `fchmodat` → nlist `_fchmodat`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fchmodat(
     fd: c_int,
     path: *const c_char,
     mode: c_int,
-    _flag: c_int,
+    flag: c_int,
 ) -> c_int {
     if path.is_null() {
         errno::set_errno(14);
         return -1;
     }
-    let ofd = unsafe { kh_openat_impl(fd, path, 0, 0) };
-    if ofd < 0 {
-        return -1;
-    }
-    let rc = unsafe { fchmod(ofd, mode) };
-    let _ = unsafe { close(ofd) };
-    rc
+    let ret = unsafe {
+        sys::syscall4(
+            467,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            u64::from(mode.cast_unsigned()),
+            u64::from(flag.cast_unsigned()),
+        )
+    };
+    ret_c_int(ret)
 }
 
-/// C `chown` → nlist `_chown`.
+/// C `chown` → nlist `_chown` (BSD #16; `-1` leaves an id unchanged).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn chown(_path: *const c_char, _uid: u32, _gid: u32) -> c_int {
-    not_impl(b"[kh-libsystem] chown ENOSYS\n")
+pub(crate) unsafe extern "C" fn chown(path: *const c_char, uid: u32, gid: u32) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe { sys::syscall3(16, ptr_u64(path.cast()), u64::from(uid), u64::from(gid)) };
+    ret_c_int(ret)
+}
+
+/// C `lchown` → nlist `_lchown` (BSD #364).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn lchown(path: *const c_char, uid: u32, gid: u32) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe { sys::syscall3(364, ptr_u64(path.cast()), u64::from(uid), u64::from(gid)) };
+    ret_c_int(ret)
+}
+
+/// C `fchown` → nlist `_fchown` (BSD #123).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fchown(fd: c_int, uid: u32, gid: u32) -> c_int {
+    let ret = unsafe {
+        sys::syscall3(
+            123,
+            u64::from(fd.cast_unsigned()),
+            u64::from(uid),
+            u64::from(gid),
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `fchownat` → nlist `_fchownat` (BSD #468).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fchownat(
+    fd: c_int,
+    path: *const c_char,
+    uid: u32,
+    gid: u32,
+    flag: c_int,
+) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall6(
+            468,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            u64::from(uid),
+            u64::from(gid),
+            u64::from(flag.cast_unsigned()),
+            0,
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `fchdir` → nlist `_fchdir` (BSD #13).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fchdir(fd: c_int) -> c_int {
+    let ret = unsafe { sys::syscall1(13, u64::from(fd.cast_unsigned())) };
+    ret_c_int(ret)
+}
+
+/// C `chflags` → nlist `_chflags`: Darwin file flags have no host
+/// equivalent; clearing them (0) is a successful no-op, anything else is
+/// refused with `ENOTSUP`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn chflags(path: *const c_char, flags: u32) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let mut st = [0_u8; 144];
+    if unsafe {
+        sys::syscall2(
+            SYS_STAT64,
+            ptr_u64(path.cast()),
+            ptr_u64(st.as_mut_ptr().cast()),
+        )
+    } < 0
+    {
+        return -1;
+    }
+    flags_result(flags)
+}
+
+/// C `fchflags` → nlist `_fchflags` (see `chflags`).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fchflags(fd: c_int, flags: u32) -> c_int {
+    let mut st = [0_u8; 144];
+    if unsafe {
+        sys::syscall2(
+            SYS_FSTAT64,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(st.as_mut_ptr().cast()),
+        )
+    } < 0
+    {
+        return -1;
+    }
+    flags_result(flags)
+}
+
+fn flags_result(flags: u32) -> c_int {
+    if flags == 0 {
+        0
+    } else {
+        errno::set_errno(45);
+        -1
+    }
 }
 
 /// C `link` → nlist `_link` (hard link: `path` → existing, `link` → new name).
@@ -882,53 +1020,92 @@ pub(crate) unsafe extern "C" fn readlink(
     ret_ssize(ret)
 }
 
-/// C `umask` → nlist `_umask` (returns previous fixed mask).
+/// C `umask` → nlist `_umask` (BSD #60; returns the previous mask).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn umask(cmask: c_int) -> c_int {
-    static mut PREV: c_int = 0o022;
-    unsafe {
-        let old = PREV;
-        PREV = cmask & 0o777;
-        old
-    }
+    let ret = unsafe { sys::syscall1(60, u64::from(cmask.cast_unsigned() & 0o7777)) };
+    ret_c_int(ret)
 }
 
-/// C `utime` → nlist `_utime` (soft success; Apple `git add` index refresh).
-///
-/// Older libc API (`struct utimbuf *`); siblings `utimes` / `utimensat` already
-/// soft-succeed. Without this export, dyld binds a missing trampoline → exit 127.
+/// C `utime` → nlist `_utime` (`struct utimbuf { actime; modtime }`).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn utime(_path: *const c_char, _times: *const c_void) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn utime(path: *const c_char, times: *const i64) -> c_int {
+    if times.is_null() {
+        return unsafe { utimes(path, core::ptr::null()) };
+    }
+    // SAFETY: caller passes a valid `struct utimbuf`.
+    let tv: [i64; 4] = unsafe { [*times, 0, *times.add(1), 0] };
+    unsafe { utimes(path, tv.as_ptr().cast()) }
 }
 
-/// C `utimensat` → nlist `_utimensat` (soft success; mtime not applied).
+/// C `utimes` → nlist `_utimes` (BSD #138; `struct timeval[2]` or NULL).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn utimes(path: *const c_char, times: *const c_void) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe { sys::syscall2(138, ptr_u64(path.cast()), ptr_u64(times.cast())) };
+    ret_c_int(ret)
+}
+
+/// C `futimes` → nlist `_futimes` (BSD #139).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn futimes(fd: c_int, times: *const c_void) -> c_int {
+    let ret = unsafe { sys::syscall2(139, u64::from(fd.cast_unsigned()), ptr_u64(times.cast())) };
+    ret_c_int(ret)
+}
+
+/// C `utimensat` → nlist `_utimensat` (BSD #540).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn utimensat(
-    _fd: c_int,
-    _path: *const c_char,
-    _times: *const c_void,
-    _flag: c_int,
+    fd: c_int,
+    path: *const c_char,
+    times: *const c_void,
+    flag: c_int,
 ) -> c_int {
-    0
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall4(
+            540,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            ptr_u64(times.cast()),
+            u64::from(flag.cast_unsigned()),
+        )
+    };
+    ret_c_int(ret)
 }
 
-/// C `utimes` → nlist `_utimes` (soft success; curl `-R` / `--remote-time`).
+/// C `futimens` → nlist `_futimens` (BSD #541).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn utimes(_path: *const c_char, _times: *const c_void) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn futimens(fd: c_int, times: *const c_void) -> c_int {
+    let ret = unsafe { sys::syscall2(541, u64::from(fd.cast_unsigned()), ptr_u64(times.cast())) };
+    ret_c_int(ret)
 }
 
-/// C `futimes` → nlist `_futimes` (soft success).
+/// C `lutimes` → nlist `_lutimes`: like `utimes` on the link itself.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn futimes(_fd: c_int, _times: *const c_void) -> c_int {
-    0
-}
-
-/// C `lutimes` → nlist `_lutimes` (soft success).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn lutimes(_path: *const c_char, _times: *const c_void) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn lutimes(path: *const c_char, times: *const i64) -> c_int {
+    const AT_FDCWD: c_int = -2;
+    const AT_SYMLINK_NOFOLLOW: c_int = 0x20;
+    if times.is_null() {
+        return unsafe { utimensat(AT_FDCWD, path, core::ptr::null(), AT_SYMLINK_NOFOLLOW) };
+    }
+    // `struct timeval` is {sec: i64, usec: i32 (+ padding)}; widen to timespec.
+    // SAFETY: caller passes two valid `struct timeval`.
+    let ts: [i64; 4] = unsafe {
+        [
+            *times,
+            i64::from(*times.add(1).cast::<i32>()) * 1000,
+            *times.add(2),
+            i64::from(*times.add(3).cast::<i32>()) * 1000,
+        ]
+    };
+    unsafe { utimensat(AT_FDCWD, path, ts.as_ptr().cast(), AT_SYMLINK_NOFOLLOW) }
 }
 
 /// C `fsetxattr` → nlist `_fsetxattr` (soft success; curl `--xattr`).

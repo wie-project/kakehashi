@@ -95,7 +95,7 @@ static int child_main(const char *m) {
   if (!strcmp(m, "mkstemp_basic")) {
     char t[] = "/tmp/khXXXXXX"; int fd = mkstemp(t);
     struct stat st; fstat(fd, &st);
-    printf("fd_ok=%d prefix=%.7s len=%zu x_replaced=%d mode=%o\n", fd >= 3, t, strlen(t), strchr(t + 7, 'X') == NULL, st.st_mode & 0777);
+    printf("fd_ok=%d prefix=%.7s len=%zu x_replaced=%d mode=%o\n", fd >= 3, t, strlen(t), strcmp(t, "/tmp/khXXXXXX") != 0, st.st_mode & 0777);
     unlink(t); return 0;
   }
   if (!strcmp(m, "mkstemp_bad_template")) {

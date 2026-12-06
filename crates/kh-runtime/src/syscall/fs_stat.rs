@@ -24,18 +24,18 @@ const STATFS_SIZE: usize = 2168;
 const DARWIN_PATH_MAX: usize = 1024;
 const ENAMETOOLONG: i64 = 63;
 /// Darwin `AT_FDCWD`.
-const DARWIN_AT_FDCWD: i32 = -2;
+pub(super) const DARWIN_AT_FDCWD: i32 = -2;
 /// Darwin `AT_EACCESS`.
 const DARWIN_AT_EACCESS: i32 = 0x0010;
 /// Darwin `AT_SYMLINK_NOFOLLOW`.
-const DARWIN_AT_SYMLINK_NOFOLLOW: i32 = 0x0020;
+pub(super) const DARWIN_AT_SYMLINK_NOFOLLOW: i32 = 0x0020;
 
-fn host_err(name: &'static str, errno: i32) -> SyscallResult {
+pub(super) fn host_err(name: &'static str, errno: i32) -> SyscallResult {
     SyscallResult::err(name, crate::errno::host_to_darwin(errno))
 }
 
 /// Resolves a guest path to a host directory descriptor and relative path.
-fn resolve(path: &str) -> Result<(RawFd, CString), i64> {
+pub(super) fn resolve(path: &str) -> Result<(RawFd, CString), i64> {
     if path.is_empty() {
         return Err(ENOENT);
     }
@@ -56,6 +56,34 @@ fn resolve(path: &str) -> Result<(RawFd, CString), i64> {
     CString::new(bytes)
         .map(|c| (libc::AT_FDCWD, c))
         .map_err(|_| EFAULT)
+}
+
+/// Resolves the `(dirfd, path)` pair of an `*at` call: `AT_FDCWD` and absolute
+/// paths go through the bottle mapping, everything else is relative to a guest
+/// directory descriptor.
+pub(super) fn at_target(
+    name: &'static str,
+    dirfd_reg: u64,
+    path_va: u64,
+) -> Result<(RawFd, CString), SyscallResult> {
+    if !registry_check_range(path_va, 1, false) {
+        return Err(SyscallResult::err(name, EFAULT));
+    }
+    let Some(path) = bottle::read_c_string(path_va, 4096) else {
+        return Err(SyscallResult::err(name, EFAULT));
+    };
+    if reg_as_i32(dirfd_reg) == DARWIN_AT_FDCWD || path.starts_with('/') {
+        return resolve(&path).map_err(|e| SyscallResult::err(name, e));
+    }
+    if path.is_empty() {
+        return Err(SyscallResult::err(name, ENOENT));
+    }
+    let Some(host_dir) = guest_to_host_fd(dirfd_reg) else {
+        return Err(SyscallResult::err(name, EBADF));
+    };
+    CString::new(path)
+        .map(|c| (host_dir, c))
+        .map_err(|_| SyscallResult::err(name, EFAULT))
 }
 
 /// Reads the guest path at `va`, resolves it and runs `op`, retrying once with

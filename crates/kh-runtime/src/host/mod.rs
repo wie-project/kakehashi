@@ -1112,26 +1112,182 @@ pub fn fstat_fd(fd: RawFd) -> Option<libc::stat> {
     if rc == 0 { Some(st) } else { None }
 }
 
-/// `ftruncate(fd, length)`.
-pub fn ftruncate_fd(fd: RawFd, length: i64) -> Option<()> {
-    // SAFETY: live fd.
+/// `ftruncate(fd, length)`; returns the host `errno` on failure.
+pub fn ftruncate_fd(fd: RawFd, length: i64) -> Result<(), i32> {
+    // SAFETY: plain syscall on a descriptor value.
     let rc = unsafe { libc::ftruncate(fd, length) };
-    if rc == 0 { Some(()) } else { None }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
-/// `fchmod(fd, mode)` — needed so guest `ld` can mark products executable.
-pub fn fchmod_fd(fd: RawFd, mode: u32) -> Option<()> {
-    let mode = libc::mode_t::try_from(mode).unwrap_or(0);
-    // SAFETY: live fd; mode is Darwin permission bits (subset of POSIX).
+/// `fchmod(fd, mode)`; returns the host `errno` on failure.
+pub fn fchmod_fd(fd: RawFd, mode: u32) -> Result<(), i32> {
+    let mode = libc::mode_t::try_from(mode & 0o7777).unwrap_or(0);
+    // SAFETY: plain syscall on a descriptor value.
     let rc = unsafe { libc::fchmod(fd, mode) };
-    if rc == 0 { Some(()) } else { None }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 
-/// `fsync(fd)`.
-pub fn fsync_fd(fd: RawFd) -> Option<()> {
-    // SAFETY: live fd.
+/// `fsync(fd)`; returns the host `errno` on failure.
+pub fn fsync_fd(fd: RawFd) -> Result<(), i32> {
+    // SAFETY: plain syscall on a descriptor value.
     let rc = unsafe { libc::fsync(fd) };
-    if rc == 0 { Some(()) } else { None }
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+fn zero_or_errno(rc: libc::c_int) -> Result<(), i32> {
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// `unlinkat(dirfd, path, 0)` or, with `dir`, `unlinkat(.., AT_REMOVEDIR)`.
+pub fn unlinkat(dirfd: RawFd, path: &std::ffi::CStr, dir: bool) -> Result<(), i32> {
+    let flags = if dir { libc::AT_REMOVEDIR } else { 0 };
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    zero_or_errno(unsafe { libc::unlinkat(dirfd, path.as_ptr(), flags) })
+}
+
+/// `mkdirat(dirfd, path, mode)`.
+pub fn mkdirat_errno(dirfd: RawFd, path: &std::ffi::CStr, mode: u32) -> Result<(), i32> {
+    let mode = libc::mode_t::try_from(mode & 0o7777).unwrap_or(0o777);
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    zero_or_errno(unsafe { libc::mkdirat(dirfd, path.as_ptr(), mode) })
+}
+
+/// `renameat(from_fd, from, to_fd, to)`.
+pub fn renameat(
+    from_fd: RawFd,
+    from: &std::ffi::CStr,
+    to_fd: RawFd,
+    to: &std::ffi::CStr,
+) -> Result<(), i32> {
+    // SAFETY: valid C strings and descriptors for the duration of the call.
+    zero_or_errno(unsafe { libc::renameat(from_fd, from.as_ptr(), to_fd, to.as_ptr()) })
+}
+
+/// `readlinkat(dirfd, path, buf)`; a zero-length buffer still reports errors.
+pub fn readlinkat(dirfd: RawFd, path: &std::ffi::CStr, count: usize) -> Result<Vec<u8>, i32> {
+    let mut buf = vec![0_u8; count.max(1)];
+    // SAFETY: valid C string; buffer writable for `buf.len()` bytes.
+    let n = unsafe { libc::readlinkat(dirfd, path.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
+    if n < 0 {
+        return Err(last_errno());
+    }
+    buf.truncate(usize::try_from(n).unwrap_or(0).min(count));
+    Ok(buf)
+}
+
+/// `linkat(from_fd, from, to_fd, to, 0)` (hard link, no symlink following).
+pub fn linkat(
+    from_fd: RawFd,
+    from: &std::ffi::CStr,
+    to_fd: RawFd,
+    to: &std::ffi::CStr,
+) -> Result<(), i32> {
+    // SAFETY: valid C strings and descriptors for the duration of the call.
+    zero_or_errno(unsafe { libc::linkat(from_fd, from.as_ptr(), to_fd, to.as_ptr(), 0) })
+}
+
+/// `symlinkat(target, dirfd, path)`.
+pub fn symlinkat(target: &std::ffi::CStr, dirfd: RawFd, path: &std::ffi::CStr) -> Result<(), i32> {
+    // SAFETY: valid C strings and descriptor for the duration of the call.
+    zero_or_errno(unsafe { libc::symlinkat(target.as_ptr(), dirfd, path.as_ptr()) })
+}
+
+/// `truncate` through an `openat` so the path may be dirfd-relative.
+pub fn truncate_at(dirfd: RawFd, path: &std::ffi::CStr, length: i64) -> Result<(), i32> {
+    // SAFETY: valid C string and descriptor; the fd opened here is closed below.
+    let fd = unsafe { libc::openat(dirfd, path.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+    if fd < 0 {
+        return Err(last_errno());
+    }
+    let r = ftruncate_fd(fd, length);
+    // SAFETY: `fd` was opened above and is closed exactly once.
+    unsafe { libc::close(fd) };
+    r
+}
+
+/// `fchownat(dirfd, path, uid, gid, flags)`; `u32::MAX` leaves an id unchanged.
+pub fn fchownat_path(
+    dirfd: RawFd,
+    path: &std::ffi::CStr,
+    uid: u32,
+    gid: u32,
+    nofollow: bool,
+) -> Result<(), i32> {
+    let flags = if nofollow {
+        libc::AT_SYMLINK_NOFOLLOW
+    } else {
+        0
+    };
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    zero_or_errno(unsafe { libc::fchownat(dirfd, path.as_ptr(), uid, gid, flags) })
+}
+
+/// `fchown(fd, uid, gid)`.
+pub fn fchown_fd(fd: RawFd, uid: u32, gid: u32) -> Result<(), i32> {
+    // SAFETY: plain syscall on a descriptor value.
+    zero_or_errno(unsafe { libc::fchown(fd, uid, gid) })
+}
+
+/// `fchdir(fd)`.
+pub fn fchdir_fd(fd: RawFd) -> Result<(), i32> {
+    // SAFETY: plain syscall on a descriptor value.
+    zero_or_errno(unsafe { libc::fchdir(fd) })
+}
+
+/// `chdir` to a directory given as `dirfd` + relative path.
+pub fn chdir_at(dirfd: RawFd, path: &std::ffi::CStr) -> Result<(), i32> {
+    // SAFETY: valid C string and descriptor; the fd opened here is closed below.
+    let fd = unsafe {
+        libc::openat(
+            dirfd,
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(last_errno());
+    }
+    let r = fchdir_fd(fd);
+    // SAFETY: `fd` was opened above and is closed exactly once.
+    unsafe { libc::close(fd) };
+    r
+}
+
+/// Sets the process umask and returns the previous one.
+#[must_use]
+#[allow(clippy::useless_conversion)] // `mode_t` is `u16` on macOS, `u32` on Linux
+pub fn set_umask(mask: u32) -> u32 {
+    let mask = libc::mode_t::try_from(mask & 0o777).unwrap_or(0o022);
+    // SAFETY: `umask` cannot fail.
+    let old = unsafe { libc::umask(mask) };
+    u32::from(old)
+}
+
+/// Host `timespec` pair for `utimensat`; `None` means "set both to now".
+pub type HostTimes = Option<[libc::timespec; 2]>;
+
+/// `utimensat(dirfd, path, times, flags)`.
+pub fn utimensat_path(
+    dirfd: RawFd,
+    path: &std::ffi::CStr,
+    times: &HostTimes,
+    nofollow: bool,
+) -> Result<(), i32> {
+    let flags = if nofollow {
+        libc::AT_SYMLINK_NOFOLLOW
+    } else {
+        0
+    };
+    let ptr = times.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
+    // SAFETY: valid C string; `ptr` is null or points at two timespecs.
+    zero_or_errno(unsafe { libc::utimensat(dirfd, path.as_ptr(), ptr, flags) })
+}
+
+/// `futimens(fd, times)`.
+pub fn futimens_fd(fd: RawFd, times: &HostTimes) -> Result<(), i32> {
+    let ptr = times.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
+    // SAFETY: `ptr` is null or points at two timespecs.
+    zero_or_errno(unsafe { libc::futimens(fd, ptr) })
 }
 
 /// Host `isatty(3)`.
@@ -1801,6 +1957,24 @@ pub fn fchmodat_path(dirfd: RawFd, path: &std::ffi::CStr, mode: u32) -> Result<(
     let mode = libc::mode_t::try_from(mode).unwrap_or(0);
     // SAFETY: valid C string and descriptor for the duration of the call.
     let rc = unsafe { libc::fchmodat(dirfd, path.as_ptr(), mode, 0) };
+    if rc == 0 { Ok(()) } else { Err(last_errno()) }
+}
+
+/// `fchmodat(dirfd, path, mode, flags)` with optional `AT_SYMLINK_NOFOLLOW`.
+pub fn fchmodat_flags(
+    dirfd: RawFd,
+    path: &std::ffi::CStr,
+    mode: u32,
+    nofollow: bool,
+) -> Result<(), i32> {
+    let mode = libc::mode_t::try_from(mode).unwrap_or(0);
+    let flags = if nofollow {
+        libc::AT_SYMLINK_NOFOLLOW
+    } else {
+        0
+    };
+    // SAFETY: valid C string and descriptor for the duration of the call.
+    let rc = unsafe { libc::fchmodat(dirfd, path.as_ptr(), mode, flags) };
     if rc == 0 { Ok(()) } else { Err(last_errno()) }
 }
 

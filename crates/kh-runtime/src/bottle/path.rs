@@ -49,6 +49,24 @@ pub fn translate_path(guest: &str) -> Result<PathBuf, PathError> {
     process::with_bottle_root(|root| translate_path_with_root(root, guest))
 }
 
+/// Like [`translate_path`], but a relative path is handed to the host as is.
+///
+/// Relative paths resolve against the host working directory, so `..` is an
+/// ordinary component there (`open("../x")` after `chdir`); only absolute paths
+/// need the bottle mapping and its escape checks.
+///
+/// # Errors
+/// Same as [`translate_path`] for absolute paths; empty paths fail.
+pub fn translate_path_cwd_relative(guest: &str) -> Result<PathBuf, PathError> {
+    if guest.is_empty() {
+        return Err(PathError::Empty);
+    }
+    if guest.starts_with('/') {
+        return translate_path(guest);
+    }
+    Ok(PathBuf::from(guest))
+}
+
 /// Repair modern Apple `ld` library-search joins that drop the `/` separator.
 ///
 /// Observed under freestanding (G5): `-L $SDK/usr/lib -lSystem` probes
