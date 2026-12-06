@@ -100,7 +100,7 @@ pub(crate) fn handle_link(args: SyscallArgs) -> SyscallResult {
         Ok(v) => v,
         Err(r) => return r,
     };
-    done(name, host::linkat(from_fd, &from, to_fd, &to))
+    done(name, host::linkat(from_fd, &from, to_fd, &to, false))
 }
 
 /// `symlink` — target `x0`, link path `x1`.
@@ -435,4 +435,122 @@ pub(crate) fn handle_futimens(args: SyscallArgs) -> SyscallResult {
         return SyscallResult::err(name, EBADF);
     };
     done(name, host::futimens_fd(fd, &times))
+}
+
+/// Darwin `AT_SYMLINK_FOLLOW` / `AT_REMOVEDIR`.
+const DARWIN_AT_SYMLINK_FOLLOW: i32 = 0x40;
+const DARWIN_AT_REMOVEDIR: i32 = 0x80;
+
+/// `unlinkat` — dirfd `x0`, path `x1`, flag `x2`.
+pub(crate) fn handle_unlinkat(args: SyscallArgs) -> SyscallResult {
+    let name = "unlinkat";
+    let flag = reg_as_i32(args.x2);
+    if flag & !DARWIN_AT_REMOVEDIR != 0 {
+        return SyscallResult::err(name, EINVAL);
+    }
+    let (dirfd, rel) = match at_target(name, args.x0, args.x1) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let dir = flag & DARWIN_AT_REMOVEDIR != 0;
+    match host::unlinkat(dirfd, &rel, dir) {
+        Err(e) if e == libc::EISDIR => SyscallResult::err(name, DARWIN_EPERM),
+        other => done(name, other),
+    }
+}
+
+/// `linkat` — dirfd `x0`, path `x1`, dirfd `x2`, path `x3`, flag `x4`.
+pub(crate) fn handle_linkat(args: SyscallArgs) -> SyscallResult {
+    let name = "linkat";
+    let flag = reg_as_i32(args.x4);
+    if flag & !DARWIN_AT_SYMLINK_FOLLOW != 0 {
+        return SyscallResult::err(name, EINVAL);
+    }
+    let (from_fd, from) = match at_target(name, args.x0, args.x1) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (to_fd, to) = match at_target(name, args.x2, args.x3) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    done(
+        name,
+        host::linkat(
+            from_fd,
+            &from,
+            to_fd,
+            &to,
+            flag & DARWIN_AT_SYMLINK_FOLLOW != 0,
+        ),
+    )
+}
+
+/// `renameat` — dirfd `x0`, path `x1`, dirfd `x2`, path `x3`.
+pub(crate) fn handle_renameat(args: SyscallArgs) -> SyscallResult {
+    let name = "renameat";
+    let (from_fd, from) = match at_target(name, args.x0, args.x1) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (to_fd, to) = match at_target(name, args.x2, args.x3) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    done(name, host::renameat(from_fd, &from, to_fd, &to))
+}
+
+/// `readlinkat` — dirfd `x0`, path `x1`, buf `x2`, count `x3`.
+pub(crate) fn handle_readlinkat(args: SyscallArgs) -> SyscallResult {
+    let name = "readlinkat";
+    let count = usize::try_from(args.x3).unwrap_or(0);
+    if count > 0 && !registry_check_range(args.x2, count, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let (dirfd, rel) = match at_target(name, args.x0, args.x1) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    match host::readlinkat(dirfd, &rel, count) {
+        Ok(bytes) => {
+            if !bytes.is_empty() {
+                guest_write(args.x2, &bytes);
+            }
+            SyscallResult::ok(name, u64::try_from(bytes.len()).unwrap_or(0))
+        }
+        Err(e) => host_err(name, e),
+    }
+}
+
+/// `symlinkat` — target `x0`, dirfd `x1`, path `x2`.
+pub(crate) fn handle_symlinkat(args: SyscallArgs) -> SyscallResult {
+    let name = "symlinkat";
+    if !registry_check_range(args.x0, 1, false) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let Some(target) = bottle::read_c_string(args.x0, 4096) else {
+        return SyscallResult::err(name, EFAULT);
+    };
+    let (dirfd, link) = match at_target(name, args.x1, args.x2) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let Ok(host_target) = bottle::translate_path_cwd_relative(&target) else {
+        return SyscallResult::err(name, ENOENT);
+    };
+    let Ok(c_target) = CString::new(host_target.as_os_str().as_encoded_bytes()) else {
+        return SyscallResult::err(name, EFAULT);
+    };
+    done(name, host::symlinkat(&c_target, dirfd, &link))
+}
+
+/// `mkdirat` — dirfd `x0`, path `x1`, mode `x2`.
+pub(crate) fn handle_mkdirat(args: SyscallArgs) -> SyscallResult {
+    let name = "mkdirat";
+    let (dirfd, rel) = match at_target(name, args.x0, args.x1) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let mode = u32::try_from(args.x2 & 0o7777).unwrap_or(0o777);
+    done(name, host::mkdirat_errno(dirfd, &rel, mode))
 }

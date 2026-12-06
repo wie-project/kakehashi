@@ -1175,15 +1175,18 @@ pub fn readlinkat(dirfd: RawFd, path: &std::ffi::CStr, count: usize) -> Result<V
     Ok(buf)
 }
 
-/// `linkat(from_fd, from, to_fd, to, 0)` (hard link, no symlink following).
+/// `linkat(from_fd, from, to_fd, to, flags)` (hard link); `follow` resolves a
+/// final symlink in `from` (`AT_SYMLINK_FOLLOW`).
 pub fn linkat(
     from_fd: RawFd,
     from: &std::ffi::CStr,
     to_fd: RawFd,
     to: &std::ffi::CStr,
+    follow: bool,
 ) -> Result<(), i32> {
+    let flags = if follow { libc::AT_SYMLINK_FOLLOW } else { 0 };
     // SAFETY: valid C strings and descriptors for the duration of the call.
-    zero_or_errno(unsafe { libc::linkat(from_fd, from.as_ptr(), to_fd, to.as_ptr(), 0) })
+    zero_or_errno(unsafe { libc::linkat(from_fd, from.as_ptr(), to_fd, to.as_ptr(), flags) })
 }
 
 /// `symlinkat(target, dirfd, path)`.

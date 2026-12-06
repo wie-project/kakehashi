@@ -1027,6 +1027,139 @@ pub(crate) unsafe extern "C" fn umask(cmask: c_int) -> c_int {
     ret_c_int(ret)
 }
 
+/// C `unlinkat` → nlist `_unlinkat` (internal BSD #561).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn unlinkat(fd: c_int, path: *const c_char, flag: c_int) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall3(
+            561,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            u64::from(flag.cast_unsigned()),
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `linkat` → nlist `_linkat` (internal BSD #560).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn linkat(
+    fd1: c_int,
+    path1: *const c_char,
+    fd2: c_int,
+    path2: *const c_char,
+    flag: c_int,
+) -> c_int {
+    if path1.is_null() || path2.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall6(
+            560,
+            u64::from(fd1.cast_unsigned()),
+            ptr_u64(path1.cast()),
+            u64::from(fd2.cast_unsigned()),
+            ptr_u64(path2.cast()),
+            u64::from(flag.cast_unsigned()),
+            0,
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `renameat` → nlist `_renameat` (internal BSD #565).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn renameat(
+    fd1: c_int,
+    from: *const c_char,
+    fd2: c_int,
+    to: *const c_char,
+) -> c_int {
+    if from.is_null() || to.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall4(
+            565,
+            u64::from(fd1.cast_unsigned()),
+            ptr_u64(from.cast()),
+            u64::from(fd2.cast_unsigned()),
+            ptr_u64(to.cast()),
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `symlinkat` → nlist `_symlinkat` (internal BSD #563).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn symlinkat(
+    target: *const c_char,
+    fd: c_int,
+    link: *const c_char,
+) -> c_int {
+    if target.is_null() || link.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall3(
+            563,
+            ptr_u64(target.cast()),
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(link.cast()),
+        )
+    };
+    ret_c_int(ret)
+}
+
+/// C `readlinkat` → nlist `_readlinkat` (internal BSD #562).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn readlinkat(
+    fd: c_int,
+    path: *const c_char,
+    buf: *mut c_char,
+    bufsize: usize,
+) -> isize {
+    if path.is_null() || buf.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall4(
+            562,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            ptr_u64(buf.cast()),
+            u64::try_from(bufsize).unwrap_or(0),
+        )
+    };
+    ret_ssize(ret)
+}
+
+/// C `mkdirat` → nlist `_mkdirat` (internal BSD #564).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn mkdirat(fd: c_int, path: *const c_char, mode: c_int) -> c_int {
+    if path.is_null() {
+        errno::set_errno(14);
+        return -1;
+    }
+    let ret = unsafe {
+        sys::syscall3(
+            564,
+            u64::from(fd.cast_unsigned()),
+            ptr_u64(path.cast()),
+            u64::from(mode.cast_unsigned()),
+        )
+    };
+    ret_c_int(ret)
+}
+
 /// C `utime` → nlist `_utime` (`struct utimbuf { actime; modtime }`).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn utime(path: *const c_char, times: *const i64) -> c_int {

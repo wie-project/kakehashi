@@ -109,6 +109,18 @@ pub enum BsdSyscall {
     Faccessat,
     /// `mkfifo`.
     Mkfifo,
+    /// `linkat`.
+    Linkat,
+    /// `unlinkat`.
+    Unlinkat,
+    /// `readlinkat`.
+    Readlinkat,
+    /// `symlinkat`.
+    Symlinkat,
+    /// `mkdirat`.
+    Mkdirat,
+    /// `renameat`.
+    Renameat,
     /// `truncate`.
     Truncate,
     /// `fchdir`.
@@ -280,6 +292,12 @@ impl BsdSyscall {
             Self::Fstatat => "fstatat",
             Self::Faccessat => "faccessat",
             Self::Mkfifo => "mkfifo",
+            Self::Linkat => "linkat",
+            Self::Unlinkat => "unlinkat",
+            Self::Readlinkat => "readlinkat",
+            Self::Symlinkat => "symlinkat",
+            Self::Mkdirat => "mkdirat",
+            Self::Renameat => "renameat",
             Self::Truncate => "truncate",
             Self::Fchdir => "fchdir",
             Self::Umask => "umask",
@@ -412,6 +430,12 @@ impl BsdSyscall {
             Self::Fstatat => 470,
             Self::Faccessat => 466,
             Self::Mkfifo => 132,
+            Self::Linkat => 560,
+            Self::Unlinkat => 561,
+            Self::Readlinkat => 562,
+            Self::Symlinkat => 563,
+            Self::Mkdirat => 564,
+            Self::Renameat => 565,
             Self::Truncate => 200,
             Self::Fchdir => 13,
             Self::Umask => 60,
@@ -544,6 +568,12 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         470 | 471 => Some(BsdSyscall::Fstatat), // fstatat / nocancel
         466 => Some(BsdSyscall::Faccessat),
         132 => Some(BsdSyscall::Mkfifo),
+        560 => Some(BsdSyscall::Linkat),
+        561 => Some(BsdSyscall::Unlinkat),
+        562 => Some(BsdSyscall::Readlinkat),
+        563 => Some(BsdSyscall::Symlinkat),
+        564 => Some(BsdSyscall::Mkdirat),
+        565 => Some(BsdSyscall::Renameat),
         200 => Some(BsdSyscall::Truncate),
         13 => Some(BsdSyscall::Fchdir),
         60 => Some(BsdSyscall::Umask),

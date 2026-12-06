@@ -698,8 +698,8 @@ _objc_retain	soft-stub	objc_retain — soft: return the same pointer
 _objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration	
 _objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
 _objc_storeStrong	unreviewed		
-_open	unreviewed		
-_openat	unreviewed		
+_open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; lowest free fd number is not claimed	oracle:fsat
+_openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
 _opendir	unreviewed		
 _optarg	unreviewed		
 _opterr	unreviewed		
@@ -805,8 +805,8 @@ _readlink	real	oracle:fsops. Errno per failure kind; truncation without NUL; zer
 _readv	unreviewed		
 _realloc	unreviewed		
 _reallocf	unreviewed		
-_realpath	unreviewed		
-_realpath$DARWIN_EXTSN	unreviewed		
+_realpath	real	oracle:fsat. Resolves symlinks, . and .. component by component; ENOENT, ENOTDIR, ELOOP, EINVAL for NULL, empty path ENOENT; NULL buffer allocates	oracle:fsat
+_realpath$DARWIN_EXTSN	real	oracle:fsat. Same as realpath	oracle:fsat
 _recv	unreviewed		
 _recvfrom	unreviewed		
 _recvmsg	unreviewed		
@@ -956,7 +956,7 @@ _unsetenv	unreviewed
 _uselocale	soft-stub	no thread locales; return null	
 _user_from_uid	soft-stub	uid as a number (no user database); ls -l	
 _usleep	real	man:usleep(3); oracle:sigmisc, oracle:sigrestart. Really sleeps; -1/EINTR after a handler	oracle:sigmisc
-_utime	partial	Via utimes (struct utimbuf converted); not probed	
+_utime	real	oracle:fsat. struct utimbuf and NULL, ENOENT, ENOTDIR	oracle:fsat
 _utimensat	real	oracle:fsops. AT_FDCWD and dirfd forms, nanoseconds, AT_SYMLINK_NOFOLLOW, EBADF; unknown flag bits are ignored, out-of-range nanoseconds are not claimed	oracle:fsops
 _utimes	real	oracle:fsops. Microsecond precision applied to the file, NULL means now, ENOENT, ENOTDIR	oracle:fsops
 _uuid_generate_random	unreviewed		
@@ -1076,3 +1076,9 @@ _fchownat	real	oracle:fsops. AT_FDCWD form with own uid/gid; changing to another
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _chflags	partial	Only flags 0 (succeeds after a stat) is supported; others fail with ENOTSUP	
 _fchflags	partial	Only flags 0 (succeeds after an fstat) is supported; others fail with ENOTSUP	
+_unlinkat	real	oracle:fsat. AT_REMOVEDIR, EPERM for a directory without it, ENOTDIR, ENOTEMPTY, EBADF	oracle:fsat
+_linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
+_renameat	real	oracle:fsat. Cross-directory, ENOENT, EBADF, ENOTDIR	oracle:fsat
+_symlinkat	real	oracle:fsat. dirfd form, EEXIST	oracle:fsat
+_readlinkat	real	oracle:fsat. dirfd form, EINVAL for a non-link, ENOENT, EBADF	oracle:fsat
+_mkdirat	real	oracle:fsat. dirfd and AT_FDCWD forms, EEXIST, EBADF, mode filtered by umask	oracle:fsat
