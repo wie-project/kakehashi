@@ -10,6 +10,7 @@
  */
 #define _DARWIN_C_SOURCE
 #include <errno.h>
+#include <limits.h>
 #include <fcntl.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -199,11 +200,11 @@ static void s_utime(void) {
 
 static void s_realpath(void) {
   begin();
-  char base[1024]; getcwd(base, sizeof base);
+  char base[PATH_MAX]; getcwd(base, sizeof base);
   mkdir("d", 0755); mkdir("d/e", 0755); mk("d/f", "x"); symlink("d/e", "ln"); symlink("d/f", "lf"); symlink("loopb", "loopa"); symlink("loopa", "loopb"); symlink("nowhere", "dang");
-  char out[1024];
-  char *r = realpath("d/e/../f", out); P("dotdot ok=%d same=%d\n", r == out, r && strcmp(out, strcat(strcpy((char[1024]){0}, base), "/d/f")) == 0);
-  char exp[1100];
+  char out[PATH_MAX];
+  char *r = realpath("d/e/../f", out); P("dotdot ok=%d same=%d\n", r == out, r && strcmp(out, strcat(strcpy((char[PATH_MAX + 16]){0}, base), "/d/f")) == 0);
+  char exp[PATH_MAX + 16];
   r = realpath("ln", out); snprintf(exp, sizeof exp, "%s/d/e", base); P("symlink_dir same=%d\n", r && !strcmp(out, exp));
   r = realpath("lf", out); snprintf(exp, sizeof exp, "%s/d/f", base); P("symlink_file same=%d\n", r && !strcmp(out, exp));
   r = realpath(".", out); P("dot same=%d\n", r && !strcmp(out, base));
