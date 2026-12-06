@@ -363,6 +363,10 @@ fn read_into(
                 }
                 if os == libc::EPIPE {
                     tracing::debug!(gfd, "read EPIPE");
+                } else if os == libc::EINTR {
+                    // A guest signal handler is due; the guest stub retries
+                    // the read for `SA_RESTART` handlers (git's 1 s progress timer).
+                    tracing::debug!(gfd, "read EINTR");
                 } else {
                     tracing::warn!(gfd, os, "read fail");
                 }
