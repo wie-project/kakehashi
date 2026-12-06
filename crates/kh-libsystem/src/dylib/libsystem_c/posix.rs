@@ -3381,55 +3381,146 @@ pub(crate) unsafe extern "C" fn __darwin_check_fd_set_overflow(
 // real data symbol: if dyld binds `_environ` to a missing-function trampoline,
 // git loads trampoline bytes as a pointer and SIGSEGVs (post-commit path).
 
-const SOFT_ENV_SLOTS: usize = 48;
-const SOFT_ENV_WIDTH: usize = 384;
+/// Longest value taken from the host environment when seeding.
+const HOST_ENV_VALUE_MAX: usize = 4096;
 
-/// `KEY=VALUE\0` slots (freestanding; single guest process).
-static mut SOFT_ENV: [[u8; SOFT_ENV_WIDTH]; SOFT_ENV_SLOTS] = [[0; SOFT_ENV_WIDTH]; SOFT_ENV_SLOTS];
-static mut SOFT_ENV_LIVE: [bool; SOFT_ENV_SLOTS] = [false; SOFT_ENV_SLOTS];
+/// The process environment: a heap vector of `KEY=VALUE` string pointers.
+///
+/// Entries are owned (allocated by `setenv`) or caller-owned (`putenv`); the
+/// vector grows by doubling and is always NULL-terminated.
+struct EnvTable {
+    vec: *mut *mut c_char,
+    owned: *mut bool,
+    len: usize,
+    cap: usize,
+}
+
+static mut ENV_TABLE: EnvTable = EnvTable {
+    vec: core::ptr::null_mut(),
+    owned: core::ptr::null_mut(),
+    len: 0,
+    cap: 0,
+};
+static ENV_LOCK: AtomicBool = AtomicBool::new(false);
 static mut SOFT_ENV_SEEDED: bool = false;
 
-/// NULL-terminated pointer vector backing C `environ`.
-static mut ENVIRON_PTRS: [*mut c_char; SOFT_ENV_SLOTS + 1] =
-    [core::ptr::null_mut(); SOFT_ENV_SLOTS + 1];
+fn env_lock<T>(f: impl FnOnce(&mut EnvTable) -> T) -> T {
+    // The first `malloc` reads the environment (heap options). Run it before
+    // the lock is held, or the allocation done under the lock would wait on it.
+    static HEAP_WARM: AtomicBool = AtomicBool::new(false);
+    if !HEAP_WARM.swap(true, Ordering::AcqRel) {
+        // SAFETY: plain allocate/free pair.
+        unsafe { free(malloc(8)) };
+    }
+    while ENV_LOCK
+        .compare_exchange_weak(false, true, Ordering::Acquire, Ordering::Relaxed)
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    // SAFETY: serialised by `ENV_LOCK`.
+    let r = f(unsafe { &mut *core::ptr::addr_of_mut!(ENV_TABLE) });
+    ENV_LOCK.store(false, Ordering::Release);
+    r
+}
 
 /// C `environ` → nlist `_environ` (`char **` — the *variable*, not the vector).
 ///
 /// Starts null; `setlocale` / `getenv` / `setenv` seed defaults and point
-/// this at [`ENVIRON_PTRS`]. `csh` reads `_environ` right after `setlocale`.
+/// this at the table vector. `csh` reads `_environ` right after `setlocale`.
 #[unsafe(no_mangle)]
 pub(crate) static mut environ: *mut *mut c_char = core::ptr::null_mut();
 
-/// Rebuild [`ENVIRON_PTRS`] / [`environ`] from live soft-env slots.
-fn soft_env_rebuild_environ() {
-    // SAFETY: single guest process; only touched from C ABI env helpers.
-    unsafe {
-        let live = &*core::ptr::addr_of!(SOFT_ENV_LIVE);
-        let table = &mut *core::ptr::addr_of_mut!(SOFT_ENV);
-        let ptrs = &mut *core::ptr::addr_of_mut!(ENVIRON_PTRS);
-        let mut n = 0_usize;
-        for i in 0..SOFT_ENV_SLOTS {
-            if !live.get(i).copied().unwrap_or(false) {
-                continue;
-            }
-            let Some(entry) = table.get_mut(i) else {
-                continue;
-            };
-            let Some(slot) = ptrs.get_mut(n) else {
-                break;
-            };
-            *slot = entry.as_mut_ptr().cast();
-            n = n.saturating_add(1);
+impl EnvTable {
+    /// Makes room for one more entry plus the terminator.
+    unsafe fn reserve(&mut self) -> bool {
+        if self.len.saturating_add(2) <= self.cap {
+            return true;
         }
-        if let Some(slot) = ptrs.get_mut(n) {
-            *slot = core::ptr::null_mut();
+        let new_cap = if self.cap == 0 {
+            64
+        } else {
+            self.cap.saturating_mul(2)
+        };
+        let vec = unsafe {
+            realloc(
+                self.vec.cast(),
+                new_cap.saturating_mul(core::mem::size_of::<*mut c_char>()),
+            )
         }
-        // Drop any stale trailing pointers past n+1.
-        for slot in ptrs.iter_mut().skip(n.saturating_add(1)) {
-            *slot = core::ptr::null_mut();
+        .cast::<*mut c_char>();
+        if vec.is_null() {
+            return false;
         }
-        environ = ptrs.as_mut_ptr();
+        let owned = unsafe { realloc(self.owned.cast(), new_cap) }.cast::<bool>();
+        if owned.is_null() {
+            self.vec = vec;
+            return false;
+        }
+        self.vec = vec;
+        self.owned = owned;
+        self.cap = new_cap;
+        true
     }
+
+    /// Index of the entry named `name[..key_len]`.
+    unsafe fn find(&self, name: *const c_char, key_len: usize) -> Option<usize> {
+        for i in 0..self.len {
+            let entry = unsafe { (*self.vec.add(i)).cast_const() };
+            let mut same = true;
+            for k in 0..key_len {
+                if unsafe { *entry.add(k) != *name.add(k) } {
+                    same = false;
+                    break;
+                }
+            }
+            if same && unsafe { *entry.add(key_len) } == b'='.cast_signed() {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    unsafe fn publish(&mut self) {
+        if !self.vec.is_null() {
+            unsafe {
+                *self.vec.add(self.len) = core::ptr::null_mut();
+                environ = self.vec;
+            }
+        }
+    }
+
+    unsafe fn remove_at(&mut self, i: usize) {
+        unsafe {
+            if *self.owned.add(i) {
+                free((*self.vec.add(i)).cast());
+            }
+            for k in i..self.len.saturating_sub(1) {
+                *self.vec.add(k) = *self.vec.add(k + 1);
+                *self.owned.add(k) = *self.owned.add(k + 1);
+            }
+        }
+        self.len = self.len.saturating_sub(1);
+    }
+}
+
+/// Valid variable name: non-empty and without `=`.
+unsafe fn env_name_len(name: *const c_char) -> Option<usize> {
+    if name.is_null() {
+        return None;
+    }
+    let mut n = 0_usize;
+    loop {
+        let c = unsafe { *name.add(n) };
+        if c == 0 {
+            break;
+        }
+        if c == b'='.cast_signed() {
+            return None;
+        }
+        n = n.saturating_add(1);
+    }
+    (n != 0).then_some(n)
 }
 
 /// Darwin user temp directory (`confstr(_CS_DARWIN_USER_TEMP_DIR)`).
@@ -3514,7 +3605,7 @@ pub(crate) fn soft_env_seed_defaults() {
         b"COLUMNS\0",
         b"LINES\0",
     ]);
-    soft_env_rebuild_environ();
+    // `environ` is published by every `soft_env_set`.
 }
 
 /// Pull SDKROOT / DEVELOPER_DIR from the host process (nested `kh run`).
@@ -3532,7 +3623,7 @@ fn soft_env_seed_dyld_from_host() {
 }
 
 fn soft_env_seed_keys_from_host(keys: &[&[u8]]) {
-    let mut val_buf = [0_u8; SOFT_ENV_WIDTH];
+    let mut val_buf = [0_u8; HOST_ENV_VALUE_MAX];
     for key in keys {
         let n = unsafe {
             sys::helper3(
@@ -3581,7 +3672,7 @@ fn soft_env_seed_git_from_host() {
         b"GIT_SSH\0",
         b"GIT_SSH_COMMAND\0",
     ];
-    let mut val_buf = [0_u8; SOFT_ENV_WIDTH];
+    let mut val_buf = [0_u8; HOST_ENV_VALUE_MAX];
     for key in KEYS {
         let key_ptr = key.as_ptr();
         let n = unsafe {
@@ -3601,62 +3692,49 @@ fn soft_env_seed_git_from_host() {
 
 /// Internal setenv without re-seeding (used by seed + public setenv).
 unsafe fn soft_env_set(name: *const c_char, value: *const c_char, overwrite: c_int) -> c_int {
-    if name.is_null() || value.is_null() {
+    let Some(key_len) = (unsafe { env_name_len(name) }) else {
+        errno::set_errno(EINVAL);
+        return -1;
+    };
+    if value.is_null() {
         errno::set_errno(EINVAL);
         return -1;
     }
-    let key_len = soft_env_c_str_len(name);
-    let val_len = soft_env_c_str_len(value);
-    if key_len == 0 {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    let need = key_len
-        .saturating_add(1)
-        .saturating_add(val_len)
-        .saturating_add(1);
-    if need > SOFT_ENV_WIDTH {
-        errno::set_errno(ENOMEM);
-        return -1;
-    }
-
-    let live = unsafe { &mut *core::ptr::addr_of_mut!(SOFT_ENV_LIVE) };
-    let table = unsafe { &mut *core::ptr::addr_of_mut!(SOFT_ENV) };
-
-    let mut free_slot: Option<usize> = None;
-    for i in 0..SOFT_ENV_SLOTS {
-        let is_live = live.get(i).copied().unwrap_or(false);
-        if !is_live {
-            if free_slot.is_none() {
-                free_slot = Some(i);
-            }
-            continue;
-        }
-        let Some(entry) = table.get_mut(i) else {
-            continue;
-        };
-        if soft_env_key_eq(entry, name, key_len) {
-            if overwrite == 0 {
-                return 0;
-            }
-            soft_env_write_kv(entry, name, key_len, value, val_len);
+    env_lock(|t| unsafe {
+        let existing = t.find(name, key_len);
+        if existing.is_some() && overwrite == 0 {
             return 0;
         }
-    }
-
-    let Some(i) = free_slot else {
-        errno::set_errno(ENOMEM);
-        return -1;
-    };
-    let Some(entry) = table.get_mut(i) else {
-        errno::set_errno(ENOMEM);
-        return -1;
-    };
-    soft_env_write_kv(entry, name, key_len, value, val_len);
-    if let Some(slot) = live.get_mut(i) {
-        *slot = true;
-    }
-    0
+        let val_len = soft_env_c_str_len(value);
+        let total = key_len.saturating_add(val_len).saturating_add(2);
+        let entry = malloc(total).cast::<c_char>();
+        if entry.is_null() {
+            errno::set_errno(ENOMEM);
+            return -1;
+        }
+        core::ptr::copy_nonoverlapping(name, entry, key_len);
+        *entry.add(key_len) = b'='.cast_signed();
+        core::ptr::copy_nonoverlapping(value, entry.add(key_len + 1), val_len);
+        *entry.add(key_len + 1 + val_len) = 0;
+        if let Some(i) = existing {
+            if *t.owned.add(i) {
+                free((*t.vec.add(i)).cast());
+            }
+            *t.vec.add(i) = entry;
+            *t.owned.add(i) = true;
+        } else {
+            if !t.reserve() {
+                free(entry.cast());
+                errno::set_errno(ENOMEM);
+                return -1;
+            }
+            *t.vec.add(t.len) = entry;
+            *t.owned.add(t.len) = true;
+            t.len += 1;
+        }
+        t.publish();
+        0
+    })
 }
 
 /// Darwin `_NSGetEnviron` → nlist `__NSGetEnviron` (`char ***`).
@@ -3756,58 +3834,11 @@ fn soft_env_c_str_len(p: *const c_char) -> usize {
         return 0;
     }
     let mut n = 0_usize;
-    while n < SOFT_ENV_WIDTH {
-        // SAFETY: NUL-terminated C string from guest, bounded scan.
-        let b = unsafe { *p.add(n) };
-        if b == 0 {
-            break;
-        }
+    // SAFETY: NUL-terminated C string from the guest.
+    while unsafe { *p.add(n) } != 0 {
         n = n.saturating_add(1);
     }
     n
-}
-
-fn soft_env_key_eq(entry: &[u8], key: *const c_char, key_len: usize) -> bool {
-    if key.is_null() || key_len == 0 {
-        return false;
-    }
-    if entry.len() <= key_len {
-        return false;
-    }
-    // entry must be KEY=…
-    if entry.get(key_len).copied() != Some(b'=') {
-        return false;
-    }
-    for i in 0..key_len {
-        let eb = entry.get(i).copied().unwrap_or(0);
-        // SAFETY: key has at least key_len bytes before NUL (caller).
-        let kb = unsafe { (*key.add(i)).cast_unsigned() };
-        if eb != kb {
-            return false;
-        }
-    }
-    true
-}
-
-fn soft_env_write_kv(
-    entry: &mut [u8; SOFT_ENV_WIDTH],
-    name: *const c_char,
-    key_len: usize,
-    value: *const c_char,
-    val_len: usize,
-) {
-    entry.fill(0);
-    unsafe {
-        core::ptr::copy_nonoverlapping(name.cast::<u8>(), entry.as_mut_ptr(), key_len);
-        if let Some(eq) = entry.get_mut(key_len) {
-            *eq = b'=';
-        }
-        core::ptr::copy_nonoverlapping(
-            value.cast::<u8>(),
-            entry.as_mut_ptr().add(key_len.saturating_add(1)),
-            val_len,
-        );
-    }
 }
 
 /// Apple `_simple_getenv` → nlist `__simple_getenv` (CLT `ranlib` / tools).
@@ -3818,71 +3849,64 @@ pub(crate) unsafe extern "C" fn simple_getenv(name: *const c_char) -> *mut c_cha
     unsafe { getenv(name) }
 }
 
-/// C `getenv` → nlist `_getenv` (soft table; null if unset).
+/// C `getenv` → nlist `_getenv` (null if unset).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getenv(name: *const c_char) -> *mut c_char {
     soft_env_seed_defaults();
-    if name.is_null() {
+    let Some(key_len) = (unsafe { env_name_len(name) }) else {
         return core::ptr::null_mut();
-    }
-    let key_len = soft_env_c_str_len(name);
-    if key_len == 0 {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: process-wide soft env; single guest process.
-    let live = unsafe { &*core::ptr::addr_of!(SOFT_ENV_LIVE) };
-    let table = unsafe { &*core::ptr::addr_of!(SOFT_ENV) };
-    for i in 0..SOFT_ENV_SLOTS {
-        if !live.get(i).copied().unwrap_or(false) {
-            continue;
-        }
-        let Some(entry) = table.get(i) else {
-            continue;
-        };
-        if soft_env_key_eq(entry, name, key_len) {
-            let val_off = key_len.saturating_add(1);
-            return unsafe { entry.as_ptr().add(val_off).cast_mut().cast() };
-        }
-    }
-    core::ptr::null_mut()
+    };
+    env_lock(|t| unsafe {
+        t.find(name, key_len)
+            .map_or(core::ptr::null_mut(), |i| (*t.vec.add(i)).add(key_len + 1))
+    })
 }
 
-/// C `putenv` → nlist `_putenv` (`"KEY=value"` string, stored as-is).
+/// C `putenv` → nlist `_putenv`: the string itself becomes the entry (later
+/// changes to it are visible), and it is never modified.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn putenv(string: *mut c_char) -> c_int {
+    soft_env_seed_defaults();
     if string.is_null() {
         errno::set_errno(EINVAL);
         return -1;
     }
-    let len = soft_env_c_str_len(string);
-    let mut eq = None;
-    for i in 0..len {
-        // SAFETY: bounded scan of guest C string.
-        if unsafe { *string.add(i) } == b'='.cast_signed() {
-            eq = Some(i);
+    let mut eq = 0_usize;
+    loop {
+        let c = unsafe { *string.add(eq) };
+        if c == 0 {
+            // No `=`: not a valid assignment.
+            errno::set_errno(EINVAL);
+            return -1;
+        }
+        if c == b'='.cast_signed() {
             break;
         }
+        eq = eq.saturating_add(1);
     }
-    let Some(eq) = eq else {
-        errno::set_errno(EINVAL);
-        return -1;
-    };
-    let name_len = eq;
-    if name_len == 0 {
+    if eq == 0 {
         errno::set_errno(EINVAL);
         return -1;
     }
-    // Temporarily NUL-terminate the key for setenv, then restore '='.
-    unsafe {
-        string.add(eq).write(0);
-        let rc = setenv(
-            string.cast_const(),
-            string.add(eq.saturating_add(1)).cast_const(),
-            1,
-        );
-        string.add(eq).write(b'='.cast_signed());
-        rc
-    }
+    env_lock(|t| unsafe {
+        if let Some(i) = t.find(string.cast_const(), eq) {
+            if *t.owned.add(i) {
+                free((*t.vec.add(i)).cast());
+            }
+            *t.vec.add(i) = string;
+            *t.owned.add(i) = false;
+        } else {
+            if !t.reserve() {
+                errno::set_errno(ENOMEM);
+                return -1;
+            }
+            *t.vec.add(t.len) = string;
+            *t.owned.add(t.len) = false;
+            t.len += 1;
+        }
+        t.publish();
+        0
+    })
 }
 
 /// C `setenv` → nlist `_setenv`.
@@ -3893,44 +3917,23 @@ pub(crate) unsafe extern "C" fn setenv(
     overwrite: c_int,
 ) -> c_int {
     soft_env_seed_defaults();
-    let rc = unsafe { soft_env_set(name, value, overwrite) };
-    if rc == 0 {
-        soft_env_rebuild_environ();
-    }
-    rc
+    unsafe { soft_env_set(name, value, overwrite) }
 }
 
 /// C `unsetenv` → nlist `_unsetenv`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn unsetenv(name: *const c_char) -> c_int {
     soft_env_seed_defaults();
-    if name.is_null() {
+    let Some(key_len) = (unsafe { env_name_len(name) }) else {
         errno::set_errno(EINVAL);
         return -1;
-    }
-    let key_len = soft_env_c_str_len(name);
-    if key_len == 0 {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    let live = unsafe { &mut *core::ptr::addr_of_mut!(SOFT_ENV_LIVE) };
-    let table = unsafe { &mut *core::ptr::addr_of_mut!(SOFT_ENV) };
-    for i in 0..SOFT_ENV_SLOTS {
-        if !live.get(i).copied().unwrap_or(false) {
-            continue;
+    };
+    env_lock(|t| unsafe {
+        while let Some(i) = t.find(name, key_len) {
+            t.remove_at(i);
         }
-        let Some(entry) = table.get_mut(i) else {
-            continue;
-        };
-        if soft_env_key_eq(entry, name, key_len) {
-            entry.fill(0);
-            if let Some(slot) = live.get_mut(i) {
-                *slot = false;
-            }
-            soft_env_rebuild_environ();
-            return 0;
-        }
-    }
+        t.publish();
+    });
     0
 }
 
@@ -4004,46 +4007,72 @@ pub(crate) unsafe extern "C" fn getgroups(gidsetsize: c_int, grouplist: *mut u32
     1
 }
 
-/// C `clock_gettime` → nlist `_clock_gettime` (via gettimeofday).
+/// C `clock_gettime` → nlist `_clock_gettime` (BSD #266: Darwin clock ids).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn clock_gettime(clock_id: c_int, tp: *mut c_void) -> c_int {
-    let _ = clock_id;
     if tp.is_null() {
-        errno::set_errno(EINVAL);
+        errno::set_errno(14);
         return -1;
     }
-    // timespec: i64 sec + i64 nsec on Darwin arm64
-    let mut tv = [0_u8; 16];
-    let ret = unsafe { sys::syscall2(SYS_GETTIMEOFDAY, ptr_u64(tv.as_mut_ptr().cast()), 0) };
+    let ret = unsafe { sys::syscall2(266, u64::from(clock_id.cast_unsigned()), ptr_u64(tp)) };
+    ret_c_int(ret)
+}
+
+/// C `clock_getres` → nlist `_clock_getres`: every supported clock ticks in
+/// microseconds here; unknown ids are `EINVAL`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn clock_getres(clock_id: c_int, res: *mut c_void) -> c_int {
+    let mut probe = [0_u8; 16];
+    let ret = unsafe {
+        sys::syscall2(
+            266,
+            u64::from(clock_id.cast_unsigned()),
+            ptr_u64(probe.as_mut_ptr().cast()),
+        )
+    };
     if ret < 0 {
         return ret_c_int(ret);
     }
-    let sec = i64::from_le_bytes([tv[0], tv[1], tv[2], tv[3], tv[4], tv[5], tv[6], tv[7]]);
-    let usec = i32::from_le_bytes([tv[8], tv[9], tv[10], tv[11]]);
-    let nsec = i64::from(usec).saturating_mul(1000);
-    unsafe {
-        let out = tp.cast::<u8>();
-        out.copy_from_nonoverlapping(sec.to_le_bytes().as_ptr(), 8);
-        out.add(8)
-            .copy_from_nonoverlapping(nsec.to_le_bytes().as_ptr(), 8);
+    if !res.is_null() {
+        let mut out = [0_u8; 16];
+        out[8..16].copy_from_slice(&1_000_i64.to_le_bytes());
+        unsafe { res.cast::<u8>().copy_from_nonoverlapping(out.as_ptr(), 16) };
     }
     0
 }
 
-/// Darwin `clock_gettime_nsec_np` → nlist `_clock_gettime_nsec_np` (ns since epoch-ish).
+/// C `clock` → nlist `_clock`: process CPU time in `CLOCKS_PER_SEC` (10^6) ticks.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn clock() -> i64 {
+    let mut ts = [0_u8; 16];
+    // Darwin `CLOCK_PROCESS_CPUTIME_ID` is 12.
+    if unsafe { sys::syscall2(266, 12, ptr_u64(ts.as_mut_ptr().cast())) } < 0 {
+        return -1;
+    }
+    let sec = i64::from_le_bytes([ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7]]);
+    let nsec = i64::from_le_bytes([ts[8], ts[9], ts[10], ts[11], ts[12], ts[13], ts[14], ts[15]]);
+    sec.saturating_mul(1_000_000).saturating_add(nsec / 1_000)
+}
+
+/// Darwin `clock_gettime_nsec_np` → nlist `_clock_gettime_nsec_np`.
 ///
 /// rustup uses this after a writable `poll` on the download socket.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn clock_gettime_nsec_np(_clock_id: c_int) -> u64 {
-    let mut tv = [0_u8; 16];
-    let ret = unsafe { sys::syscall2(SYS_GETTIMEOFDAY, ptr_u64(tv.as_mut_ptr().cast()), 0) };
-    if ret < 0 {
+pub(crate) unsafe extern "C" fn clock_gettime_nsec_np(clock_id: c_int) -> u64 {
+    let mut ts = [0_u8; 16];
+    if unsafe {
+        sys::syscall2(
+            266,
+            u64::from(clock_id.cast_unsigned()),
+            ptr_u64(ts.as_mut_ptr().cast()),
+        )
+    } < 0
+    {
         return 0;
     }
-    let sec = u64::from_le_bytes([tv[0], tv[1], tv[2], tv[3], tv[4], tv[5], tv[6], tv[7]]);
-    let usec = u64::from(u32::from_le_bytes([tv[8], tv[9], tv[10], tv[11]]));
-    sec.saturating_mul(1_000_000_000)
-        .saturating_add(usec.saturating_mul(1_000))
+    let sec = u64::from_le_bytes([ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7]]);
+    let nsec = u64::from_le_bytes([ts[8], ts[9], ts[10], ts[11], ts[12], ts[13], ts[14], ts[15]]);
+    sec.saturating_mul(1_000_000_000).saturating_add(nsec)
 }
 
 /// Darwin `mach_absolute_time` → nlist `_mach_absolute_time`.
@@ -5011,29 +5040,6 @@ pub(crate) unsafe extern "C" fn vm_remap(
 
 // ── PRNG ────────────────────────────────────────────────────────────────────
 
-static mut RAND_STATE: u32 = 1;
-
-/// C `srand` → nlist `_srand`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn srand(seed: u32) {
-    unsafe {
-        RAND_STATE = if seed == 0 { 1 } else { seed };
-    }
-}
-
-/// C `rand` → nlist `_rand` (LCG; not crypto).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rand() -> c_int {
-    // SAFETY: single-threaded init paths; fine for curl scaffolding.
-    unsafe {
-        // Numerical Recipes LCG constants.
-        RAND_STATE = RAND_STATE
-            .wrapping_mul(1_664_525)
-            .wrapping_add(1_013_904_223);
-        c_int::try_from(RAND_STATE >> 1).unwrap_or(0)
-    }
-}
-
 // ── time ────────────────────────────────────────────────────────────────────
 
 /// C `gettimeofday` → nlist `_gettimeofday`.
@@ -5512,6 +5518,17 @@ pub(crate) unsafe extern "C" fn posix_memalign(
     0
 }
 
+/// C `valloc` → nlist `_valloc`: page-aligned allocation.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn valloc(size: usize) -> *mut c_void {
+    let page = usize::try_from(unsafe { getpagesize() }).unwrap_or(4096);
+    let p = crate::kh_core::heap::allocate_aligned(size, page);
+    if p.is_null() {
+        errno::set_errno(ENOMEM);
+    }
+    p
+}
+
 // ── flock (POSIX; guest `ar` holds archive advisory lock) ────────────────────
 //
 // Soft: single-process bottle builds don't need cross-process advisory locks.
@@ -5682,6 +5699,7 @@ pub(crate) unsafe extern "C" fn getopt(
         }
         let mut found = false;
         let mut needs_arg = false;
+        let mut optional_arg = false;
         while *sp != 0 {
             let c = *sp as u8;
             sp = sp.add(1);
@@ -5689,11 +5707,12 @@ pub(crate) unsafe extern "C" fn getopt(
                 found = true;
                 if *sp as u8 == b':' {
                     needs_arg = true;
+                    optional_arg = *sp.add(1) as u8 == b':';
                 }
                 break;
             }
-            // Skip trailing ':' of other options.
-            if *sp as u8 == b':' {
+            // Skip trailing ':' (or "::") of other options.
+            while *sp as u8 == b':' {
                 sp = sp.add(1);
             }
         }
@@ -5721,9 +5740,16 @@ pub(crate) unsafe extern "C" fn getopt(
                 getopt_reset_scan();
                 return c_int::from(opt_ch);
             }
+            if optional_arg {
+                // "o::": only an attached argument counts.
+                optarg = core::ptr::null_mut();
+                optind += 1;
+                getopt_reset_scan();
+                return c_int::from(opt_ch);
+            }
             // Next argv is the argument.
             if optind + 1 >= argc {
-                optind += 1;
+                optind += 2;
                 getopt_reset_scan();
                 optarg = core::ptr::null_mut();
                 let a0 = *argv;
@@ -6062,7 +6088,44 @@ unsafe fn finish_long(
     }
 }
 
+/// Start / end (exclusive) of the run of non-options being moved to the end.
+static mut NONOPT_START: c_int = -1;
+static mut NONOPT_END: c_int = -1;
+
+/// Moves `argv[start..end]` behind `argv[end..opt]` (block rotation).
+unsafe fn permute_args(argv: *const *mut c_char, start: c_int, end: c_int, opt: c_int) {
+    let a = argv.cast_mut();
+    let reverse = |mut lo: c_int, mut hi: c_int| {
+        hi -= 1;
+        while lo < hi {
+            unsafe { core::ptr::swap(a.add(lo as usize), a.add(hi as usize)) };
+            lo += 1;
+            hi -= 1;
+        }
+    };
+    reverse(start, end);
+    reverse(end, opt);
+    reverse(start, opt);
+}
+
+/// Called when option scanning ends: puts permuted non-options at `optind`.
+unsafe fn getopt_long_finish(argv: *const *mut c_char) {
+    unsafe {
+        if NONOPT_END != -1 {
+            permute_args(argv, NONOPT_START, NONOPT_END, optind);
+            optind -= NONOPT_END - NONOPT_START;
+        } else if NONOPT_START != -1 {
+            optind = NONOPT_START;
+        }
+        NONOPT_START = -1;
+        NONOPT_END = -1;
+    }
+}
+
 /// Shared `getopt_long` / `getopt_long_only`.
+///
+/// Like BSD, non-option arguments are permuted behind the options unless the
+/// option string starts with `+` or `POSIXLY_CORRECT` is set.
 unsafe fn getopt_long_inner(
     argc: c_int,
     argv: *const *mut c_char,
@@ -6079,34 +6142,63 @@ unsafe fn getopt_long_inner(
             optreset = 0;
             optind = 1;
             getopt_reset_scan();
+            NONOPT_START = -1;
+            NONOPT_END = -1;
         }
         if optind < 1 {
             optind = 1;
             getopt_reset_scan();
         }
-        if optind >= argc {
-            return -1;
-        }
-        let arg = argv_cstr(argv, optind);
-        if arg.is_null() {
-            return -1;
-        }
-        let b0 = *arg as u8;
-        let b1 = *arg.add(1) as u8;
+        let no_permute = *optstring as u8 == b'+' || !getenv(c"POSIXLY_CORRECT".as_ptr()).is_null();
+        let optstring = if *optstring as u8 == b'+' {
+            optstring.add(1)
+        } else {
+            optstring
+        };
+        // Skip non-options (remembering them) until the next option or the end.
+        let (arg, b0, b1) = loop {
+            if GETOPT_POS <= 1 {
+                if optind >= argc {
+                    getopt_long_finish(argv);
+                    return -1;
+                }
+                let arg = argv_cstr(argv, optind);
+                if arg.is_null() {
+                    getopt_long_finish(argv);
+                    return -1;
+                }
+                let b0 = *arg as u8;
+                let b1 = *arg.add(1) as u8;
+                if b0 != b'-' || b1 == 0 {
+                    if no_permute {
+                        return -1;
+                    }
+                    if NONOPT_START == -1 {
+                        NONOPT_START = optind;
+                    } else if NONOPT_END != -1 {
+                        permute_args(argv, NONOPT_START, NONOPT_END, optind);
+                        NONOPT_START = optind - (NONOPT_END - NONOPT_START);
+                        NONOPT_END = -1;
+                    }
+                    optind += 1;
+                    continue;
+                }
+                if NONOPT_START != -1 && NONOPT_END == -1 {
+                    NONOPT_END = optind;
+                }
+                if b1 == b'-' && *arg.add(2) == 0 {
+                    optind += 1;
+                    getopt_long_finish(argv);
+                    return -1;
+                }
+                break (arg, b0, b1);
+            }
+            let arg = argv_cstr(argv, optind);
+            break (arg, *arg as u8, *arg.add(1) as u8);
+        };
+        let _ = b0;
         let silent = *optstring as u8 == b':';
         let a0 = argv_cstr(argv, 0);
-
-        if b0 != b'-' {
-            return -1;
-        }
-        if b1 == 0 {
-            return -1;
-        }
-        if b1 == b'-' && *arg.add(2) == 0 {
-            optind += 1;
-            getopt_reset_scan();
-            return -1;
-        }
 
         let is_double = b1 == b'-';
         let try_long = is_double || long_only;
@@ -6151,7 +6243,11 @@ unsafe fn getopt_long_inner(
             // long_only and no long match → short options below.
         }
 
-        getopt(argc, argv, optstring)
+        let r = getopt(argc, argv, optstring);
+        if r == -1 {
+            getopt_long_finish(argv);
+        }
+        r
     }
 }
 
