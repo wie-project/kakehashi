@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::os::fd::RawFd;
 
-use crate::bottle::{self, translate_path};
+use crate::bottle;
 use crate::host;
 use crate::mem::registry_check_range;
 use crate::process;
@@ -39,6 +39,10 @@ const DARWIN_O_APPEND: u64 = 0x0008;
 const DARWIN_O_EXCL: u64 = 0x0800;
 /// Approximate `O_NONBLOCK` for GETFL reporting.
 const DARWIN_O_NONBLOCK: u64 = 0x0004;
+const DARWIN_O_SYNC: u64 = 0x0080;
+const DARWIN_O_NOFOLLOW: u64 = 0x0100;
+const DARWIN_O_DIRECTORY: u64 = 0x0010_0000;
+const DARWIN_O_CLOEXEC: u64 = 0x0100_0000;
 
 /// Darwin `lseek` whence.
 const SEEK_SET: i32 = 0;
@@ -105,11 +109,14 @@ pub(crate) fn handle_openat(args: SyscallArgs) -> SyscallResult {
     let Ok(c_path) = std::ffi::CString::new(bytes) else {
         return SyscallResult::err(name, EFAULT);
     };
+    if args.x2 & 0x3 == 0x3 {
+        return SyscallResult::err(name, EINVAL);
+    }
     let Some(rc) = host::openat(host_dir, &c_path, flags, mode) else {
-        return SyscallResult::err(name, ENOENT);
+        return open_fail(name, &path, "openat(dirfd)");
     };
     let thin = open_flags_readonly(args.x2);
-    finish_open_maybe_thin(name, rc, thin, Some(&path))
+    apply_open_cloexec(finish_open_maybe_thin(name, rc, thin, Some(&path)), args.x2)
 }
 
 fn open_path(path_ptr: u64, flags: u64, mode: u32, name: &'static str) -> SyscallResult {
@@ -137,7 +144,26 @@ fn open_fail(name: &'static str, path: &str, why: &str) -> SyscallResult {
     SyscallResult::err(name, darwin)
 }
 
+/// Applies the guest-visible `O_CLOEXEC` to a freshly opened descriptor.
+fn apply_open_cloexec(r: SyscallResult, flags: u64) -> SyscallResult {
+    if !r.error
+        && flags & DARWIN_O_CLOEXEC != 0
+        && let Some(gfd) = r.retval.and_then(|v| i32::try_from(v).ok())
+    {
+        process::fd_set_cloexec(gfd, true);
+    }
+    r
+}
+
 fn open_translated(path: &str, flags: u64, mode: u32, name: &'static str) -> SyscallResult {
+    // Access mode 3 is not valid on Darwin.
+    if flags & 0x3 == 0x3 {
+        return SyscallResult::err(name, EINVAL);
+    }
+    apply_open_cloexec(open_translated_inner(path, flags, mode, name), flags)
+}
+
+fn open_translated_inner(path: &str, flags: u64, mode: u32, name: &'static str) -> SyscallResult {
     let r = open_translated_once(path, flags, mode, name);
     if !r.error {
         return r;
@@ -203,7 +229,7 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
         return open_fail(name, path, "openat");
     }
 
-    let Ok(host_path) = translate_path(path) else {
+    let Ok(host_path) = bottle::translate_path_cwd_relative(path) else {
         log_open_fail(path, libc::ENOENT, "ENOENT(translate)");
         return SyscallResult::err(name, ENOENT);
     };
@@ -221,6 +247,7 @@ fn open_translated_once(path: &str, flags: u64, mode: u32, name: &'static str) -
     // missing parents when the guest asked for O_CREAT (fopen "w" / curl -o).
     if creat
         && first_err == libc::ENOENT
+        && path.starts_with('/')
         && let Some(parent) = host_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -669,6 +696,15 @@ pub(crate) fn darwin_to_host_open_flags(raw: u64) -> libc::c_int {
     }
     if of.has(OpenFlags::EXCLUSIVE) {
         f |= libc::O_EXCL;
+    }
+    if raw & DARWIN_O_NOFOLLOW != 0 {
+        f |= libc::O_NOFOLLOW;
+    }
+    if raw & DARWIN_O_DIRECTORY != 0 {
+        f |= libc::O_DIRECTORY;
+    }
+    if raw & DARWIN_O_SYNC != 0 {
+        f |= libc::O_SYNC;
     }
     f
 }

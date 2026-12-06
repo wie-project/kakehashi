@@ -89,42 +89,142 @@ unsafe fn fnmatch_inner(mut pat: *const c_char, mut s: *const c_char) -> bool {
     }
 }
 
-/// C `realpath` → nlist `_realpath`.
+/// C `realpath` → nlist `_realpath`: absolute path with `.`/`..` removed and
+/// every symlink resolved; the target must exist.
 ///
-/// Soft: copy the path, but still require the path to exist (Darwin
-/// `realpath` returns `NULL` + `ENOENT` when the target is missing). Modern
-/// `ld` uses this when processing `-syslibroot` before adding default
-/// `$root/usr/lib` library search paths.
+/// Walks the path one component at a time, reading each candidate with
+/// `readlink`: a link splices its target in front of the unread rest (more than
+/// 32 of them is `ELOOP`), anything else must simply exist.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn realpath(
     path: *const c_char,
     resolved: *mut c_char,
 ) -> *mut c_char {
-    const F_OK: c_int = 0;
-    if path.is_null() {
+    const PATH_MAX: usize = 1024;
+    const ENOENT: i32 = 2;
+    const ENAMETOOLONG: i32 = 63;
+    const ELOOP: i32 = 62;
+    const MAX_LINKS: u32 = 32;
+    if path.is_null() || path.addr() < crate::dylib::libsystem_c::stdio::PAGEZERO_END {
         errno::set_errno(EINVAL);
-        return core::ptr::null_mut();
-    }
-    // Reject PAGEZERO / unrebased guest pointers.
-    if path.addr() < crate::dylib::libsystem_c::stdio::PAGEZERO_END {
-        errno::set_errno(EINVAL);
-        return core::ptr::null_mut();
-    }
-    // Darwin: path must exist. Use freestanding `access(F_OK)`.
-    let exists = unsafe { crate::dylib::libsystem_c::posix::access(path, F_OK) } == 0;
-    if !exists {
-        errno::set_errno(2); // ENOENT
         return core::ptr::null_mut();
     }
     let n = unsafe { strlen(path) };
-    // PATH_MAX-ish cap for stack resolved buffers callers pass in.
-    if n >= 1024 {
-        errno::set_errno(63); // ENAMETOOLONG-ish
+    if n == 0 {
+        errno::set_errno(ENOENT);
         return core::ptr::null_mut();
     }
-    let out = if resolved.is_null() {
-        let p = unsafe { malloc(n.saturating_add(1)) };
+    if n >= PATH_MAX {
+        errno::set_errno(ENAMETOOLONG);
+        return core::ptr::null_mut();
+    }
+    let mut res = [0_u8; PATH_MAX];
+    let mut rl: usize;
+    let mut rest = [0_u8; 2 * PATH_MAX];
+    let mut rest_len = n;
+    let src = unsafe { core::slice::from_raw_parts(path.cast::<u8>(), n) };
+    rest[..n].copy_from_slice(src);
+    let mut pos = 0_usize;
+    if src[0] == b'/' {
+        res[0] = b'/';
+        rl = 1;
+    } else {
+        let p =
+            unsafe { crate::dylib::libsystem_c::posix::getcwd(res.as_mut_ptr().cast(), PATH_MAX) };
         if p.is_null() {
+            return core::ptr::null_mut();
+        }
+        rl = unsafe { strlen(res.as_ptr().cast()) };
+    }
+    let mut links = 0_u32;
+    while pos < rest_len {
+        if rest[pos] == b'/' {
+            pos += 1;
+            continue;
+        }
+        let mut end = pos;
+        while end < rest_len && rest[end] != b'/' {
+            end += 1;
+        }
+        let comp_len = end - pos;
+        if comp_len == 1 && rest[pos] == b'.' {
+            pos = end;
+            continue;
+        }
+        if comp_len == 2 && rest[pos] == b'.' && rest[pos + 1] == b'.' {
+            while rl > 1 && res[rl - 1] != b'/' {
+                rl -= 1;
+            }
+            if rl > 1 {
+                rl -= 1;
+            }
+            pos = end;
+            continue;
+        }
+        let before = rl;
+        if rl > 1 {
+            if rl + 1 >= PATH_MAX {
+                errno::set_errno(ENAMETOOLONG);
+                return core::ptr::null_mut();
+            }
+            res[rl] = b'/';
+            rl += 1;
+        }
+        if rl + comp_len >= PATH_MAX {
+            errno::set_errno(ENAMETOOLONG);
+            return core::ptr::null_mut();
+        }
+        res[rl..rl + comp_len].copy_from_slice(&rest[pos..end]);
+        rl += comp_len;
+        res[rl] = 0;
+        pos = end;
+        let mut link = [0_u8; PATH_MAX];
+        let got = unsafe {
+            crate::dylib::libsystem_c::posix::readlink(
+                res.as_ptr().cast(),
+                link.as_mut_ptr().cast(),
+                PATH_MAX - 1,
+            )
+        };
+        if got < 0 {
+            // EINVAL: not a symlink, it exists. Anything else is the answer.
+            if errno::get_errno() != EINVAL {
+                return core::ptr::null_mut();
+            }
+            continue;
+        }
+        links += 1;
+        if links > MAX_LINKS {
+            errno::set_errno(ELOOP);
+            return core::ptr::null_mut();
+        }
+        let ll = got.unsigned_abs();
+        let tail = rest_len - pos;
+        if ll + 1 + tail > rest.len() {
+            errno::set_errno(ENAMETOOLONG);
+            return core::ptr::null_mut();
+        }
+        let mut joined = [0_u8; 2 * PATH_MAX];
+        joined[..ll].copy_from_slice(&link[..ll]);
+        joined[ll] = b'/';
+        joined[ll + 1..ll + 1 + tail].copy_from_slice(&rest[pos..rest_len]);
+        rest = joined;
+        rest_len = ll + 1 + tail;
+        pos = 0;
+        if link[0] == b'/' {
+            rl = 1;
+        } else {
+            rl = before;
+        }
+    }
+    if rl == 0 {
+        rl = 1;
+        res[0] = b'/';
+    }
+    let out = if resolved.is_null() {
+        let p = unsafe { malloc(PATH_MAX) };
+        if p.is_null() {
+            errno::set_errno(12);
             return core::ptr::null_mut();
         }
         p.cast::<c_char>()
@@ -132,7 +232,8 @@ pub(crate) unsafe extern "C" fn realpath(
         resolved
     };
     unsafe {
-        strcpy(out, path);
+        core::ptr::copy_nonoverlapping(res.as_ptr(), out.cast::<u8>(), rl);
+        *out.add(rl) = 0;
     }
     out
 }

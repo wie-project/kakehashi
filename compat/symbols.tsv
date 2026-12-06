@@ -345,9 +345,9 @@ _cfmakeraw	unreviewed
 _cfsetispeed	unreviewed		
 _cfsetospeed	unreviewed		
 _cfsetspeed	unreviewed		
-_chdir	unreviewed		
+_chdir	real	oracle:fsops. Errno per failure kind; relative paths with .. ; a failed chdir keeps the directory	oracle:fsops
 _chmod	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
-_chown	unreviewed		
+_chown	real	oracle:fsops. Own uid/gid and -1 no-ops; ENOENT, ENOTDIR; changing to another owner is not probed	oracle:fsops
 _class_getName	unreviewed		
 _clearerr	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _clock_gettime	unreviewed		
@@ -437,8 +437,8 @@ _execv	unreviewed
 _execve	unreviewed		
 _execvp	unreviewed		
 _exit	real	man:exit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
-_fchmod	unreviewed		
-_fchmodat	unreviewed		
+_fchmod	real	oracle:fsops. Errno per failure kind (EBADF); mode bits	oracle:fsops
+_fchmodat	real	oracle:fsops. AT_FDCWD and dirfd forms, AT_SYMLINK_NOFOLLOW on a regular file, EBADF, EINVAL for unknown flags	oracle:fsops
 _fclonefileat	unreviewed		
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fcntl	unreviewed		
@@ -478,10 +478,10 @@ _fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for nega
 _fsetxattr	soft-stub	soft success; curl --xattr	
 _fstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fstatat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
-_fsync	unreviewed		
+_fsync	real	oracle:fsops. Regular files and directories succeed; EBADF; EINVAL for a pipe	oracle:fsops
 _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
-_ftruncate	unreviewed		
+_ftruncate	real	oracle:fsops. EINVAL for a read-only fd, directory, pipe or negative length; EBADF; offset unchanged	oracle:fsops
 _ftrylockfile	soft-stub	0 = locked	
 _fts_children	unreviewed		
 _fts_children$INODE64	unreviewed		
@@ -494,14 +494,14 @@ _fts_read$INODE64	unreviewed
 _fts_set	unreviewed		
 _fts_set$INODE64	unreviewed		
 _funlockfile	soft-stub	trivial body empty	
-_futimes	soft-stub	soft success	
+_futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
 _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _gai_strerror	unreviewed		
 _getaddrinfo	unreviewed		
 _getbsize	unreviewed		
 _getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
 _getcontext	unreviewed		
-_getcwd	unreviewed		
+_getcwd	real	oracle:fsops. ERANGE for a small buffer, EINVAL for size 0, NULL buffer allocates at least PATH_MAX	oracle:fsops
 _getdelim	real	oracle:stdioalias, oracle:stdiobuf. any delimiter incl. NUL, no line limit, EINVAL on NULL arguments	oracle:stdioalias
 _getdtablesize	unreviewed		
 _getegid	unreviewed		
@@ -617,7 +617,7 @@ _kh_tlv_bootstrap_impl	unreviewed
 _kill	partial	man:kill(2); oracle:signals, oracle:sigmisc. Targets: self, own children, own process group (others EPERM, missing pids ESRCH, signal 0 checks any pid); sandbox policy, not a macOS rule	oracle:signals; oracle:sigmisc
 _killpg	real	man:killpg(3). pgrp 0 is the caller's group; oracle:sigmisc	oracle:sigmisc
 _kqueue	unreviewed		
-_link	unreviewed		
+_link	real	oracle:fsops. Errno per failure kind (EEXIST, EPERM for a directory); link count	oracle:fsops
 _listen	unreviewed		
 _listxattr	soft-stub	empty list	
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
@@ -628,7 +628,7 @@ _log2	unreviewed
 _longjmp	unreviewed		
 _lseek	unreviewed		
 _lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
-_lutimes	soft-stub	soft success	
+_lutimes	real	oracle:fsops. Sets times on the link itself	oracle:fsops
 _mach_absolute_time	unreviewed		
 _mach_continuous_time	unreviewed		
 _mach_host_self	soft-stub	mach_host_self → soft port 1	
@@ -666,7 +666,7 @@ _memmove	real	oracle:strmem. Return values, truncation, padding and empty/edge i
 _memset	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _memset_pattern16	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _memset_s	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_mkdir	unreviewed		
+_mkdir	real	oracle:fsops. Errno per failure kind (EEXIST, ENOENT, ENOTDIR, ENAMETOOLONG), mode filtered by umask, trailing slash	oracle:fsops
 _mkdtemp	real	man:mkdtemp(3); oracle:errmsg. Mode 0700	oracle:errmsg
 _mkpath_np	unreviewed		
 _mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
@@ -698,8 +698,8 @@ _objc_retain	soft-stub	objc_retain — soft: return the same pointer
 _objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration	
 _objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
 _objc_storeStrong	unreviewed		
-_open	unreviewed		
-_openat	unreviewed		
+_open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; lowest free fd number is not claimed	oracle:fsat
+_openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
 _opendir	unreviewed		
 _optarg	unreviewed		
 _opterr	unreviewed		
@@ -801,12 +801,12 @@ _read	unreviewed
 _readdir	unreviewed		
 _readdir_r	unreviewed		
 _readline	unreviewed		
-_readlink	unreviewed		
+_readlink	real	oracle:fsops. Errno per failure kind; truncation without NUL; zero-length buffer returns 0	oracle:fsops
 _readv	unreviewed		
 _realloc	unreviewed		
 _reallocf	unreviewed		
-_realpath	unreviewed		
-_realpath$DARWIN_EXTSN	unreviewed		
+_realpath	real	oracle:fsat. Resolves symlinks, . and .. component by component; ENOENT, ENOTDIR, ELOOP, EINVAL for NULL, empty path ENOENT; NULL buffer allocates	oracle:fsat
+_realpath$DARWIN_EXTSN	real	oracle:fsat. Same as realpath	oracle:fsat
 _recv	unreviewed		
 _recvfrom	unreviewed		
 _recvmsg	unreviewed		
@@ -814,13 +814,13 @@ _regcomp	unreviewed
 _regerror	unreviewed		
 _regexec	unreviewed		
 _regfree	unreviewed		
-_remove	unreviewed		
+_remove	real	oracle:fsops. unlink, falling back to rmdir for a directory; non-empty directory gives ENOTEMPTY	oracle:fsops
 _removexattr	soft-stub	ENOATTR	
-_rename	unreviewed		
+_rename	real	oracle:fsops. Errno per failure kind (EISDIR, ENOTDIR, ENOTEMPTY, EINVAL into itself); replaces the target	oracle:fsops
 _rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _rindex	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _rl_readline_name	unreviewed		
-_rmdir	unreviewed		
+_rmdir	real	oracle:fsops. Errno per failure kind (ENOTEMPTY, ENOTDIR, EINVAL for .), trailing slash	oracle:fsops
 _rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
 _sched_yield	unreviewed		
 _sel_registerName	unreviewed		
@@ -915,7 +915,7 @@ _strtoll	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, si
 _strtoul	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtoull	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtoumax	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
-_symlink	unreviewed		
+_symlink	real	oracle:fsops. Errno per failure kind; target stored as translated host path; an empty target is not supported	oracle:fsops
 _sysconf	unreviewed		
 _sysctl	unreviewed		
 _sysctlbyname	unreviewed		
@@ -943,22 +943,22 @@ _towctrans	real	man:towctrans(3); oracle:ctype. Classes/case maps/width recorded
 _towlower	real	man:towlower(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _towupper	real	man:towupper(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _tputs	unreviewed		
-_truncate	unreviewed		
+_truncate	real	oracle:fsops. Grow zero-fills, shrink keeps data; EISDIR, EINVAL for a negative length; follows symlinks	oracle:fsops
 _ttyname	unreviewed		
 _ttyname_r	unreviewed		
-_umask	unreviewed		
+_umask	real	oracle:fsops. Previous mask returned (low 12 bits kept as on macOS), applies to mkdir/open/mkfifo, not to chmod	oracle:fsops
 _uname	unreviewed		
 _uncompress	unreviewed		
 _ungetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ungetwc	unreviewed		
-_unlink	unreviewed		
+_unlink	real	oracle:fsops. Errno per failure kind; a directory gives EPERM as on macOS; open descriptors stay usable	oracle:fsops
 _unsetenv	unreviewed		
 _uselocale	soft-stub	no thread locales; return null	
 _user_from_uid	soft-stub	uid as a number (no user database); ls -l	
 _usleep	real	man:usleep(3); oracle:sigmisc, oracle:sigrestart. Really sleeps; -1/EINTR after a handler	oracle:sigmisc
-_utime	soft-stub	soft success; Apple git add index refresh. Older libc API struct utimbuf *; siblings utimes	
-_utimensat	soft-stub	soft success; mtime not applied	
-_utimes	soft-stub	soft success; curl -R / --remote-time	
+_utime	real	oracle:fsat. struct utimbuf and NULL, ENOENT, ENOTDIR	oracle:fsat
+_utimensat	real	oracle:fsops. AT_FDCWD and dirfd forms, nanoseconds, AT_SYMLINK_NOFOLLOW, EBADF; unknown flag bits are ignored, out-of-range nanoseconds are not claimed	oracle:fsops
+_utimes	real	oracle:fsops. Microsecond precision applied to the file, NULL means now, ENOENT, ENOTDIR	oracle:fsops
 _uuid_generate_random	unreviewed		
 _uuid_unparse	unreviewed		
 _uuid_unparse_upper	unreviewed		
@@ -1069,3 +1069,16 @@ _statfs	real	oracle:fsstat. Errno per failure kind, field relations and struct l
 _statvfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _getattrlist	hard-stub		
 __NSGetProgname	hard-stub		
+_fchdir	real	oracle:fsops. ENOTDIR for a file, EBADF	oracle:fsops
+_lchown	real	oracle:fsops. Own uid/gid; changing to another owner is not probed	oracle:fsops
+_fchown	real	oracle:fsops. Own uid/gid, EBADF; changing to another owner is not probed	oracle:fsops
+_fchownat	real	oracle:fsops. AT_FDCWD form with own uid/gid; changing to another owner is not probed	oracle:fsops
+_futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
+_chflags	partial	Only flags 0 (succeeds after a stat) is supported; others fail with ENOTSUP	
+_fchflags	partial	Only flags 0 (succeeds after an fstat) is supported; others fail with ENOTSUP	
+_unlinkat	real	oracle:fsat. AT_REMOVEDIR, EPERM for a directory without it, ENOTDIR, ENOTEMPTY, EBADF	oracle:fsat
+_linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
+_renameat	real	oracle:fsat. Cross-directory, ENOENT, EBADF, ENOTDIR	oracle:fsat
+_symlinkat	real	oracle:fsat. dirfd form, EEXIST	oracle:fsat
+_readlinkat	real	oracle:fsat. dirfd form, EINVAL for a non-link, ENOENT, EBADF	oracle:fsat
+_mkdirat	real	oracle:fsat. dirfd and AT_FDCWD forms, EEXIST, EBADF, mode filtered by umask	oracle:fsat

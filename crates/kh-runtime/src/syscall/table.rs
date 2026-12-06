@@ -109,6 +109,42 @@ pub enum BsdSyscall {
     Faccessat,
     /// `mkfifo`.
     Mkfifo,
+    /// `linkat`.
+    Linkat,
+    /// `unlinkat`.
+    Unlinkat,
+    /// `readlinkat`.
+    Readlinkat,
+    /// `symlinkat`.
+    Symlinkat,
+    /// `mkdirat`.
+    Mkdirat,
+    /// `renameat`.
+    Renameat,
+    /// `truncate`.
+    Truncate,
+    /// `fchdir`.
+    Fchdir,
+    /// `umask`.
+    Umask,
+    /// `chown`.
+    Chown,
+    /// `lchown`.
+    Lchown,
+    /// `fchown`.
+    Fchown,
+    /// `fchownat`.
+    Fchownat,
+    /// `fchmodat`.
+    Fchmodat,
+    /// `utimes`.
+    Utimes,
+    /// `futimes`.
+    Futimes,
+    /// `utimensat`.
+    Utimensat,
+    /// `futimens`.
+    Futimens,
     /// `chmod`.
     Chmod,
     /// `statfs64`.
@@ -256,6 +292,24 @@ impl BsdSyscall {
             Self::Fstatat => "fstatat",
             Self::Faccessat => "faccessat",
             Self::Mkfifo => "mkfifo",
+            Self::Linkat => "linkat",
+            Self::Unlinkat => "unlinkat",
+            Self::Readlinkat => "readlinkat",
+            Self::Symlinkat => "symlinkat",
+            Self::Mkdirat => "mkdirat",
+            Self::Renameat => "renameat",
+            Self::Truncate => "truncate",
+            Self::Fchdir => "fchdir",
+            Self::Umask => "umask",
+            Self::Chown => "chown",
+            Self::Lchown => "lchown",
+            Self::Fchown => "fchown",
+            Self::Fchownat => "fchownat",
+            Self::Fchmodat => "fchmodat",
+            Self::Utimes => "utimes",
+            Self::Futimes => "futimes",
+            Self::Utimensat => "utimensat",
+            Self::Futimens => "futimens",
             Self::Chmod => "chmod",
             Self::Statfs => "statfs",
             Self::Fstatfs => "fstatfs",
@@ -376,6 +430,24 @@ impl BsdSyscall {
             Self::Fstatat => 470,
             Self::Faccessat => 466,
             Self::Mkfifo => 132,
+            Self::Linkat => 560,
+            Self::Unlinkat => 561,
+            Self::Readlinkat => 562,
+            Self::Symlinkat => 563,
+            Self::Mkdirat => 564,
+            Self::Renameat => 565,
+            Self::Truncate => 200,
+            Self::Fchdir => 13,
+            Self::Umask => 60,
+            Self::Chown => 16,
+            Self::Lchown => 364,
+            Self::Fchown => 123,
+            Self::Fchownat => 468,
+            Self::Fchmodat => 467,
+            Self::Utimes => 138,
+            Self::Futimes => 139,
+            Self::Utimensat => 540,
+            Self::Futimens => 541,
             Self::Chmod => 15,
             Self::Statfs => 345,
             Self::Fstatfs => 346,
@@ -496,6 +568,24 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         470 | 471 => Some(BsdSyscall::Fstatat), // fstatat / nocancel
         466 => Some(BsdSyscall::Faccessat),
         132 => Some(BsdSyscall::Mkfifo),
+        560 => Some(BsdSyscall::Linkat),
+        561 => Some(BsdSyscall::Unlinkat),
+        562 => Some(BsdSyscall::Readlinkat),
+        563 => Some(BsdSyscall::Symlinkat),
+        564 => Some(BsdSyscall::Mkdirat),
+        565 => Some(BsdSyscall::Renameat),
+        200 => Some(BsdSyscall::Truncate),
+        13 => Some(BsdSyscall::Fchdir),
+        60 => Some(BsdSyscall::Umask),
+        16 => Some(BsdSyscall::Chown),
+        364 => Some(BsdSyscall::Lchown),
+        123 => Some(BsdSyscall::Fchown),
+        468 => Some(BsdSyscall::Fchownat),
+        467 => Some(BsdSyscall::Fchmodat),
+        138 => Some(BsdSyscall::Utimes),
+        139 => Some(BsdSyscall::Futimes),
+        540 => Some(BsdSyscall::Utimensat),
+        541 => Some(BsdSyscall::Futimens),
         15 => Some(BsdSyscall::Chmod),
         345 => Some(BsdSyscall::Statfs),
         346 => Some(BsdSyscall::Fstatfs),
