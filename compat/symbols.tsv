@@ -420,8 +420,8 @@ _dlclose	soft-stub	C dlclose → 0 images stay mapped for the process
 _dlerror	unreviewed		
 _dlopen	unreviewed		
 _dlsym	unreviewed		
-_dup	real	oracle:fdio. Shares the offset, clears close-on-exec, EBADF	oracle:fdio
-_dup2	real	oracle:fdio. Same descriptor is a no-op, EBADF, replaces the target, high targets, clears close-on-exec; lowest-free numbering is not claimed	oracle:fdio
+_dup	real	oracle:fdio. Shares the offset, clears close-on-exec, EBADF, lowest free number	oracle:fdio
+_dup2	real	oracle:fdio. Same descriptor is a no-op, EBADF, replaces the target, high targets, clears close-on-exec; the lowest free number is returned	oracle:fdio
 _dyld_get_image_name	soft-stub	trivial body const	
 _dyld_image_count	soft-stub	trivial body const	
 _dyld_stub_binder	unreviewed		
@@ -441,7 +441,7 @@ _fchmod	real	oracle:fsops. Errno per failure kind (EBADF); mode bits	oracle:fsop
 _fchmodat	real	oracle:fsops. AT_FDCWD and dirfd forms, AT_SYMLINK_NOFOLLOW on a regular file, EBADF, EINVAL for unknown flags	oracle:fsops
 _fclonefileat	unreviewed		
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC), F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
+_fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC) at or above the given number, F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
 _fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), "a" sets O_APPEND, bad fd EBADF	oracle:stdioalias
 _feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -698,7 +698,7 @@ _objc_retain	soft-stub	objc_retain — soft: return the same pointer
 _objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration	
 _objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
 _objc_storeStrong	unreviewed		
-_open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; lowest free fd number is not claimed	oracle:fsat
+_open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; the lowest free descriptor number is returned	oracle:fsat
 _openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
 _opendir	real	oracle:fdio. ENOENT, ENOTDIR (file or symlink to file), symlink to directory, directories of 700 entries	oracle:fdio
 _optarg	unreviewed		

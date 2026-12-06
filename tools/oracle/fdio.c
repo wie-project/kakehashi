@@ -111,6 +111,26 @@ static void s_close_dup(void) {
   end("close_dup");
 }
 
+static void s_lowest(void) {
+  begin();
+  mk("f", "x");
+  int a = open("f", O_RDONLY), b = open("f", O_RDONLY), c = open("f", O_RDONLY);
+  P("consecutive=%d\n", b == a + 1 && c == b + 1);
+  close(b); int r = open("f", O_RDONLY); P("reuse_hole=%d\n", r == b);
+  close(a); close(r); int r2 = open("f", O_RDONLY); P("reuse_lowest=%d\n", r2 == a);
+  int d = dup(c); P("dup_next=%d\n", d == c + 1 || d == a + 1);
+  close(d); close(r2);
+  int x = open("f", O_RDONLY); close(x); int y = dup(c); P("dup_lowest=%d\n", y == x);
+  int p[2]; close(y); pipe(p); P("pipe_lowest=%d consecutive=%d\n", p[0] == x, p[1] == p[0] + 1);
+  close(p[0]); close(p[1]);
+  int m = fcntl(c, F_DUPFD, 40); P("dupfd_min exact=%d\n", m == 40);
+  int m2 = fcntl(c, F_DUPFD, 40); P("dupfd_min_next=%d\n", m2 == 41);
+  close(m); int m3 = fcntl(c, F_DUPFD, 40); P("dupfd_min_reuse=%d\n", m3 == 40);
+  int low = open("f", O_RDONLY); P("low_unaffected_by_high=%d\n", low < 40);
+  int s0 = dup(0); P("dup_stdin_lowest=%d\n", s0 < 40);
+  end("lowest");
+}
+
 static void s_pipe(void) {
   begin();
   signal(SIGPIPE, SIG_IGN);
@@ -369,7 +389,7 @@ static void s_dir(void) {
 int main(void) {
   char tmpl[] = "/tmp/khfdXXXXXX"; if (!mkdtemp(tmpl)) return 1; strcpy(root, tmpl);
   printf("{\n  \"scenarios\": [");
-  s_close_dup(); s_pipe(); s_rw(); s_pread(); s_lseek(); s_fcntl(); s_flock(); s_isatty(); s_dir();
+  s_close_dup(); s_lowest(); s_pipe(); s_rw(); s_pread(); s_lseek(); s_fcntl(); s_flock(); s_isatty(); s_dir();
   printf("\n  ]\n}\n");
   return 0;
 }

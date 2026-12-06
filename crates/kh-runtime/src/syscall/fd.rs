@@ -24,6 +24,8 @@ const F_GETFL: i32 = 3;
 const F_SETFL: i32 = 4;
 /// Darwin `F_DUPFD_CLOEXEC` (same as `F_DUPFD` + `FD_CLOEXEC`).
 const F_DUPFD_CLOEXEC: i32 = 67;
+/// Darwin `EMFILE`.
+const EMFILE: i64 = 24;
 /// Darwin `F_GETPATH` — write path of `fd` into `arg` buffer (`MAXPATHLEN`).
 const F_GETPATH: i32 = 50;
 const F_GETLK: i32 = 7;
@@ -303,10 +305,6 @@ fn mkdirat_p(dirfd: RawFd, rel: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
-fn finish_open(name: &'static str, host_fd: RawFd) -> SyscallResult {
-    finish_open_maybe_thin(name, host_fd, false, None)
-}
-
 /// Like [`finish_open`], but when `thin_fat` is set (read-only file open),
 /// fat/universal Mach-O is replaced with an arm64-only view for the guest.
 ///
@@ -531,7 +529,13 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             }
             let old = reg_as_i32(args.x0);
             let nb = process::fd_guest_nonblock(old);
-            let r = finish_open(name, rc);
+            // The new descriptor is the lowest free guest number >= `arg`.
+            let r = if let Some(gfd) = process::fd_alloc_min(rc, arg) {
+                SyscallResult::ok(name, u64::try_from(gfd).unwrap_or(0))
+            } else {
+                host::close_fd(rc);
+                SyscallResult::err(name, EMFILE)
+            };
             if !r.error
                 && let Some(gfd) = r.retval.and_then(|v| i32::try_from(v).ok())
             {

@@ -200,6 +200,8 @@ pub fn fd_take(gfd: i32) -> Option<RawFd> {
     };
     let slot = FD_HOST.get(idx)?;
     let v = slot.swap(FD_EMPTY, Ordering::AcqRel);
+    // Keep the allocation hint at the lowest free number (POSIX: lowest fd).
+    FD_NEXT.fetch_min(gfd, Ordering::Relaxed);
     fd_reset_cloexec(idx);
     if let Some(t) = FD_TLS.get(idx) {
         t.store(0, Ordering::Release);
@@ -321,7 +323,14 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
         if try_claim_slot(idx, host_fd) {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
-            FD_NEXT.store(gfd.saturating_add(1), Ordering::Relaxed);
+            // Everything below `gfd` is taken: advance the hint, unless a
+            // concurrent `close` already lowered it.
+            let _ = FD_NEXT.compare_exchange(
+                i32::try_from(start).unwrap_or(3),
+                gfd.saturating_add(1),
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            );
             return Some(gfd);
         }
     }
@@ -330,6 +339,23 @@ pub fn fd_alloc(host_fd: RawFd) -> Option<i32> {
             let gfd = i32::try_from(idx).ok()?;
             fd_set_guest_nonblock(gfd, false);
             FD_NEXT.store(gfd.saturating_add(1), Ordering::Relaxed);
+            return Some(gfd);
+        }
+    }
+    None
+}
+
+/// Allocates the lowest free guest FD slot at or above `min` (`F_DUPFD`).
+#[must_use]
+pub fn fd_alloc_min(host_fd: RawFd, min: i32) -> Option<i32> {
+    if host_fd < 0 {
+        return None;
+    }
+    let start = usize::try_from(min.max(3)).unwrap_or(3);
+    for idx in start..FD_SLOTS {
+        if try_claim_slot(idx, host_fd) {
+            let gfd = i32::try_from(idx).ok()?;
+            fd_set_guest_nonblock(gfd, false);
             return Some(gfd);
         }
     }
