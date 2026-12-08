@@ -1,7 +1,7 @@
 # Guest libSystem symbol registry. One row per exported symbol, tab separated.
-# Columns: symbol  status  source  test
+# Columns: symbol	status	source	test
 #   status: real | partial | hard-stub | soft-stub | unreviewed
-#   source: spec rung + reference (e.g. "man:strtod(3)", "header:sys/stat.h", "oracle:errno")
+#   source: spec rung + reference (e.g. `man:strtod(3)`, `header:sys/stat.h`, `oracle:er...`)
 #   test:   unit test or golden scenario id; REQUIRED for real, optional otherwise
 #   soft-stub: `source` must hold the written reason.
 # `unreviewed` is the initial state of everything that existed before the registry.
