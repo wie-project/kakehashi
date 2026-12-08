@@ -43,6 +43,8 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `setid` | `setuid`, `setgid`, `seteuid`, `setegid`, `setreuid`, `setregid` as an ordinary user |
 | `glob` | `glob`/`globfree` with their flags, the error callback |
 | `copyfile` | `copyfile`/`fcopyfile` (flags, links, trees, callbacks, state) and `removefile` |
+| `pthreads` | thread life cycle (join/detach errors, many detached threads), identity, attributes, names, cancel settings, scheduling queries, `pthread_once` |
+| `locks` | mutex types, static initializers and misuse, condition variables, rwlocks, contention, `os_unfair_lock`, Mach and dispatch semaphores, `dispatch_once` |
 | `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
 | `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |

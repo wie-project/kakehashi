@@ -1,0 +1,13 @@
+{
+  "pthreads": [
+    {"scenario": "join", "output": "create 0\njoin 0 7\njoin again 3\ndetach joined 3\njoin no value 0\nexit value 0 11\njoin self 11\n"},
+    {"scenario": "detach", "output": "detach 0\ndetach again 22\njoin detached 22\njoin gone 3\ndetach gone 3\n"},
+    {"scenario": "many-detached", "output": "failed 0\n"},
+    {"scenario": "identity", "output": "main_np 1\nthreadid null 0\nmain same 1\nequal self 1\nequal main 0\nmain_np 0\nthreadid 0 0 same 1 nonzero 1 differs from main 1\nmach port nonzero 1 differs 1\n"},
+    {"scenario": "attr", "output": "init 0\ndetachstate 0 1\nstacksize 0 524288\nguardsize 0 16384\npolicy 0 1\ninherit 0 1\nscope 0 1\nparam 0 31\nstack_min 16384\nset small 0\nset odd 22\nset zero 22\nset min 0\nbad detachstate 22\nscope process 45\nguard set 0\nguard now 32768\nstacksize now 1048576\ndefault create 0 size 536576 inside 1\n1M create 0 size 1060864 inside 1\ndetachstate now 2\ncreate detached 0\njoin it 22\ndestroy 0\ncreate destroyed 22\nmain stack big 1\n"},
+    {"scenario": "names", "output": "main 0 ''\nset main 0\nmain 'boss'\nsmall 0 'bos'\nzero size 0\n63 chars 0\n64 chars -1\nkept length 63 first a\nnew thread name 0 ''\nset 0\nget 'worker one'\nseen from main 'worker one'\n"},
+    {"scenario": "cancel-state", "output": "enable 1 disable 0 deferred 2 async 0\nstate 0 old 1\nstate 0 old 0\nbad state 22\ntype 0 old 2\ntype 0 old 0\nbad type 22\n"},
+    {"scenario": "sched", "output": "getschedparam 0 policy 1 prio 31\nother 1 fifo 4 rr 2\nmin 15 max 47\nsetschedparam same 0\nconcurrency 0\nset concurrency 0\nconcurrency 4\nnegative 22\nyield 0\n"},
+    {"scenario": "once", "output": "runs 1 saw it done 8 again 0\n"}
+  ]
+}

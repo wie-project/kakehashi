@@ -1,4 +1,5 @@
-//! Minimal pthread: park mutex/cond + real workers via `bsdthread_*`.
+//! pthread: real workers via `bsdthread_*`; locks and semaphores in the
+//! submodules. Behaviour follows `tests/golden/pthreads` and `locks`.
 //!
 //! Soft `pthread_create` → `EAGAIN` plus immediate `pthread_cond_wait` caused
 //! pure-userspace hangs in multi-thread guests (`7zz a`): main waited forever
@@ -13,9 +14,16 @@
 //! Publishing `done` from the guest *before* terminate races with join's
 //! `munmap` of the worker stack while hypercall dispatch still runs on it.
 
-use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+pub(crate) mod attr;
+pub(crate) mod futex;
+pub(crate) mod semaphore;
+pub(crate) mod sync;
+pub(crate) mod unfair;
 
+use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicBool, AtomicPtr, AtomicU8, AtomicU32, AtomicUsize, Ordering};
+
+use crate::KH_HELPER_MAIN_STACK;
 use crate::kh_core::errno;
 use crate::kh_core::heap::{free, malloc};
 use crate::kh_core::sys::{
@@ -23,11 +31,12 @@ use crate::kh_core::sys::{
     SYS_MUNMAP,
 };
 use crate::kh_core::trace;
-use crate::{KH_HELPER_MAIN_STACK, KH_HELPER_PARK, KH_HELPER_WAKE};
 
-const EAGAIN: i32 = 35;
-const EINVAL: i32 = 22;
+const ESRCH: i32 = 3;
+const EDEADLK: i32 = 11;
 const ENOMEM: i32 = 12;
+const EINVAL: i32 = 22;
+const EAGAIN: i32 = 35;
 
 /// Shared with `kh-runtime::thread` (host publishes `done` after stack switch).
 const MAGIC: u64 = 0x4B48_5054_4852_4401; // "KHPTHRD\x01"
@@ -35,7 +44,16 @@ const MAGIC: u64 = 0x4B48_5054_4852_4401; // "KHPTHRD\x01"
 const TLS_MAGIC: u64 = 0x4B48_544C_5301; // "KHTLS\x01"
 /// Guest worker stacks must fit freestanding NEON hypercall frames + host
 /// dispatch + 7zz LZMA worker frames. 1 MiB was tight under `-mmt>1`.
-const STACK_SIZE: usize = 4 * 1024 * 1024;
+const MIN_STACK_MAP: usize = 4 * 1024 * 1024;
+/// `pthread_get_stacksize_np` of a thread reports this much over the size asked
+/// for.
+const STACK_EXTRA: usize = 12 * 1024;
+const NAME_SIZE: usize = 64;
+
+const CANCEL_DISABLE: u32 = 0;
+const CANCEL_ENABLE: u32 = 1;
+const CANCEL_ASYNCHRONOUS: u32 = 0;
+const CANCEL_DEFERRED: u32 = 2;
 const PAGE: usize = 16_384;
 const TLS_SIZE: usize = 96;
 
@@ -94,7 +112,40 @@ struct KhThread {
     start_arg: usize,
     /// Guest TLS base for `TPIDR_EL0` (host may install before jump).
     tsd: *mut GuestTls,
+    // Guest-only fields below.
+    next: *mut KhThread,
+    joining: AtomicU32,
+    /// Stack size the thread reports.
+    reported_stack: usize,
+    state: ThreadState,
 }
+
+/// What every thread has, the main one included.
+struct ThreadState {
+    /// `pthread_threadid_np` value; also names the owner of an unfair lock.
+    number: u32,
+    cancel_state: AtomicU32,
+    cancel_type: AtomicU32,
+    name: [AtomicU8; NAME_SIZE],
+}
+
+impl ThreadState {
+    const fn new(number: u32) -> Self {
+        Self {
+            number,
+            cancel_state: AtomicU32::new(CANCEL_ENABLE),
+            cancel_type: AtomicU32::new(CANCEL_DEFERRED),
+            name: [const { AtomicU8::new(0) }; NAME_SIZE],
+        }
+    }
+}
+
+static MAIN_STATE: ThreadState = ThreadState::new(1);
+static NEXT_NUMBER: AtomicU32 = AtomicU32::new(2);
+
+/// Threads not yet joined or reaped.
+static THREADS: AtomicPtr<KhThread> = AtomicPtr::new(core::ptr::null_mut());
+static THREADS_LOCK: AtomicU32 = AtomicU32::new(0);
 
 type StartFn = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
 
@@ -231,674 +282,6 @@ fn munmap_anon(ptr: *mut u8, len: usize) {
     let addr = u64::try_from(ptr.addr()).unwrap_or(0);
     let total_u = u64::try_from(total).unwrap_or(0);
     let _ = unsafe { sys::syscall2(SYS_MUNMAP, addr, total_u) };
-}
-
-// ── mutex (freestanding word inside guest pthread_mutex_t) ──────────────────
-//
-// Futex mutex states (Drepper / Linux classic):
-//   0 = unlocked
-//   1 = locked, no known waiters
-//   2 = locked, waiters may exist → unlock must FUTEX_WAKE
-//
-// Uncontended unlock is store-only (no KH_HELPER_WAKE). Always-wake was the
-// main residual futex storm after A1 (UTM 8k-file: ~257k futex, mostly guest).
-//
-// Layout: Darwin `pthread_mutex_t` stores signature `_PTHREAD_MUTEX_SIG_init`
-// (`0x32AAABA7`) in the first word of static/in-place initializers (protobuf,
-// libc++). Using that word as the futex state parks forever on the magic.
-// Freestanding lock state lives at **offset +8** (still zero for BSS-zero
-// mutexes that 7zz/curl rely on).
-
-/// Unlocked.
-const MUTEX_UNLOCKED: u32 = 0;
-/// Locked, no known waiters — unlock without wake.
-const MUTEX_LOCKED: u32 = 1;
-/// Locked with waiters — unlock clears + wakes one.
-const MUTEX_CONTENDED: u32 = 2;
-
-/// Byte offset of freestanding lock word inside `pthread_mutex_t`.
-const MUTEX_STATE_OFF: usize = 8;
-/// Owner `pthread_self` token (0 = none). Enables same-thread re-entry so
-/// LLVM `ManagedStatic` / nested `cl::opt` registration does not futex-deadlock
-/// on a non-recursive freestanding mutex.
-const MUTEX_OWNER_OFF: usize = 16;
-/// Re-entry depth while `owner` is set.
-const MUTEX_DEPTH_OFF: usize = 24;
-
-/// Darwin `_PTHREAD_MUTEX_SIG_init` (public man / header value).
-const DARWIN_MUTEX_SIG: u32 = 0x32AA_ABA7;
-
-#[inline]
-fn mutex_word(mutex: *mut c_void) -> *mut AtomicU32 {
-    // SAFETY: Darwin mutex is ≥ 64 bytes and ≥ 8-byte aligned; +8 stays
-    // 4-byte aligned for `AtomicU32`.
-    let addr = mutex.addr().saturating_add(MUTEX_STATE_OFF);
-    core::ptr::with_exposed_provenance_mut::<AtomicU32>(addr)
-}
-
-#[inline]
-fn mutex_owner(mutex: *mut c_void) -> *mut AtomicU64 {
-    let addr = mutex.addr().saturating_add(MUTEX_OWNER_OFF);
-    core::ptr::with_exposed_provenance_mut::<AtomicU64>(addr)
-}
-
-#[inline]
-fn mutex_depth(mutex: *mut c_void) -> *mut u32 {
-    let addr = mutex.addr().saturating_add(MUTEX_DEPTH_OFF);
-    core::ptr::with_exposed_provenance_mut::<u32>(addr)
-}
-
-#[inline]
-fn self_token() -> u64 {
-    // SAFETY: pthread_self is freestanding and always returns a stable token.
-    let p = unsafe { pthread_self() };
-    u64::try_from(p.addr()).unwrap_or(1)
-}
-
-#[inline]
-fn park_word(word: *const AtomicU32, expected: u32) {
-    let addr = u64::try_from(word.addr()).unwrap_or(0);
-    let _ = unsafe { sys::helper2(KH_HELPER_PARK, addr, u64::from(expected)) };
-}
-
-#[inline]
-fn wake_word(word: *const AtomicU32, n: u32) {
-    let addr = u64::try_from(word.addr()).unwrap_or(0);
-    let _ = unsafe { sys::helper2(KH_HELPER_WAKE, addr, u64::from(n)) };
-}
-
-/// Darwin `pthread_once_t` first word may be a non-zero init signature; we only
-/// treat our own sentinels as terminal/in-progress.
-const ONCE_DONE: u32 = 0x4B48_4F4E; // "KHON"
-const ONCE_RUNNING: u32 = 0x4B48_5255; // "KHRU"
-
-/// C `pthread_once` → nlist `_pthread_once` (curl G1 after `_fcntl`).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_once(
-    once_control: *mut c_void,
-    init_routine: Option<unsafe extern "C" fn()>,
-) -> c_int {
-    if once_control.is_null() {
-        return EINVAL;
-    }
-    // First word of `pthread_once_t` (struct or scalar) is our control.
-    let w = unsafe { &*once_control.cast::<AtomicU32>() };
-    loop {
-        let cur = w.load(Ordering::Acquire);
-        if cur == ONCE_DONE {
-            return 0;
-        }
-        if cur == ONCE_RUNNING {
-            park_word(w, ONCE_RUNNING);
-            continue;
-        }
-        // Claim: any other value (incl. Darwin `PTHREAD_ONCE_INIT` magic) → running.
-        if w.compare_exchange(cur, ONCE_RUNNING, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            if let Some(init) = init_routine {
-                // arm64e guests pass the routine signed.
-                #[allow(clippy::as_conversions)]
-                let plain = crate::kh_core::sys::strip_ptrauth_ia(init as usize);
-                // SAFETY: caller registered a valid init routine for this once.
-                unsafe {
-                    let init: unsafe extern "C" fn() = core::mem::transmute(plain);
-                    init();
-                }
-            }
-            w.store(ONCE_DONE, Ordering::Release);
-            wake_word(w, u32::MAX);
-            return 0;
-        }
-    }
-}
-
-// ── rwlock (minimal; curl G1 after pthread_once) ────────────────────────────
-// Layout: word0 = writer/state, word1 = reader count (u32 each).
-// 0 = free for writers; readers use word1 with word0==0.
-
-const RW_FREE: u32 = 0;
-const RW_WRITE: u32 = 1;
-
-#[inline]
-fn rw_state(rwlock: *mut c_void) -> *mut AtomicU32 {
-    rwlock.cast::<AtomicU32>()
-}
-
-#[inline]
-fn rw_readers(rwlock: *mut c_void) -> *mut AtomicU32 {
-    // SAFETY: Darwin pthread_rwlock_t is large enough for two u32 words.
-    unsafe { rwlock.cast::<AtomicU32>().add(1) }
-}
-
-/// C `pthread_rwlock_init` → nlist `_pthread_rwlock_init`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_rwlock_init(
-    rwlock: *mut c_void,
-    _attr: *const c_void,
-) -> c_int {
-    if rwlock.is_null() {
-        return EINVAL;
-    }
-    unsafe {
-        (*rw_state(rwlock)).store(RW_FREE, Ordering::Relaxed);
-        (*rw_readers(rwlock)).store(0, Ordering::Relaxed);
-    }
-    0
-}
-
-/// C `pthread_rwlock_destroy` → nlist `_pthread_rwlock_destroy`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_rwlock_destroy(rwlock: *mut c_void) -> c_int {
-    if rwlock.is_null() {
-        return EINVAL;
-    }
-    unsafe {
-        (*rw_state(rwlock)).store(RW_FREE, Ordering::Relaxed);
-        (*rw_readers(rwlock)).store(0, Ordering::Relaxed);
-    }
-    0
-}
-
-/// C `pthread_rwlock_rdlock` → nlist `_pthread_rwlock_rdlock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_rwlock_rdlock(rwlock: *mut c_void) -> c_int {
-    if rwlock.is_null() {
-        return EINVAL;
-    }
-    let st = unsafe { &*rw_state(rwlock) };
-    let rc = unsafe { &*rw_readers(rwlock) };
-    loop {
-        // Wait while a writer holds the lock.
-        while st.load(Ordering::Acquire) != RW_FREE {
-            park_word(st, RW_WRITE);
-        }
-        rc.fetch_add(1, Ordering::AcqRel);
-        // Recheck: writer may have sneaked in.
-        if st.load(Ordering::Acquire) == RW_FREE {
-            return 0;
-        }
-        rc.fetch_sub(1, Ordering::AcqRel);
-        wake_word(st, u32::MAX);
-    }
-}
-
-/// C `pthread_rwlock_wrlock` → nlist `_pthread_rwlock_wrlock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_rwlock_wrlock(rwlock: *mut c_void) -> c_int {
-    if rwlock.is_null() {
-        return EINVAL;
-    }
-    let st = unsafe { &*rw_state(rwlock) };
-    let rc = unsafe { &*rw_readers(rwlock) };
-    loop {
-        if st
-            .compare_exchange(RW_FREE, RW_WRITE, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            // Wait for existing readers to drain.
-            while rc.load(Ordering::Acquire) != 0 {
-                core::hint::spin_loop();
-            }
-            return 0;
-        }
-        park_word(st, RW_WRITE);
-    }
-}
-
-/// C `pthread_rwlock_unlock` → nlist `_pthread_rwlock_unlock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_rwlock_unlock(rwlock: *mut c_void) -> c_int {
-    if rwlock.is_null() {
-        return EINVAL;
-    }
-    let st = unsafe { &*rw_state(rwlock) };
-    let rc = unsafe { &*rw_readers(rwlock) };
-    if st.load(Ordering::Acquire) == RW_WRITE {
-        st.store(RW_FREE, Ordering::Release);
-        wake_word(st, u32::MAX);
-        return 0;
-    }
-    // Reader unlock.
-    let prev = rc.fetch_sub(1, Ordering::AcqRel);
-    if prev == 1 {
-        wake_word(st, u32::MAX);
-    }
-    0
-}
-
-/// C `pthread_mutex_init` → nlist `_pthread_mutex_init`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutex_init(
-    mutex: *mut c_void,
-    _attr: *const c_void,
-) -> c_int {
-    if mutex.is_null() {
-        return EINVAL;
-    }
-    unsafe {
-        // Optional Darwin-shaped sig so guests that probe it see a normal mutex.
-        mutex.cast::<u32>().write(DARWIN_MUTEX_SIG);
-        (*mutex_word(mutex)).store(MUTEX_UNLOCKED, Ordering::Relaxed);
-        (*mutex_owner(mutex)).store(0, Ordering::Relaxed);
-        mutex_depth(mutex).write(0);
-    }
-    0
-}
-
-/// C `pthread_mutex_destroy` → nlist `_pthread_mutex_destroy`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutex_destroy(mutex: *mut c_void) -> c_int {
-    if mutex.is_null() {
-        return EINVAL;
-    }
-    unsafe {
-        (*mutex_word(mutex)).store(MUTEX_UNLOCKED, Ordering::Relaxed);
-        (*mutex_owner(mutex)).store(0, Ordering::Relaxed);
-        mutex_depth(mutex).write(0);
-    }
-    0
-}
-
-/// C `pthread_mutexattr_init` → nlist `_pthread_mutexattr_init` (curl G3).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutexattr_init(attr: *mut c_void) -> c_int {
-    if attr.is_null() {
-        return EINVAL;
-    }
-    // Opaque attr: zero first word (default type).
-    unsafe {
-        attr.cast::<u32>().write(0);
-    }
-    0
-}
-
-/// C `pthread_mutexattr_destroy`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutexattr_destroy(attr: *mut c_void) -> c_int {
-    if attr.is_null() {
-        return EINVAL;
-    }
-    0
-}
-
-/// C `pthread_mutexattr_settype` (PTHREAD_MUTEX_NORMAL=0, ERRORCHECK=1, RECURSIVE=2).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutexattr_settype(
-    attr: *mut c_void,
-    type_: c_int,
-) -> c_int {
-    if attr.is_null() {
-        return EINVAL;
-    }
-    // Soft-accept; freestanding mutex is non-recursive. Store for debugging.
-    unsafe {
-        attr.cast::<u32>().write(type_.cast_unsigned());
-    }
-    0
-}
-
-/// C `pthread_mutex_trylock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutex_trylock(mutex: *mut c_void) -> c_int {
-    if mutex.is_null() {
-        return EINVAL;
-    }
-    let me = self_token();
-    let owner = unsafe { &*mutex_owner(mutex) };
-    if owner.load(Ordering::Relaxed) == me {
-        unsafe {
-            let d = mutex_depth(mutex);
-            d.write(d.read().saturating_add(1));
-        }
-        return 0;
-    }
-    let w = unsafe { &*mutex_word(mutex) };
-    if w.compare_exchange(
-        MUTEX_UNLOCKED,
-        MUTEX_LOCKED,
-        Ordering::Acquire,
-        Ordering::Relaxed,
-    )
-    .is_ok()
-    {
-        owner.store(me, Ordering::Relaxed);
-        unsafe {
-            mutex_depth(mutex).write(1);
-        }
-        0
-    } else {
-        // Darwin EBUSY
-        16
-    }
-}
-
-/// C `pthread_mutex_lock` → nlist `_pthread_mutex_lock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutex_lock(mutex: *mut c_void) -> c_int {
-    if mutex.is_null() {
-        return EINVAL;
-    }
-    let me = self_token();
-    let owner = unsafe { &*mutex_owner(mutex) };
-    // Same-thread re-entry (LLVM ManagedStatic / nested option registration).
-    if owner.load(Ordering::Relaxed) == me {
-        unsafe {
-            let d = mutex_depth(mutex);
-            d.write(d.read().saturating_add(1));
-        }
-        return 0;
-    }
-
-    let w = unsafe { &*mutex_word(mutex) };
-
-    // Fast path: uncontended.
-    if w.compare_exchange(
-        MUTEX_UNLOCKED,
-        MUTEX_LOCKED,
-        Ordering::Acquire,
-        Ordering::Relaxed,
-    )
-    .is_ok()
-    {
-        owner.store(me, Ordering::Relaxed);
-        unsafe {
-            mutex_depth(mutex).write(1);
-        }
-        return 0;
-    }
-
-    // Slow path: short spin, then mark contended and park (F1).
-    loop {
-        // Re-check owner after another thread may have released.
-        if owner.load(Ordering::Relaxed) == me {
-            unsafe {
-                let d = mutex_depth(mutex);
-                d.write(d.read().saturating_add(1));
-            }
-            return 0;
-        }
-        for _ in 0..64_u32 {
-            let cur = w.load(Ordering::Relaxed);
-            if cur == MUTEX_UNLOCKED {
-                if w.compare_exchange(
-                    MUTEX_UNLOCKED,
-                    MUTEX_LOCKED,
-                    Ordering::Acquire,
-                    Ordering::Relaxed,
-                )
-                .is_ok()
-                {
-                    owner.store(me, Ordering::Relaxed);
-                    unsafe {
-                        mutex_depth(mutex).write(1);
-                    }
-                    return 0;
-                }
-            } else if cur == MUTEX_LOCKED {
-                // Advertise waiters so unlock issues FUTEX_WAKE.
-                let _ = w.compare_exchange(
-                    MUTEX_LOCKED,
-                    MUTEX_CONTENDED,
-                    Ordering::Relaxed,
-                    Ordering::Relaxed,
-                );
-            }
-            core::hint::spin_loop();
-        }
-
-        // Before park: own it as CONTENDED if free, else ensure CONTENDED and wait.
-        // swap(2): if prev==0 we acquired; if prev!=0 someone still holds → park.
-        let prev = w.swap(MUTEX_CONTENDED, Ordering::Acquire);
-        if prev == MUTEX_UNLOCKED {
-            owner.store(me, Ordering::Relaxed);
-            unsafe {
-                mutex_depth(mutex).write(1);
-            }
-            return 0;
-        }
-        // FUTEX_WAIT returns if value ≠ expected (unlock raced ahead → 0).
-        park_word(w, MUTEX_CONTENDED);
-    }
-}
-
-/// C `pthread_mutex_unlock` → nlist `_pthread_mutex_unlock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_mutex_unlock(mutex: *mut c_void) -> c_int {
-    if mutex.is_null() {
-        return EINVAL;
-    }
-    let me = self_token();
-    let owner = unsafe { &*mutex_owner(mutex) };
-    if owner.load(Ordering::Relaxed) == me {
-        let d = mutex_depth(mutex);
-        // SAFETY: mutex object is live guest storage ≥ 64 bytes.
-        let depth = unsafe { d.read() };
-        if depth > 1 {
-            unsafe {
-                d.write(depth.saturating_sub(1));
-            }
-            return 0;
-        }
-        unsafe {
-            d.write(0);
-        }
-        owner.store(0, Ordering::Release);
-    }
-    let w = unsafe { &*mutex_word(mutex) };
-    // Swap to 0 (not fetch_sub): avoids a transient LOCKED(1) window after
-    // CONTENDED that can strand waiters under zip multi-thread compress.
-    // Uncontended LOCKED → no wake; CONTENDED → wake all waiters (zip MT
-    // can have several threads on the same mutex after a cond broadcast).
-    let prev = w.swap(MUTEX_UNLOCKED, Ordering::Release);
-    if prev == MUTEX_CONTENDED {
-        wake_word(w, u32::MAX);
-    }
-    0
-}
-
-// ── cond (generation + waiter count) ────────────────────────────────────────
-//
-// Layout inside opaque `pthread_cond_t` (Darwin ≥ 40 B opaque; we use 8 B):
-//   word0 @0: generation (futex wait word)
-//   word1 @4: nwaiters (diagnostic / optional wake elision)
-//
-// Always bump generation. Wake is **not** elided on nwaiters==0: zip MT
-// (`7zz a -tzip -mmt≥3`) deadlocked when a notify raced a waiter that had not
-// yet published nwaiters (and related heap-lock inversion amplified it).
-
-#[inline]
-fn cond_gen(cond: *mut c_void) -> *mut AtomicU32 {
-    cond.cast::<AtomicU32>()
-}
-
-#[inline]
-fn cond_waiters(cond: *mut c_void) -> *mut AtomicU32 {
-    // SAFETY: caller ensures non-null cond; +4 within opaque pthread_cond_t.
-    unsafe { cond.cast::<AtomicU32>().add(1) }
-}
-
-/// C `pthread_cond_init` → nlist `_pthread_cond_init`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_init(
-    cond: *mut c_void,
-    _attr: *const c_void,
-) -> c_int {
-    if cond.is_null() {
-        return EINVAL;
-    }
-    unsafe {
-        (*cond_gen(cond)).store(0, Ordering::Relaxed);
-        (*cond_waiters(cond)).store(0, Ordering::Relaxed);
-    }
-    0
-}
-
-/// C `pthread_cond_destroy` → nlist `_pthread_cond_destroy`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_destroy(cond: *mut c_void) -> c_int {
-    if cond.is_null() {
-        return EINVAL;
-    }
-    0
-}
-
-/// C `pthread_cond_wait` → nlist `_pthread_cond_wait`.
-///
-/// Generation wait via host futex park (not yield-spin).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_wait(cond: *mut c_void, mutex: *mut c_void) -> c_int {
-    if cond.is_null() || mutex.is_null() {
-        return EINVAL;
-    }
-    let generation = unsafe { &*cond_gen(cond) };
-    let waiters = unsafe { &*cond_waiters(cond) };
-    // Advertise waiters *before* sampling generation so a concurrent notify
-    // that still elides (older dylibs) is less likely to race; we always wake
-    // now, but ordering still matters for the generation snapshot.
-    waiters.fetch_add(1, Ordering::AcqRel);
-    let snapshot = generation.load(Ordering::Acquire);
-    let _ = unsafe { pthread_mutex_unlock(mutex) };
-    while generation.load(Ordering::Acquire) == snapshot {
-        park_word(generation, snapshot);
-    }
-    waiters.fetch_sub(1, Ordering::AcqRel);
-    let _ = unsafe { pthread_mutex_lock(mutex) };
-    0
-}
-
-fn timespec_now_ns() -> Option<i64> {
-    // Darwin timeval via gettimeofday: sec i64 + usec i32 + pad.
-    let mut tv = [0_u8; 16];
-    let ret = unsafe {
-        sys::syscall2(
-            crate::kh_core::sys::SYS_GETTIMEOFDAY,
-            u64::try_from(tv.as_mut_ptr().addr()).unwrap_or(0),
-            0,
-        )
-    };
-    if ret < 0 {
-        return None;
-    }
-    let sec = i64::from_le_bytes([tv[0], tv[1], tv[2], tv[3], tv[4], tv[5], tv[6], tv[7]]);
-    let usec = i32::from_le_bytes([tv[8], tv[9], tv[10], tv[11]]);
-    Some(
-        sec.saturating_mul(1_000_000_000)
-            .saturating_add(i64::from(usec).saturating_mul(1000)),
-    )
-}
-
-fn abstime_ns(abstime: *const c_void) -> Option<i64> {
-    if abstime.is_null() {
-        return None;
-    }
-    // Darwin timespec: tv_sec i64 + tv_nsec i64 on arm64.
-    let p = abstime.cast::<i64>();
-    let sec = unsafe { p.read() };
-    let nsec = unsafe { p.add(1).read() };
-    Some(sec.saturating_mul(1_000_000_000).saturating_add(nsec))
-}
-
-/// C `pthread_cond_timedwait` (absolute `timespec`; curl G3).
-///
-/// Host park has no timeout, so we unlock, yield-poll generation until signal
-/// or deadline, then re-lock. Returns Darwin `ETIMEDOUT` (60) on timeout.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_timedwait(
-    cond: *mut c_void,
-    mutex: *mut c_void,
-    abstime: *const c_void,
-) -> c_int {
-    if cond.is_null() || mutex.is_null() || abstime.is_null() {
-        return EINVAL;
-    }
-    let Some(deadline) = abstime_ns(abstime) else {
-        return EINVAL;
-    };
-    let generation = unsafe { &*cond_gen(cond) };
-    let waiters = unsafe { &*cond_waiters(cond) };
-    waiters.fetch_add(1, Ordering::AcqRel);
-    let snapshot = generation.load(Ordering::Acquire);
-    let _ = unsafe { pthread_mutex_unlock(mutex) };
-
-    let mut timed_out = false;
-    while generation.load(Ordering::Acquire) == snapshot {
-        if let Some(now) = timespec_now_ns()
-            && now >= deadline
-        {
-            timed_out = true;
-            break;
-        }
-        // Brief yield so multi-thread notify can run; avoid infinite park.
-        let _ = unsafe { sys::helper0(crate::kh_core::helpers::KH_HELPER_YIELD) };
-        core::hint::spin_loop();
-    }
-
-    waiters.fetch_sub(1, Ordering::AcqRel);
-    let _ = unsafe { pthread_mutex_lock(mutex) };
-    if timed_out && generation.load(Ordering::Acquire) == snapshot {
-        60 // ETIMEDOUT
-    } else {
-        0
-    }
-}
-
-/// Darwin `pthread_cond_timedwait_relative_np` (relative `timespec`).
-///
-/// rustup uses this for download / channel-sync timeouts.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_timedwait_relative_np(
-    cond: *mut c_void,
-    mutex: *mut c_void,
-    reltime: *const c_void,
-) -> c_int {
-    if cond.is_null() || mutex.is_null() || reltime.is_null() {
-        return EINVAL;
-    }
-    let Some(now) = timespec_now_ns() else {
-        return EINVAL;
-    };
-    let Some(rel) = abstime_ns(reltime) else {
-        return EINVAL;
-    };
-    let deadline = now.saturating_add(rel);
-    let mut ts = [0_i64; 2];
-    if let Some(slot) = ts.get_mut(0) {
-        *slot = deadline.div_euclid(1_000_000_000);
-    }
-    if let Some(slot) = ts.get_mut(1) {
-        *slot = deadline.rem_euclid(1_000_000_000);
-    }
-    unsafe { pthread_cond_timedwait(cond, mutex, ts.as_ptr().cast()) }
-}
-
-/// Bump generation and always futex-wake (wake_n waiters).
-#[inline]
-fn cond_notify(cond: *mut c_void, wake_n: u32) {
-    let generation = unsafe { &*cond_gen(cond) };
-    let _ = generation.fetch_add(1, Ordering::Release);
-    // Always wake: eliding on nwaiters==0 lost wakeups under zip -mmt≥3.
-    wake_word(generation, wake_n);
-}
-
-/// C `pthread_cond_broadcast` → nlist `_pthread_cond_broadcast`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_broadcast(cond: *mut c_void) -> c_int {
-    if cond.is_null() {
-        return EINVAL;
-    }
-    cond_notify(cond, u32::MAX);
-    0
-}
-
-/// C `pthread_cond_signal` → nlist `_pthread_cond_signal` (wake **one**).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_cond_signal(cond: *mut c_void) -> c_int {
-    if cond.is_null() {
-        return EINVAL;
-    }
-    cond_notify(cond, 1);
-    0
 }
 
 // ── TSD / self ──────────────────────────────────────────────────────────────
@@ -1197,35 +580,40 @@ pub(crate) unsafe extern "C" fn pthread_equal(t1: *mut c_void, t2: *mut c_void) 
     i32::from(t1 == t2)
 }
 
-/// C `pthread_setcancelstate` → nlist `_pthread_setcancelstate` (soft; no cancel).
-///
-/// Apple `git` `start_command` brackets `fork` with this. A missing import is
-/// bound to a noreturn trampoline and aborts the guest; always succeed.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_setcancelstate(
-    _state: c_int,
-    oldstate: *mut c_int,
-) -> c_int {
-    if !oldstate.is_null() {
-        // PTHREAD_CANCEL_ENABLE == 0 on Darwin.
-        // SAFETY: optional out-param from guest.
-        unsafe {
-            oldstate.write(0);
-        }
+/// Swap a per-thread cancel setting after checking the new value.
+fn swap_setting(slot: &AtomicU32, value: c_int, allowed: [u32; 2], old: *mut c_int) -> c_int {
+    let value = value.cast_unsigned();
+    if !allowed.contains(&value) {
+        return EINVAL;
+    }
+    let previous = slot.swap(value, Ordering::AcqRel);
+    if !old.is_null() {
+        // SAFETY: optional guest out-parameter.
+        unsafe { old.write(previous.cast_signed()) };
     }
     0
 }
 
-/// C `pthread_setcanceltype` → nlist `_pthread_setcanceltype` (soft).
+/// C `pthread_setcancelstate` (recorded; `pthread_cancel` is not provided).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_setcanceltype(_type_: c_int, oldtype: *mut c_int) -> c_int {
-    if !oldtype.is_null() {
-        // SAFETY: optional out-param from guest.
-        unsafe {
-            oldtype.write(0);
-        }
-    }
-    0
+pub(crate) unsafe extern "C" fn pthread_setcancelstate(state: c_int, old: *mut c_int) -> c_int {
+    swap_setting(
+        &current_state().cancel_state,
+        state,
+        [CANCEL_DISABLE, CANCEL_ENABLE],
+        old,
+    )
+}
+
+/// C `pthread_setcanceltype` (recorded, like the state).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_setcanceltype(kind: c_int, old: *mut c_int) -> c_int {
+    swap_setting(
+        &current_state().cancel_type,
+        kind,
+        [CANCEL_ASYNCHRONOUS, CANCEL_DEFERRED],
+        old,
+    )
 }
 
 /// Code address of a key destructor (stored as an integer in `KEY_DTOR`).
@@ -1277,29 +665,6 @@ pub(crate) unsafe extern "C" fn pthread_exit(retval: *mut c_void) -> ! {
     unsafe { crate::kh_core::process::exit(0) }
 }
 
-// ── attrs ───────────────────────────────────────────────────────────────────
-
-/// C `pthread_attr_init` → nlist `_pthread_attr_init`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_attr_init(_attr: *mut c_void) -> c_int {
-    0
-}
-
-/// C `pthread_attr_destroy` → nlist `_pthread_attr_destroy`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_attr_destroy(_attr: *mut c_void) -> c_int {
-    0
-}
-
-/// C `pthread_attr_setdetachstate` → nlist `_pthread_attr_setdetachstate`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_attr_setdetachstate(
-    _attr: *mut c_void,
-    _state: c_int,
-) -> c_int {
-    0
-}
-
 // Fallback main-stack slab when the runtime has not published the real stack
 // (unit tests / not-yet-wired helper). Addr is the **top** (Darwin convention).
 const SOFT_STACK_SIZE: usize = 8 * 1024 * 1024;
@@ -1339,13 +704,14 @@ fn worker_stack(thread: *mut c_void) -> Option<(*mut u8, usize)> {
         if (*t).magic != MAGIC || (*t).stack.is_null() || (*t).stack_size == 0 {
             return None;
         }
-        Some(((*t).stack, (*t).stack_size))
+        let top = (*t).stack.add((*t).stack_size);
+        Some((top, (*t).reported_stack))
     }
 }
 
 fn stack_top_size(thread: *mut c_void) -> (*mut c_void, usize) {
-    if let Some((base, size)) = worker_stack(thread) {
-        return (unsafe { base.add(size).cast() }, size);
+    if let Some((top, size)) = worker_stack(thread) {
+        return (top.cast(), size);
     }
     if let Some((top, size)) = published_main_stack() {
         return (
@@ -1372,17 +738,51 @@ pub(crate) unsafe extern "C" fn pthread_get_stacksize_np(thread: *mut c_void) ->
     stack_top_size(thread).1
 }
 
-/// Darwin `pthread_setname_np` (current thread only) → nlist `_pthread_setname_np`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_setname_np(_name: *const c_char) -> c_int {
-    0
+// ── identity ────────────────────────────────────────────────────────────────
+
+fn main_thread() -> *mut c_void {
+    core::ptr::from_ref(&MAIN_SELF).cast_mut().cast()
 }
 
-/// Darwin `pthread_threadid_np` → nlist `_pthread_threadid_np`.
-///
-/// ```c
-/// int pthread_threadid_np(pthread_t thread, uint64_t *thread_id);
-/// ```
+/// The calling thread's control block, `None` on the main thread.
+fn current_worker() -> Option<&'static KhThread> {
+    // SAFETY: always the calling thread's handle.
+    let me = unsafe { pthread_self() };
+    if me == main_thread() {
+        return None;
+    }
+    // SAFETY: a live thread's handle is its control block.
+    let block = unsafe { me.cast::<KhThread>().as_ref() }?;
+    (block.magic == MAGIC).then_some(block)
+}
+
+fn current_state() -> &'static ThreadState {
+    current_worker().map_or(&MAIN_STATE, |t| &t.state)
+}
+
+/// Small number of the calling thread (1: the main one).
+pub(crate) fn current_thread_number() -> u32 {
+    current_state().number
+}
+
+/// Run `f` on the state of `thread`, `None` when there is no such thread.
+fn with_state<R>(thread: *mut c_void, f: impl FnOnce(&ThreadState) -> R) -> Option<R> {
+    if thread == main_thread() {
+        return Some(f(&MAIN_STATE));
+    }
+    let _held = futex::lock(&THREADS_LOCK);
+    reap();
+    // SAFETY: listed blocks stay allocated while the lock is held.
+    find(thread).map(|t| unsafe { f(&(*t).state) })
+}
+
+/// C `pthread_main_np`: 1 on the main thread.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_main_np() -> c_int {
+    c_int::from(current_worker().is_none())
+}
+
+/// Darwin `pthread_threadid_np`; a NULL thread is the caller.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_threadid_np(
     thread: *mut c_void,
@@ -1391,104 +791,309 @@ pub(crate) unsafe extern "C" fn pthread_threadid_np(
     if thread_id.is_null() {
         return EINVAL;
     }
-    let id = if thread.is_null() {
-        1_u64 // main
+    let number = if thread.is_null() {
+        Some(current_thread_number())
     } else {
-        u64::try_from(thread.addr()).unwrap_or(1)
+        with_state(thread, |s| s.number)
     };
-    // SAFETY: guest out-param.
-    unsafe {
-        thread_id.write(id);
+    let Some(number) = number else {
+        return ESRCH;
+    };
+    // SAFETY: guest out-parameter.
+    unsafe { thread_id.write(u64::from(number)) };
+    0
+}
+
+/// Darwin `pthread_mach_thread_np`: a distinct port name per thread, 0 for none.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_mach_thread_np(thread: *mut c_void) -> u32 {
+    with_state(thread, |s| s.number.wrapping_shl(8) | 3).unwrap_or(0)
+}
+
+/// Darwin `pthread_setname_np` (the calling thread). A name over 63 bytes is
+/// refused with -1.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_setname_np(name: *const c_char) -> c_int {
+    if name.is_null() {
+        return EINVAL;
     }
+    // SAFETY: guest C string.
+    let name = unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes();
+    if name.len() >= NAME_SIZE {
+        return -1;
+    }
+    let bytes = name.iter().copied().chain(core::iter::repeat(0));
+    for (slot, byte) in current_state().name.iter().zip(bytes) {
+        slot.store(byte, Ordering::Relaxed);
+    }
+    0
+}
+
+/// Darwin `pthread_getname_np`: the name, cut to fit `len`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_getname_np(
+    thread: *mut c_void,
+    buffer: *mut u8,
+    len: usize,
+) -> c_int {
+    with_state(thread, |s| {
+        if buffer.is_null() || len == 0 {
+            return 0;
+        }
+        let mut at = 0;
+        for slot in &s.name {
+            let byte = slot.load(Ordering::Relaxed);
+            if byte == 0 || at >= len.saturating_sub(1) {
+                break;
+            }
+            // SAFETY: `at < len - 1`.
+            unsafe { buffer.add(at).write(byte) };
+            at = at.saturating_add(1);
+        }
+        // SAFETY: `at < len`.
+        unsafe { buffer.add(at).write(0) };
+        0
+    })
+    .unwrap_or(ESRCH)
+}
+
+// ── scheduling (recorded values: the host schedules) ────────────────────────
+
+const PRIORITY_MIN: c_int = 15;
+const PRIORITY_MAX: c_int = 47;
+static CONCURRENCY: AtomicU32 = AtomicU32::new(0);
+
+/// C `pthread_getschedparam`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_getschedparam(
+    thread: *mut c_void,
+    policy: *mut c_int,
+    param: *mut c_int,
+) -> c_int {
+    if with_state(thread, |_| ()).is_none() {
+        return ESRCH;
+    }
+    // SAFETY: optional guest out-parameters.
+    unsafe {
+        if !policy.is_null() {
+            policy.write(attr::SCHED_OTHER.cast_signed());
+        }
+        if !param.is_null() {
+            param.write(attr::DEFAULT_PRIORITY);
+        }
+    }
+    0
+}
+
+/// C `pthread_setschedparam`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn pthread_setschedparam(
+    thread: *mut c_void,
+    _policy: c_int,
+    _param: *const c_int,
+) -> c_int {
+    if with_state(thread, |_| ()).is_none() {
+        return ESRCH;
+    }
+    0
+}
+
+/// C `sched_get_priority_min`.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn sched_get_priority_min(_policy: c_int) -> c_int {
+    PRIORITY_MIN
+}
+
+/// C `sched_get_priority_max`.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn sched_get_priority_max(_policy: c_int) -> c_int {
+    PRIORITY_MAX
+}
+
+/// C `pthread_getconcurrency`.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn pthread_getconcurrency() -> c_int {
+    CONCURRENCY.load(Ordering::Relaxed).cast_signed()
+}
+
+/// C `pthread_setconcurrency`.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn pthread_setconcurrency(level: c_int) -> c_int {
+    let Ok(level) = u32::try_from(level) else {
+        return EINVAL;
+    };
+    CONCURRENCY.store(level, Ordering::Relaxed);
     0
 }
 
 // ── create / join / detach ──────────────────────────────────────────────────
 
+/// Position of `thread` in the list. The caller holds [`THREADS_LOCK`].
+fn find(thread: *mut c_void) -> Option<*mut KhThread> {
+    let mut at = THREADS.load(Ordering::Relaxed);
+    while !at.is_null() {
+        if at.cast::<c_void>() == thread {
+            return Some(at);
+        }
+        // SAFETY: listed blocks are live.
+        at = unsafe { (*at).next };
+    }
+    None
+}
+
+/// Take `thread` out of the list. The caller holds [`THREADS_LOCK`].
+unsafe fn unlink(thread: *mut KhThread) {
+    // SAFETY: listed blocks are live and only changed under the lock.
+    unsafe {
+        let head = THREADS.load(Ordering::Relaxed);
+        if head == thread {
+            THREADS.store((*thread).next, Ordering::Relaxed);
+            return;
+        }
+        let mut at = head;
+        while !at.is_null() {
+            if (*at).next == thread {
+                (*at).next = (*thread).next;
+                return;
+            }
+            at = (*at).next;
+        }
+    }
+}
+
+/// Free an unlinked, finished thread.
+unsafe fn release(thread: *mut KhThread) {
+    // SAFETY: the host has left this stack (`done`) and nobody lists the block.
+    unsafe {
+        munmap_anon((*thread).stack, (*thread).stack_size);
+        let tsd = (*thread).tsd;
+        if !tsd.is_null() {
+            free_tsd_array((*tsd).tsd_vals);
+            free(tsd.cast::<c_void>());
+        }
+        (*thread).magic = 0;
+        free(thread.cast::<c_void>());
+    }
+}
+
+/// Free detached threads that have finished. The caller holds
+/// [`THREADS_LOCK`].
+fn reap() {
+    let mut at = THREADS.load(Ordering::Relaxed);
+    while !at.is_null() {
+        // SAFETY: listed blocks are live; `next` is read before releasing.
+        unsafe {
+            let next = (*at).next;
+            if (*at).detached.load(Ordering::Acquire) != 0
+                && (*at).done.load(Ordering::Acquire) != 0
+            {
+                unlink(at);
+                release(at);
+            }
+            at = next;
+        }
+    }
+}
+
 /// C `pthread_create` → nlist `_pthread_create`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_create(
     thread: *mut c_void,
-    _attr: *const c_void,
+    attributes: *const attr::Attr,
     start: *mut c_void,
     arg: *mut c_void,
 ) -> c_int {
     if thread.is_null() || start.is_null() {
         return EINVAL;
     }
+    // SAFETY: guest attribute object or NULL.
+    let (detached, wanted) = match unsafe { attributes.as_ref() } {
+        None => (false, attr::DEFAULT_STACK),
+        Some(a) if a.valid() => (a.detach_state == attr::DETACHED, a.stack_size),
+        Some(_) => return EINVAL,
+    };
     if !ensure_registered() {
         return EAGAIN;
     }
+    {
+        let _held = futex::lock(&THREADS_LOCK);
+        reap();
+    }
 
-    let stack = mmap_anon(STACK_SIZE);
+    let reported = wanted.saturating_add(STACK_EXTRA);
+    let mapped = reported
+        .max(MIN_STACK_MAP)
+        .saturating_add(PAGE.saturating_sub(1))
+        & !PAGE.saturating_sub(1);
+    let stack = mmap_anon(mapped);
     if stack.is_null() {
         errno::set_errno(ENOMEM);
         return EAGAIN;
     }
 
     let raw = unsafe { malloc(core::mem::size_of::<KhThread>()) };
-    if raw.is_null() {
-        munmap_anon(stack, STACK_SIZE);
-        return EAGAIN;
-    }
     let tsd_raw = unsafe { malloc(core::mem::size_of::<GuestTls>().max(TLS_SIZE)) };
-    if tsd_raw.is_null() {
-        unsafe {
-            free(raw);
-        }
-        munmap_anon(stack, STACK_SIZE);
-        return EAGAIN;
-    }
     let tsd_vals = alloc_tsd_array();
-    if tsd_vals.is_null() {
+    if raw.is_null() || tsd_raw.is_null() || tsd_vals.is_null() {
+        free_tsd_array(tsd_vals);
         unsafe {
             free(tsd_raw);
             free(raw);
         }
-        munmap_anon(stack, STACK_SIZE);
+        munmap_anon(stack, mapped);
         return EAGAIN;
     }
     let tsd = tsd_raw.cast::<GuestTls>();
     let t = raw.cast::<KhThread>();
     let pthread_va = u64::try_from(raw.addr()).unwrap_or(0);
+    let start = crate::kh_core::sys::strip_ptrauth_ia(start.addr());
+    // SAFETY: fresh blocks of the right sizes.
     unsafe {
-        (*tsd).magic = TLS_MAGIC;
-        (*tsd).errno = 0;
-        (*tsd).pad = 0;
-        (*tsd).pthread_self = pthread_va;
-        (*tsd).host_tpidr = 0;
-        (*tsd).alt_top = 0;
-        (*tsd).tsd_vals = tsd_vals;
-        (*tsd).altstack_sp = 0;
-        (*tsd).altstack_size = 0;
-        (*tsd).altstack_flags = 4; // SS_DISABLE
-        (*tsd).restart = 0;
-        (*tsd).tlv_head = 0;
-
-        (*t).magic = MAGIC;
-        (*t).done = AtomicU32::new(0);
-        (*t).detached = AtomicU32::new(0);
-        (*t).result = AtomicUsize::new(0);
-        (*t).stack = stack;
-        (*t).stack_size = STACK_SIZE;
-        (*t).start_func = crate::kh_core::sys::strip_ptrauth_ia(start.addr());
-        (*t).start_arg = arg.addr();
-        (*t).tsd = tsd;
+        tsd.write(GuestTls {
+            magic: TLS_MAGIC,
+            errno: 0,
+            pad: 0,
+            pthread_self: pthread_va,
+            host_tpidr: 0,
+            alt_top: 0,
+            tsd_vals,
+            altstack_sp: 0,
+            altstack_size: 0,
+            altstack_flags: 4, // SS_DISABLE
+            restart: 0,
+            tlv_head: 0,
+        });
+        t.write(KhThread {
+            magic: MAGIC,
+            done: AtomicU32::new(0),
+            detached: AtomicU32::new(u32::from(detached)),
+            result: AtomicUsize::new(0),
+            stack,
+            stack_size: mapped,
+            start_func: start,
+            start_arg: arg.addr(),
+            tsd,
+            next: core::ptr::null_mut(),
+            joining: AtomicU32::new(0),
+            reported_stack: reported,
+            state: ThreadState::new(NEXT_NUMBER.fetch_add(1, Ordering::Relaxed)),
+        });
+        // Listed and published before the thread runs: it may detach itself.
+        let _held = futex::lock(&THREADS_LOCK);
+        (*t).next = THREADS.load(Ordering::Relaxed);
+        THREADS.store(t, Ordering::Relaxed);
+        thread.cast::<*mut c_void>().write(raw);
     }
 
-    // Stack grows down: pass high address (16-byte aligned).
-    let stack_top = stack.addr().saturating_add(STACK_SIZE) & !0xF_usize;
-    let func_va = u64::try_from(crate::kh_core::sys::strip_ptrauth_ia(start.addr())).unwrap_or(0);
-    let arg_va = u64::try_from(arg.addr()).unwrap_or(0);
-    let stack_va = u64::try_from(stack_top).unwrap_or(0);
-
+    // Stack grows down: pass the high address (16-byte aligned).
+    let stack_top = stack.addr().saturating_add(mapped) & !0xF_usize;
     // bsdthread_create(func, func_arg, stack, pthread, flags)
     let ret = unsafe {
         sys::syscall6(
             SYS_BSDTHREAD_CREATE,
-            func_va,
-            arg_va,
-            stack_va,
+            u64::try_from(start).unwrap_or(0),
+            u64::try_from(arg.addr()).unwrap_or(0),
+            u64::try_from(stack_top).unwrap_or(0),
             pthread_va,
             0,
             0,
@@ -1496,18 +1101,13 @@ pub(crate) unsafe extern "C" fn pthread_create(
     };
     if ret < 0 {
         trace::note(b"[kh-libsystem] bsdthread_create failed\n");
-        free_tsd_array(tsd_vals);
+        let _held = futex::lock(&THREADS_LOCK);
+        // SAFETY: the thread never ran.
         unsafe {
-            free(tsd_raw);
-            free(raw);
+            unlink(t);
+            release(t);
         }
-        munmap_anon(stack, STACK_SIZE);
         return EAGAIN;
-    }
-
-    // *thread = pthread_t
-    unsafe {
-        thread.cast::<*mut c_void>().write(raw);
     }
     0
 }
@@ -1518,39 +1118,38 @@ pub(crate) unsafe extern "C" fn pthread_join(
     thread: *mut c_void,
     value_ptr: *mut *mut c_void,
 ) -> c_int {
-    if thread.is_null() {
-        return EINVAL;
+    if thread == unsafe { pthread_self() } {
+        return EDEADLK;
     }
-    let t = thread.cast::<KhThread>();
-    // SAFETY: must be a KhThread from create.
-    if unsafe { (*t).magic } != MAGIC {
-        return EINVAL;
-    }
-    if unsafe { (*t).detached.load(Ordering::Acquire) } != 0 {
-        return EINVAL;
-    }
-    let done = unsafe { &(*t).done };
-    while done.load(Ordering::Acquire) == 0 {
-        park_word(done, 0);
-    }
-    if !value_ptr.is_null() {
-        let r = unsafe { (*t).result.load(Ordering::Acquire) };
+    let t = {
+        let _held = futex::lock(&THREADS_LOCK);
+        reap();
+        let Some(t) = find(thread) else {
+            return ESRCH;
+        };
+        // SAFETY: listed blocks are live.
         unsafe {
-            value_ptr.write(core::ptr::with_exposed_provenance_mut(r));
+            if (*t).detached.load(Ordering::Acquire) != 0
+                || (*t).joining.swap(1, Ordering::AcqRel) != 0
+            {
+                return EINVAL;
+            }
         }
-    }
-    // Reclaim TLS + stack + control block (after done; worker is finished).
-    let stack = unsafe { (*t).stack };
-    let stack_size = unsafe { (*t).stack_size };
-    let tsd = unsafe { (*t).tsd };
-    munmap_anon(stack, stack_size);
+        t
+    };
+    // SAFETY: only this joiner may release `t`.
     unsafe {
-        if !tsd.is_null() {
-            free_tsd_array((*tsd).tsd_vals);
-            (*tsd).tsd_vals = core::ptr::null_mut();
-            free(tsd.cast::<c_void>());
+        let done = &(*t).done;
+        while done.load(Ordering::Acquire) == 0 {
+            futex::park(done, 0, 0);
         }
-        free(thread);
+        if !value_ptr.is_null() {
+            let result = (*t).result.load(Ordering::Acquire);
+            value_ptr.write(core::ptr::with_exposed_provenance_mut(result));
+        }
+        let _held = futex::lock(&THREADS_LOCK);
+        unlink(t);
+        release(t);
     }
     0
 }
@@ -1558,16 +1157,17 @@ pub(crate) unsafe extern "C" fn pthread_join(
 /// C `pthread_detach` → nlist `_pthread_detach`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn pthread_detach(thread: *mut c_void) -> c_int {
-    if thread.is_null() {
-        return EINVAL;
-    }
-    let t = thread.cast::<KhThread>();
-    if unsafe { (*t).magic } != MAGIC {
-        return EINVAL;
-    }
+    let _held = futex::lock(&THREADS_LOCK);
+    reap();
+    let Some(t) = find(thread) else {
+        return ESRCH;
+    };
+    // SAFETY: listed blocks are live.
     unsafe {
-        (*t).detached.store(1, Ordering::Release);
+        if (*t).joining.load(Ordering::Acquire) != 0 || (*t).detached.swap(1, Ordering::AcqRel) != 0
+        {
+            return EINVAL;
+        }
     }
-    // Leak stack/control for micro (worker may still be running).
     0
 }

@@ -1720,7 +1720,7 @@ fn handle_park(args: SyscallArgs) -> SyscallResult {
     let mismatch = cur != expected;
     note_park(expected, mismatch);
     if !mismatch {
-        park_u32(u32_ptr, expected);
+        park_u32(u32_ptr, expected, args.x2);
     }
     SyscallResult::ok(name, 0)
 }
@@ -1745,13 +1745,21 @@ fn handle_wake(args: SyscallArgs) -> SyscallResult {
 /// Uses a **bounded wait** (50 ms) so a lost guest wake cannot wedgelock
 /// multi-thread `7zz -tzip -mmt≥3` forever. Callers recheck the word in a
 /// loop (`pthread_mutex` / `pthread_cond` / join).
-fn park_u32(addr: *mut u32, expected: u32) {
+/// `max_ns` shortens the wait for timed callers (0: the default bound).
+fn park_u32(addr: *mut u32, expected: u32, max_ns: u64) {
     #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
     {
         // SAFETY: guest identity-mapped u32; FUTEX_WAIT returns if value ≠ expected.
+        // 50 ms safety-net against lost wakeups.
+        let bound = 50_000_000_u64;
+        let nanos = if max_ns == 0 {
+            bound
+        } else {
+            max_ns.min(bound)
+        };
         let ts = libc::timespec {
             tv_sec: 0,
-            tv_nsec: 50_000_000, // 50 ms safety-net against lost wakeups
+            tv_nsec: i64::try_from(nanos).unwrap_or(0),
         };
         unsafe {
             // SYS_futex = 98 on aarch64 Linux.
@@ -1769,7 +1777,7 @@ fn park_u32(addr: *mut u32, expected: u32) {
     }
     #[cfg(not(all(target_os = "linux", target_arch = "aarch64")))]
     {
-        let _ = (addr, expected);
+        let _ = (addr, expected, max_ns);
         thread::yield_now();
     }
 }

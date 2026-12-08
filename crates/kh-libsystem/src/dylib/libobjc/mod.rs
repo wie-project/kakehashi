@@ -185,67 +185,6 @@ soft_objc_class!(
 );
 soft_objc_class!(OBJC_CLASS_NSMutableString, "OBJC_CLASS_$_NSMutableString");
 
-// ── os_unfair_lock (modern ld / Foundation) ─────────────────────────────────
-// Darwin: locked word is non-zero while held. Soft: simple CAS on the u32.
-
-/// `os_unfair_lock_lock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn os_unfair_lock_lock(lock: *mut u32) {
-    if lock.is_null() {
-        return;
-    }
-    // Spin with yield-ish busy loop (guest single-core enough for soft).
-    loop {
-        let cur = unsafe { core::ptr::read_volatile(lock) };
-        if cur == 0 {
-            unsafe {
-                core::ptr::write_volatile(lock, 1);
-            }
-            // Cheap barrier for freestanding (no atomic on raw ptr without sync).
-            core::sync::atomic::compiler_fence(Ordering::SeqCst);
-            return;
-        }
-        core::hint::spin_loop();
-    }
-}
-
-/// `os_unfair_lock_lock_with_options` — soft: same as lock.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn os_unfair_lock_lock_with_options(lock: *mut u32, _options: u32) {
-    unsafe {
-        os_unfair_lock_lock(lock);
-    }
-}
-
-/// `os_unfair_lock_trylock` → 1 success / 0 busy.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn os_unfair_lock_trylock(lock: *mut u32) -> u8 {
-    if lock.is_null() {
-        return 0;
-    }
-    let cur = unsafe { core::ptr::read_volatile(lock) };
-    if cur != 0 {
-        return 0;
-    }
-    unsafe {
-        core::ptr::write_volatile(lock, 1);
-    }
-    core::sync::atomic::compiler_fence(Ordering::SeqCst);
-    1
-}
-
-/// `os_unfair_lock_unlock`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn os_unfair_lock_unlock(lock: *mut u32) {
-    if lock.is_null() {
-        return;
-    }
-    core::sync::atomic::compiler_fence(Ordering::SeqCst);
-    unsafe {
-        core::ptr::write_volatile(lock, 0);
-    }
-}
-
 // ── os_log / signpost soft (telemetry; modern ld probes) ────────────────────
 
 /// `os_log_create` → soft non-null token.

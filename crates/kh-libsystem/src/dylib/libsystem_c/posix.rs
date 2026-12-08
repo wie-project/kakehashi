@@ -13,7 +13,7 @@
 
 use crate::dylib::libsystem_c::sort::qsort;
 use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::kh_core::errno;
 use crate::kh_core::heap::{calloc, free, malloc, realloc};
@@ -29,7 +29,7 @@ use crate::kh_core::sys::{
 };
 use crate::{
     KH_HELPER_ARGV, KH_HELPER_DIRCTL, KH_HELPER_EXECUTABLE_PATH, KH_HELPER_GUEST_HOME,
-    KH_HELPER_PARK, KH_HELPER_READDIR, KH_HELPER_SPAWN, KH_HELPER_WAKE,
+    KH_HELPER_READDIR, KH_HELPER_SPAWN,
 };
 
 const ENOSYS: i32 = 78;
@@ -4279,167 +4279,6 @@ static mut MACH_TASK_SELF: usize = 1;
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mach_task_self() -> usize {
     1
-}
-
-// Mach `semaphore_*` (libpthread / rust std). Ports are 1-based table indices.
-const MACH_SEM_CAP: usize = 64;
-const KERN_FAILURE: c_int = 5;
-const KERN_OPERATION_TIMED_OUT: c_int = 49;
-
-static MACH_SEM_USED: [AtomicBool; MACH_SEM_CAP] = [const { AtomicBool::new(false) }; MACH_SEM_CAP];
-static MACH_SEM_COUNT: [AtomicI32; MACH_SEM_CAP] = [const { AtomicI32::new(0) }; MACH_SEM_CAP];
-static MACH_SEM_PARK: [AtomicU32; MACH_SEM_CAP] = [const { AtomicU32::new(0) }; MACH_SEM_CAP];
-
-fn mach_sem_idx(port: u32) -> Option<usize> {
-    let i = usize::try_from(port).ok()?.checked_sub(1)?;
-    if i < MACH_SEM_CAP && MACH_SEM_USED[i].load(Ordering::Acquire) {
-        Some(i)
-    } else {
-        None
-    }
-}
-
-fn mach_sem_park(i: usize, expected: u32) {
-    let addr = u64::try_from(MACH_SEM_PARK[i].as_ptr().addr()).unwrap_or(0);
-    let _ = unsafe { sys::helper2(KH_HELPER_PARK, addr, u64::from(expected)) };
-}
-
-fn mach_sem_wake(i: usize) {
-    let addr = u64::try_from(MACH_SEM_PARK[i].as_ptr().addr()).unwrap_or(0);
-    let _ = unsafe { sys::helper2(KH_HELPER_WAKE, addr, 1) };
-}
-
-/// `semaphore_create(task, semaphore, policy, value)` → nlist `_semaphore_create`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_create(
-    _task: usize,
-    semaphore: *mut u32,
-    _policy: c_int,
-    value: c_int,
-) -> c_int {
-    if semaphore.is_null() || value < 0 {
-        return KERN_INVALID_ARGUMENT;
-    }
-    for i in 0..MACH_SEM_CAP {
-        if MACH_SEM_USED[i]
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
-        {
-            MACH_SEM_COUNT[i].store(value, Ordering::Release);
-            MACH_SEM_PARK[i].store(0, Ordering::Release);
-            let port = u32::try_from(i.saturating_add(1)).unwrap_or(1);
-            unsafe {
-                semaphore.write(port);
-            }
-            return KERN_SUCCESS;
-        }
-    }
-    KERN_FAILURE
-}
-
-/// `semaphore_destroy(task, semaphore)`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_destroy(_task: usize, semaphore: u32) -> c_int {
-    let Some(i) = mach_sem_idx(semaphore) else {
-        return KERN_INVALID_ARGUMENT;
-    };
-    MACH_SEM_USED[i].store(false, Ordering::Release);
-    MACH_SEM_PARK[i].fetch_add(1, Ordering::AcqRel);
-    mach_sem_wake(i);
-    KERN_SUCCESS
-}
-
-/// `semaphore_signal(semaphore)`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_signal(semaphore: u32) -> c_int {
-    let Some(i) = mach_sem_idx(semaphore) else {
-        return KERN_INVALID_ARGUMENT;
-    };
-    MACH_SEM_COUNT[i].fetch_add(1, Ordering::AcqRel);
-    MACH_SEM_PARK[i].fetch_add(1, Ordering::AcqRel);
-    mach_sem_wake(i);
-    KERN_SUCCESS
-}
-
-/// `semaphore_signal_all(semaphore)`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_signal_all(semaphore: u32) -> c_int {
-    let Some(i) = mach_sem_idx(semaphore) else {
-        return KERN_INVALID_ARGUMENT;
-    };
-    MACH_SEM_COUNT[i].fetch_add(1, Ordering::AcqRel);
-    MACH_SEM_PARK[i].fetch_add(1, Ordering::AcqRel);
-    let addr = u64::try_from(MACH_SEM_PARK[i].as_ptr().addr()).unwrap_or(0);
-    let _ = unsafe { sys::helper2(KH_HELPER_WAKE, addr, 0) };
-    KERN_SUCCESS
-}
-
-/// `semaphore_wait(semaphore)`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_wait(semaphore: u32) -> c_int {
-    let Some(i) = mach_sem_idx(semaphore) else {
-        return KERN_INVALID_ARGUMENT;
-    };
-    loop {
-        let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
-        if cur > 0
-            && MACH_SEM_COUNT[i]
-                .compare_exchange(
-                    cur,
-                    cur.saturating_sub(1),
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                )
-                .is_ok()
-        {
-            return KERN_SUCCESS;
-        }
-        if !MACH_SEM_USED[i].load(Ordering::Acquire) {
-            return KERN_INVALID_ARGUMENT;
-        }
-        let park_gen = MACH_SEM_PARK[i].load(Ordering::Acquire);
-        if MACH_SEM_COUNT[i].load(Ordering::Acquire) > 0 {
-            continue;
-        }
-        mach_sem_park(i, park_gen);
-    }
-}
-
-/// `semaphore_timedwait(semaphore, wait_time)` — one park; timeout if still empty.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn semaphore_timedwait(semaphore: u32, _wait_time: u64) -> c_int {
-    let Some(i) = mach_sem_idx(semaphore) else {
-        return KERN_INVALID_ARGUMENT;
-    };
-    let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
-    if cur > 0
-        && MACH_SEM_COUNT[i]
-            .compare_exchange(
-                cur,
-                cur.saturating_sub(1),
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
-    {
-        return KERN_SUCCESS;
-    }
-    let park_gen = MACH_SEM_PARK[i].load(Ordering::Acquire);
-    mach_sem_park(i, park_gen);
-    let cur = MACH_SEM_COUNT[i].load(Ordering::Acquire);
-    if cur > 0
-        && MACH_SEM_COUNT[i]
-            .compare_exchange(
-                cur,
-                cur.saturating_sub(1),
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            )
-            .is_ok()
-    {
-        return KERN_SUCCESS;
-    }
-    KERN_OPERATION_TIMED_OUT
 }
 
 /// `vm_page_mask` data → page_size-1 (page size also in `ld_surface::vm_page_size`).

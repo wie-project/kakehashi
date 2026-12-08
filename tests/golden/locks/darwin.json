@@ -1,0 +1,20 @@
+{
+  "locks": [
+    {"scenario": "mutex-normal", "output": "init 0\nlock 0 trylock 16 other 16\ndestroy held 16\nunlock by other 0\nunlock 0\nunlock unheld 0\n"},
+    {"scenario": "mutex-errorcheck", "output": "lock 0 trylock 16 other 16\nrelock 11\ndestroy held 16\nunlock by other 1\nunlock 0\nunlock unheld 1\ndestroy 0\nlock destroyed 22\n"},
+    {"scenario": "mutex-recursive", "output": "lock 0 0 0 other 16\nunlock 0 0 other 16\nunlock by other 1\nunlock 0 other 0\nunlock unheld 1\n"},
+    {"scenario": "mutex-static", "output": "normal 0 trylock 16\nerrorcheck 0 relock 11\nrecursive 0 relock 0\n"},
+    {"scenario": "mutex-relock-normal", "output": "", "signal": 14},
+    {"scenario": "mutexattr", "output": "init 0\ngettype 0 0\nbad type 22\nrecursive 0 2\ngetpshared 0 2\nshared 0 bad 22\ndestroy 0\ninit with destroyed 22\ncondattr init 0\ngetpshared 0 2\nshared 0 bad 22\ndestroy 0\n"},
+    {"scenario": "cond-wake", "output": "signal 0\nwoken at least one 1 not all 1\nbroadcast 0\nwoken 4\npredicate woken 4\nsignal nobody 0 destroy 0\nsignal destroyed 22\n"},
+    {"scenario": "cond-timed", "output": "past 60\nheld after 16\nbad nsec 22\nabsolute 60 waited 1\nrelative 60 waited 1\nrelative zero 60\nunheld errorcheck 22\n"},
+    {"scenario": "rwlock-static", "output": "rd 0 other rd 0 wr 16\nrd again 0\nunlock 0 other wr 16\nunlock 0 other wr 0\nwr 0 other rd 16 wr 16\nown tryrd 11 trywr 11\nown wr 11\nown rd 11\nunlock 0 other wr 0\nunlock unheld 0\n"},
+    {"scenario": "rwlock-init", "output": "init 0\nrd 0 other rd 0 wr 16\nrd again 0\nunlock 0 other wr 16\nunlock 0 other wr 0\nwr 0 other rd 16 wr 16\nown tryrd 11 trywr 11\nown wr 11\nown rd 11\nunlock 0 other wr 0\nunlock unheld 0\ndestroy 0\nrd destroyed 22\n"},
+    {"scenario": "rwlock-waiting-writer", "output": "writer waits 1\ntryrd with writer waiting 16\nwriter ran 1 reader came after 1\n"},
+    {"scenario": "contention", "output": "kind 0 total 160000\nkind 1 total 160000\nkind 2 total 160000\n"},
+    {"scenario": "unfair-lock", "output": "other 0 own 0\nfree 1\n"},
+    {"scenario": "mach-semaphore", "output": "create 0\nwait 0 0\nempty 49\ntimed 49 waited 1\nsignal 0 take 0\nsignal_all 0\nnothing stored 49\nsignal_all 0\nwoke 0\nwoke 0\nwoke 0\nnothing stored 49\ndestroy 0\nwaiter got 37\nafter destroy wait 15 signal 15 destroy 268435466\nnegative 4\nsix hundred 600\n"},
+    {"scenario": "dispatch-semaphore", "output": "made 1 1\nnegative 1\nempty now 1\ntwo units 1 1 1\ntimed 1 waited 1\nwall 1 waited 1\nsignal nobody 0\ntake 0\nsignal waiter 1\nwaiter got 0\nforever is all ones 1 now is zero 1\nlater is later 1\nforever stays 1\n"},
+    {"scenario": "dispatch-once", "output": "blocks 1 funcs 1 saw 8\n"}
+  ]
+}

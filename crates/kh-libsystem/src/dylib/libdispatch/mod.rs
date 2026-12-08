@@ -1,4 +1,6 @@
-//! libdispatch (GCD) soft surface — run blocks on the calling thread.
+//! libdispatch (GCD). Semaphores, `dispatch_once` and `dispatch_time` follow
+//! `tests/golden/locks`; queues and groups still run blocks on the calling
+//! thread.
 
 #![allow(unused_imports)]
 #![allow(
@@ -22,9 +24,11 @@
 )]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
 
-use crate::kh_core::heap::malloc;
+use crate::dylib::libsystem_pthread::futex::{self, Deadline};
+use crate::dylib::libsystem_pthread::semaphore::{Semaphore, Wait};
+use crate::kh_core::heap::{free, malloc};
 
 type DispatchApplyFn = Option<unsafe extern "C" fn(*mut c_void, usize)>;
 
@@ -58,57 +62,6 @@ pub(crate) unsafe extern "C" fn dispatch_queue_create(
     _attr: *const c_void,
 ) -> *mut c_void {
     soft_token(&DISPATCH_MAIN_Q)
-}
-
-/// `dispatch_release` — soft no-op.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_release(_object: *mut c_void) {}
-
-/// Soft semaphore counter (process-wide; enough for Rust std / single-thread guests).
-static SEM_TOKEN: AtomicI32 = AtomicI32::new(0x5345_4D00); // "SEM\0"
-static SEM_COUNT: AtomicI32 = AtomicI32::new(0);
-
-/// `dispatch_semaphore_create` → soft token (non-null).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_create(value: isize) -> *mut c_void {
-    let v = i32::try_from(value).unwrap_or(0);
-    SEM_COUNT.store(v, Ordering::SeqCst);
-    let tok = SEM_TOKEN.fetch_add(1, Ordering::Relaxed);
-    core::ptr::with_exposed_provenance_mut(usize::try_from(tok).unwrap_or(1).max(1))
-}
-
-/// `dispatch_semaphore_signal` → increment; return prior count (soft).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_signal(_dsema: *mut c_void) -> isize {
-    let prev = SEM_COUNT.fetch_add(1, Ordering::SeqCst);
-    isize::try_from(prev).unwrap_or(0)
-}
-
-/// `dispatch_semaphore_wait` → decrement if positive, else soft-success (no park).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_wait(
-    _dsema: *mut c_void,
-    _timeout: u64,
-) -> isize {
-    loop {
-        let cur = SEM_COUNT.load(Ordering::SeqCst);
-        if cur > 0 {
-            if SEM_COUNT
-                .compare_exchange(
-                    cur,
-                    cur.saturating_sub(1),
-                    Ordering::SeqCst,
-                    Ordering::SeqCst,
-                )
-                .is_ok()
-            {
-                return 0;
-            }
-            continue;
-        }
-        // Soft: never block forever under freestanding; succeed.
-        return 0;
-    }
 }
 
 /// `dispatch_sync` — run block immediately.
@@ -146,23 +99,6 @@ unsafe fn block_invoke_ptr(block: *mut c_void) -> *mut c_void {
         // arm64e guests store the invoke pointer signed; calling it unsigned-ly
         // would fault, so drop the signature.
         crate::kh_core::sys::strip_ptrauth_ia(usize::from_ne_bytes(raw)) as *mut c_void
-    }
-}
-
-/// `dispatch_once` — classic once flag.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_once(predicate: *mut isize, block: *mut c_void) {
-    if predicate.is_null() {
-        return;
-    }
-    // SAFETY: guest once flag.
-    let done = unsafe { predicate.read() };
-    if done != 0 {
-        return;
-    }
-    unsafe {
-        dispatch_sync(core::ptr::null_mut(), block);
-        predicate.write(!0);
     }
 }
 
@@ -224,5 +160,198 @@ pub(crate) unsafe extern "C" fn dispatch_apply(
                 idx = idx.saturating_add(1);
             }
         }
+    }
+}
+
+// ── time ────────────────────────────────────────────────────────────────────
+//
+// `dispatch_time_t` is opaque to programs: 0 is now, all ones is forever, an
+// uptime in nanoseconds otherwise, with the top bit marking a wall clock time.
+
+const FOREVER: u64 = u64::MAX;
+const WALL: u64 = 1 << 63;
+
+fn shifted(base: u64, delta: i64) -> u64 {
+    base.saturating_add_signed(delta).clamp(1, WALL - 1)
+}
+
+/// `dispatch_time(when, delta)`.
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn dispatch_time(when: u64, delta: i64) -> u64 {
+    match when {
+        FOREVER => FOREVER,
+        0 => shifted(futex::uptime_ns(), delta),
+        _ if when & WALL != 0 => WALL | shifted(when & !WALL, delta),
+        _ => shifted(when, delta),
+    }
+}
+
+/// `dispatch_walltime(timespec, delta)`; NULL is now.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_walltime(when: *const i64, delta: i64) -> u64 {
+    let base = if when.is_null() {
+        futex::wall_ns()
+    } else {
+        // SAFETY: guest `struct timespec`.
+        let (seconds, nanos) = unsafe { (when.read(), when.add(1).read()) };
+        u64::try_from(seconds.saturating_mul(1_000_000_000).saturating_add(nanos)).unwrap_or(0)
+    };
+    WALL | shifted(base, delta)
+}
+
+fn deadline(when: u64) -> Deadline {
+    match when {
+        FOREVER => Deadline::Never,
+        _ if when & WALL != 0 => Deadline::Wall(when & !WALL),
+        _ => Deadline::Uptime(when),
+    }
+}
+
+// ── semaphores ──────────────────────────────────────────────────────────────
+
+/// A `dispatch_semaphore_t`. Live ones are listed so that `dispatch_release`
+/// can tell them from the queue and group tokens.
+struct Object {
+    semaphore: Semaphore,
+    references: AtomicU32,
+    next: *mut Object,
+}
+
+static mut OBJECTS: *mut Object = core::ptr::null_mut();
+static OBJECTS_LOCK: AtomicU32 = AtomicU32::new(0);
+
+/// Run `f` on the link that points to `object`, if it is listed.
+unsafe fn with_object(object: *mut c_void, f: impl FnOnce(*mut *mut Object)) {
+    // SAFETY: the list is only touched under the lock.
+    unsafe {
+        let _held = futex::lock(&OBJECTS_LOCK);
+        let mut link = &raw mut OBJECTS;
+        while !(*link).is_null() {
+            if (*link).cast::<c_void>() == object {
+                f(link);
+                return;
+            }
+            link = &raw mut (**link).next;
+        }
+    }
+}
+
+/// `dispatch_semaphore_create`; NULL for a negative value.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_semaphore_create(value: isize) -> *mut c_void {
+    if value < 0 {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: fresh allocation, listed under the lock.
+    unsafe {
+        let object = malloc(size_of::<Object>()).cast::<Object>();
+        if object.is_null() {
+            return core::ptr::null_mut();
+        }
+        let semaphore = Semaphore::new();
+        semaphore.set(u32::try_from(value).unwrap_or(u32::MAX));
+        let _held = futex::lock(&OBJECTS_LOCK);
+        object.write(Object {
+            semaphore,
+            references: AtomicU32::new(1),
+            next: OBJECTS,
+        });
+        OBJECTS = object;
+        object.cast()
+    }
+}
+
+/// `dispatch_semaphore_signal`: non-zero when a thread was woken.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_semaphore_signal(object: *mut c_void) -> isize {
+    // SAFETY: a semaphore from `dispatch_semaphore_create`, or NULL.
+    unsafe { object.cast::<Object>().as_ref() }.map_or(0, |o| isize::from(o.semaphore.signal()))
+}
+
+/// `dispatch_semaphore_wait`: 0 once a unit is taken, non-zero on timeout.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_semaphore_wait(
+    object: *mut c_void,
+    timeout: u64,
+) -> isize {
+    // SAFETY: a semaphore from `dispatch_semaphore_create`, or NULL.
+    unsafe { object.cast::<Object>().as_ref() }.map_or(0, |o| {
+        isize::from(o.semaphore.wait(deadline(timeout)) != Wait::Taken)
+    })
+}
+
+/// `dispatch_retain` (counted for semaphores only).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_retain(object: *mut c_void) {
+    // SAFETY: listed objects are live.
+    unsafe {
+        with_object(object, |link| {
+            (**link).references.fetch_add(1, Ordering::Relaxed);
+        });
+    }
+}
+
+/// `dispatch_release` (semaphores are freed; queues and groups are tokens).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_release(object: *mut c_void) {
+    // SAFETY: listed objects are live; the last reference unlinks and frees.
+    unsafe {
+        with_object(object, |link| {
+            let found = *link;
+            if (*found).references.fetch_sub(1, Ordering::AcqRel) == 1 {
+                *link = (*found).next;
+                free(found.cast());
+            }
+        });
+    }
+}
+
+// ── once ────────────────────────────────────────────────────────────────────
+
+const RUNNING: u64 = 1;
+/// The value the inline check in the headers looks for.
+const DONE: u64 = u64::MAX;
+
+/// Run `init` once for `predicate`; later callers wait until it has run.
+unsafe fn run_once(predicate: *mut isize, init: impl FnOnce()) {
+    // SAFETY: guest `dispatch_once_t`, 8 bytes; its low half is the futex word.
+    unsafe {
+        let Some(state) = predicate.cast::<AtomicU64>().as_ref() else {
+            return;
+        };
+        let word = &*predicate.cast::<AtomicU32>();
+        loop {
+            match state.compare_exchange(0, RUNNING, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => break,
+                Err(DONE) => return,
+                Err(_) => futex::park(word, 1, 0),
+            }
+        }
+        init();
+        state.store(DONE, Ordering::Release);
+        futex::wake_all(word);
+    }
+}
+
+/// `dispatch_once`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_once(predicate: *mut isize, block: *mut c_void) {
+    unsafe { run_once(predicate, || dispatch_sync(core::ptr::null_mut(), block)) };
+}
+
+/// `dispatch_once_f`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_once_f(
+    predicate: *mut isize,
+    context: *mut c_void,
+    function: Option<unsafe extern "C" fn(*mut c_void)>,
+) {
+    unsafe {
+        run_once(predicate, || {
+            if let Some(function) = function {
+                // arm64e guests pass the function signed.
+                crate::kh_core::sys::strip_fn1(function)(context);
+            }
+        });
     }
 }

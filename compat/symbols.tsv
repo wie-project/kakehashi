@@ -430,13 +430,17 @@ _dispatch_get_global_queue	unreviewed
 _dispatch_group_async	unreviewed		
 _dispatch_group_create	unreviewed		
 _dispatch_group_wait	soft-stub	dispatch_group_wait → 0 done	
-_dispatch_once	unreviewed		
+_dispatch_once	real	man:dispatch_once(3); oracle:locks. 	oracle:locks
+_dispatch_once_f	real	man:dispatch_once(3); oracle:locks. 	oracle:locks
 _dispatch_queue_create	unreviewed		
-_dispatch_release	soft-stub	dispatch_release — soft no-op	
-_dispatch_semaphore_create	unreviewed		
-_dispatch_semaphore_signal	unreviewed		
-_dispatch_semaphore_wait	unreviewed		
+_dispatch_release	partial	man:dispatch_release(3); oracle:locks. Frees semaphores; queues and groups are still tokens	oracle:locks
+_dispatch_retain	partial	man:dispatch_retain(3). Counts semaphore references only	
+_dispatch_semaphore_create	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
+_dispatch_semaphore_signal	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
+_dispatch_semaphore_wait	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
 _dispatch_sync	unreviewed		
+_dispatch_time	real	man:dispatch_time(3); oracle:locks. Values are opaque and differ from macOS	oracle:locks
+_dispatch_walltime	real	man:dispatch_time(3); oracle:locks. Values are opaque and differ from macOS	oracle:locks
 _dladdr	soft-stub	C dladdr → 0 not found	
 _dlclose	soft-stub	C dlclose → 0 images stay mapped for the process	
 _dlerror	unreviewed		
@@ -782,10 +786,12 @@ _os_lock_unlock	soft-stub	os_lock_unlock — soft no-op
 _os_log_create	unreviewed		
 _os_signpost_enabled	soft-stub	os_signpost_enabled → false	
 _os_signpost_id_make_with_pointer	unreviewed		
-_os_unfair_lock_lock	unreviewed		
+_os_unfair_lock_assert_not_owner	real	man:os_unfair_lock(3); oracle:locks. Locking twice and failed assertions abort	oracle:locks
+_os_unfair_lock_assert_owner	real	man:os_unfair_lock(3); oracle:locks. Locking twice and failed assertions abort	oracle:locks
+_os_unfair_lock_lock	real	man:os_unfair_lock(3); oracle:locks. Locking twice and failed assertions abort	oracle:locks
 _os_unfair_lock_lock_with_options	unreviewed		
-_os_unfair_lock_trylock	unreviewed		
-_os_unfair_lock_unlock	unreviewed		
+_os_unfair_lock_trylock	real	man:os_unfair_lock(3); oracle:locks. Locking twice and failed assertions abort	oracle:locks
+_os_unfair_lock_unlock	real	man:os_unfair_lock(3); oracle:locks. Locking twice and failed assertions abort	oracle:locks
 _pathconf	real	oracle:procid. per-name table, fifo exceptions, ENOENT/EFAULT	oracle:procid
 _pause	real	man:pause(3). Suspends with the current mask; oracle:sigmisc	oracle:sigmisc
 _pclose	real	oracle:shellio	oracle:shellio
@@ -818,49 +824,77 @@ _proc_pidinfo	unreviewed
 _proc_pidpath	unreviewed		
 _psignal	real	man:psignal(3). Writes to stderr; oracle:sigmisc	oracle:sigmisc
 _pthread_atfork	real	man:pthread_atfork(3); oracle:tty. Up to 32 registrations	oracle:tty
-_pthread_attr_destroy	soft-stub	trivial body const	
-_pthread_attr_init	soft-stub	trivial body const	
-_pthread_attr_setdetachstate	soft-stub	trivial body const	
-_pthread_attr_setstacksize	soft-stub	pthread_attr_setstacksize soft success	
-_pthread_cond_broadcast	unreviewed		
-_pthread_cond_destroy	unreviewed		
-_pthread_cond_init	unreviewed		
-_pthread_cond_signal	unreviewed		
-_pthread_cond_timedwait	unreviewed		
-_pthread_cond_timedwait_relative_np	unreviewed		
-_pthread_cond_wait	unreviewed		
-_pthread_create	unreviewed		
-_pthread_detach	unreviewed		
-_pthread_equal	unreviewed		
+_pthread_attr_destroy	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getdetachstate	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getguardsize	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getinheritsched	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getschedparam	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getschedpolicy	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getscope	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_getstacksize	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_init	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_setdetachstate	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_setguardsize	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_setinheritsched	unreviewed		
+_pthread_attr_setschedparam	unreviewed		
+_pthread_attr_setschedpolicy	unreviewed		
+_pthread_attr_setscope	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_attr_setstacksize	real	man:pthread_attr_init(3); oracle:pthreads. Darwin defaults and error codes; the guard size is recorded only	oracle:pthreads
+_pthread_cond_broadcast	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_destroy	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_init	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_signal	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_timedwait	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_timedwait_relative_np	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_cond_wait	real	man:pthread_cond_wait(3); oracle:locks. A signal releases one thread already waiting; ETIMEDOUT and EINVAL as on macOS	oracle:locks
+_pthread_condattr_destroy	real	man:pthread_condattr_init(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_condattr_getpshared	real	man:pthread_condattr_init(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_condattr_init	real	man:pthread_condattr_init(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_condattr_setpshared	real	man:pthread_condattr_init(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_create	real	man:pthread_create(3); oracle:pthreads. Attributes honoured (detach state, stack size); workers get at least 4 MiB of stack; EINVAL for a destroyed attr	oracle:pthreads
+_pthread_detach	real	man:pthread_detach(3); oracle:pthreads. Finished detached threads are freed on the next pthread call; EINVAL twice, ESRCH once gone	oracle:pthreads
+_pthread_equal	real	man:pthread_equal(3); oracle:pthreads. 	oracle:pthreads
 _pthread_exit	real	man:pthread_exit(3); oracle:tlv. Ends only the calling thread (result reaches pthread_join); main thread: exit(0) after destructors	oracle:tlv
-_pthread_get_stackaddr_np	unreviewed		
-_pthread_get_stacksize_np	unreviewed		
+_pthread_get_stackaddr_np	real	man:pthread_get_stacksize_np(3); oracle:pthreads. A worker reports the requested size plus 12 KiB	oracle:pthreads
+_pthread_get_stacksize_np	real	man:pthread_get_stacksize_np(3); oracle:pthreads. A worker reports the requested size plus 12 KiB	oracle:pthreads
+_pthread_getconcurrency	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
+_pthread_getname_np	real	man:pthread_setname_np(3); oracle:pthreads. Names are kept in the guest (not set on the host thread); -1 for more than 63 bytes	oracle:pthreads
+_pthread_getschedparam	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
 _pthread_getspecific	real	man:pthread_getspecific(3); oracle:tmpkey. Per-thread values; NULL for invalid or deleted keys	oracle:tmpkey
-_pthread_join	unreviewed		
+_pthread_join	real	man:pthread_join(3); oracle:pthreads. ESRCH for a thread already joined or finished detached, EINVAL for a detached one, EDEADLK for oneself	oracle:pthreads
 _pthread_key_create	real	man:pthread_key_create(3); oracle:tmpkey,tlv. Keys 258..767 (510), lowest free number first, EAGAIN when full; destructors at thread exit (4 rounds)	oracle:tmpkey,tlv
 _pthread_key_delete	real	man:pthread_key_delete(3); oracle:tmpkey. EINVAL for unknown or already deleted keys; destructors are not run; reused numbers start at NULL in every thread	oracle:tmpkey
 _pthread_kill	real	man:pthread_kill(3); oracle:sigfault, oracle:sigmisc. Any thread of the process (tgkill); the handler runs on the target, a signal blocked there stays pending until unblocked; ESRCH for a thread that is gone	oracle:sigmisc
-_pthread_mutex_destroy	unreviewed		
-_pthread_mutex_init	unreviewed		
-_pthread_mutex_lock	unreviewed		
-_pthread_mutex_trylock	unreviewed		
-_pthread_mutex_unlock	unreviewed		
-_pthread_mutexattr_destroy	unreviewed		
-_pthread_mutexattr_init	unreviewed		
-_pthread_mutexattr_settype	unreviewed		
-_pthread_once	unreviewed		
-_pthread_rwlock_destroy	unreviewed		
-_pthread_rwlock_init	unreviewed		
-_pthread_rwlock_rdlock	unreviewed		
-_pthread_rwlock_unlock	unreviewed		
-_pthread_rwlock_wrlock	unreviewed		
-_pthread_self	unreviewed		
-_pthread_setcancelstate	unreviewed		
-_pthread_setcanceltype	unreviewed		
-_pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
+_pthread_mach_thread_np	real	man:pthread_threadid_np(3); oracle:pthreads. Thread numbers count from 1 (main); port names are distinct but not Mach ports	oracle:pthreads
+_pthread_main_np	real	man:pthread_threadid_np(3); oracle:pthreads. Thread numbers count from 1 (main); port names are distinct but not Mach ports	oracle:pthreads
+_pthread_mutex_destroy	real	man:pthread_mutex_lock(3); oracle:locks. Normal, errorcheck and recursive types, static initializers, ownership errors; an all-zero mutex is a normal one	oracle:locks
+_pthread_mutex_init	real	man:pthread_mutex_lock(3); oracle:locks. Normal, errorcheck and recursive types, static initializers, ownership errors; an all-zero mutex is a normal one	oracle:locks
+_pthread_mutex_lock	real	man:pthread_mutex_lock(3); oracle:locks. Normal, errorcheck and recursive types, static initializers, ownership errors; an all-zero mutex is a normal one	oracle:locks
+_pthread_mutex_trylock	real	man:pthread_mutex_lock(3); oracle:locks. Normal, errorcheck and recursive types, static initializers, ownership errors; an all-zero mutex is a normal one	oracle:locks
+_pthread_mutex_unlock	real	man:pthread_mutex_lock(3); oracle:locks. Normal, errorcheck and recursive types, static initializers, ownership errors; an all-zero mutex is a normal one	oracle:locks
+_pthread_mutexattr_destroy	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_mutexattr_getpshared	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_mutexattr_gettype	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_mutexattr_init	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_mutexattr_setpshared	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_mutexattr_settype	real	man:pthread_mutexattr_settype(3); oracle:locks. Process-shared is recorded only	oracle:locks
+_pthread_once	real	man:pthread_once(3); oracle:pthreads. 	oracle:pthreads
+_pthread_rwlock_destroy	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_init	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_rdlock	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_tryrdlock	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_trywrlock	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_unlock	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_rwlock_wrlock	real	man:pthread_rwlock_rdlock(3); oracle:locks. Waiting writers keep new readers out; EDEADLK for the writer locking again	oracle:locks
+_pthread_self	real	man:pthread_self(3); oracle:pthreads. 	oracle:pthreads
+_pthread_setcancelstate	partial	man:pthread_setcancelstate(3); oracle:pthreads. Settings and errors match; pthread_cancel is not provided	oracle:pthreads
+_pthread_setcanceltype	partial	man:pthread_setcancelstate(3); oracle:pthreads. Settings and errors match; pthread_cancel is not provided	oracle:pthreads
+_pthread_setconcurrency	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
+_pthread_setname_np	real	man:pthread_setname_np(3); oracle:pthreads. Names are kept in the guest (not set on the host thread); -1 for more than 63 bytes	oracle:pthreads
+_pthread_setschedparam	partial	man:pthread_setschedparam(3); oracle:pthreads. Accepted, no effect on host scheduling	oracle:pthreads
 _pthread_setspecific	real	man:pthread_setspecific(3); oracle:tmpkey. EINVAL for unknown or deleted keys	oracle:tmpkey
 _pthread_sigmask	real	man:pthread_sigmask(3); oracle:sigmisc. Returns the error number and leaves errno alone	oracle:sigmisc
-_pthread_threadid_np	unreviewed		
+_pthread_threadid_np	real	man:pthread_threadid_np(3); oracle:pthreads. Thread numbers count from 1 (main); port names are distinct but not Mach ports	oracle:pthreads
 _ptsname	real	man:ptsname(3); oracle:tty. Static buffer; ENOTTY for non-masters	oracle:tty
 _putc	real	oracle:stdioalias, oracle:stdiobuf. function form; EBADF on a read-only stream	oracle:stdioalias
 _putchar	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -910,18 +944,20 @@ _rmdir	real	oracle:fsops. Errno per failure kind (ENOTEMPTY, ENOTDIR, EINVAL for
 _rpmatch	real	oracle:shellio	oracle:shellio
 _rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
 _scandir	real	oracle:fdio. With alphasort and a select callback	oracle:fdio
-_sched_yield	unreviewed		
+_sched_get_priority_max	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
+_sched_get_priority_min	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
+_sched_yield	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
 _seed48	real	oracle:memenv. Returns the previous state; new state sets the sequence	oracle:memenv
 _seekdir	real	oracle:fdio. Restores a position from telldir	oracle:fdio
 _sel_registerName	unreviewed		
 _select	real	man:select(2); oracle:tty. Timeout left untouched, EINVAL for bad nfds/timeval, descriptors that are not open are ignored	oracle:tty
 _select$DARWIN_EXTSN	real	man:select(2); oracle:tty. nfds above FD_SETSIZE	oracle:tty
-_semaphore_create	unreviewed		
-_semaphore_destroy	unreviewed		
-_semaphore_signal	unreviewed		
-_semaphore_signal_all	unreviewed		
-_semaphore_timedwait	unreviewed		
-_semaphore_wait	unreviewed		
+_semaphore_create	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
+_semaphore_destroy	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
+_semaphore_signal	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
+_semaphore_signal_all	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
+_semaphore_timedwait	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
+_semaphore_wait	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
 _send	unreviewed		
 _sendmsg	unreviewed		
 _sendto	unreviewed		

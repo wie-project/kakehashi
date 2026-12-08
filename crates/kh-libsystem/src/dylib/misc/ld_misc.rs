@@ -78,15 +78,6 @@ pub(crate) unsafe extern "C" fn mkdtemp(template: *mut c_char) -> *mut c_char {
     core::ptr::null_mut()
 }
 
-/// `pthread_attr_setstacksize` soft success.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn pthread_attr_setstacksize(
-    _attr: *mut c_void,
-    _size: usize,
-) -> c_int {
-    0
-}
-
 /// `vm_page_size` global.
 #[unsafe(no_mangle)]
 #[used]
