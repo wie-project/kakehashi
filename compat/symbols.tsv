@@ -331,12 +331,13 @@ _atoll	real	oracle:strmem. Return values, truncation, padding and empty/edge inp
 _backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
 _backtrace_symbols	soft-stub	null = failure	
 _backtrace_symbols_fd	soft-stub	trivial body empty	
-_basename	unreviewed		
+_basename	real	oracle:paths	oracle:paths
+_basename_r	real	oracle:paths	oracle:paths
 _bcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _bcopy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _bind	unreviewed		
 _bsd_signal	real	same as signal; oracle:sigmisc	oracle:sigmisc
-_bsearch	unreviewed		
+_bsearch	real	oracle:paths	oracle:paths
 _btowc	unreviewed		
 _bzero	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _calloc	real	oracle:memenv. Zeroed (also reused memory), overflow of count*size gives NULL/ENOMEM	oracle:memenv
@@ -415,8 +416,8 @@ _deflateSetHeader	unreviewed
 _difftime	real	oracle:datetime	oracle:datetime
 _digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _dirfd	real	oracle:fdio. Descriptor of the stream	oracle:fdio
-_dirname	unreviewed		
-_dirname_r	unreviewed		
+_dirname	real	oracle:paths	oracle:paths
+_dirname_r	real	oracle:paths	oracle:paths
 _dispatch_apply	unreviewed		
 _dispatch_get_global_queue	unreviewed		
 _dispatch_group_async	unreviewed		
@@ -485,7 +486,7 @@ _fls	real	oracle:strmem. Return values, truncation, padding and empty/edge input
 _flsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _flsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _fmtcheck	unreviewed		
-_fnmatch	unreviewed		
+_fnmatch	real	oracle:match	oracle:match
 _fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. modes incl. x (exclusive create), b, +, e ignored; invalid mode EINVAL	oracle:stdioalias
 _fork	real	man:fork(2); oracle:tty. pthread_atfork handlers (prepare, then parent or child), signal mask kept, pending signals cleared in the child	oracle:tty
@@ -515,16 +516,16 @@ _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files /
 _ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
 _ftruncate	real	oracle:fsops. EINVAL for a read-only fd, directory, pipe or negative length; EBADF; offset unchanged	oracle:fsops
 _ftrylockfile	soft-stub	0 = locked	
-_fts_children	unreviewed		
-_fts_children$INODE64	unreviewed		
-_fts_close	unreviewed		
-_fts_close$INODE64	unreviewed		
-_fts_open	unreviewed		
-_fts_open$INODE64	unreviewed		
-_fts_read	unreviewed		
-_fts_read$INODE64	unreviewed		
-_fts_set	unreviewed		
-_fts_set$INODE64	unreviewed		
+_fts_children	real	oracle:fts	oracle:fts
+_fts_children$INODE64	real	oracle:fts	oracle:fts
+_fts_close	real	oracle:fts	oracle:fts
+_fts_close$INODE64	real	oracle:fts	oracle:fts
+_fts_open	real	oracle:fts	oracle:fts
+_fts_open$INODE64	real	oracle:fts	oracle:fts
+_fts_read	real	oracle:fts	oracle:fts
+_fts_read$INODE64	real	oracle:fts	oracle:fts
+_fts_set	real	oracle:fts	oracle:fts
+_fts_set$INODE64	real	oracle:fts	oracle:fts
 _funlockfile	soft-stub	trivial body empty	
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
@@ -532,7 +533,7 @@ _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files 
 _gai_strerror	unreviewed		
 _getaddrinfo	unreviewed		
 _getattrlist	hard-stub		
-_getbsize	unreviewed		
+_getbsize	real	oracle:paths	oracle:paths
 _getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
 _getcontext	unreviewed		
 _getcwd	real	oracle:fsops. ERANGE for a small buffer, EINVAL for size 0, NULL buffer allocates at least PATH_MAX	oracle:fsops
@@ -556,7 +557,7 @@ _getifaddrs	unreviewed
 _getitimer	real	man:getitimer(2); oracle:sigmisc, oracle:sigrestart. Real host timer; EINVAL for a bad which	oracle:sigmisc
 _getline	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _getlogin	unreviewed		
-_getmode	unreviewed		
+_getmode	real	oracle:paths	oracle:paths
 _getnameinfo	unreviewed		
 _getopt	real	oracle:memenv. Clusters, attached and separate arguments, optional (::) arguments, missing argument with and without leading colon (optind advances past it), unknown option, --, no permutation	oracle:memenv
 _getopt_long	real	oracle:memenv. Long options with = and abbreviations, ambiguity, missing and unexpected arguments, mixed short/long, -- and permutation of non-options	oracle:memenv
@@ -722,7 +723,7 @@ _mkdir	real	oracle:fsops. Errno per failure kind (EEXIST, ENOENT, ENOTDIR, ENAME
 _mkdirat	real	oracle:fsat. dirfd and AT_FDCWD forms, EEXIST, EBADF, mode filtered by umask	oracle:fsat
 _mkdtemp	real	man:mkdtemp(3); oracle:errmsg. Mode 0700	oracle:errmsg
 _mkfifo	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
-_mkpath_np	unreviewed		
+_mkpath_np	real	oracle:paths	oracle:paths
 _mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
 _mktemp	real	man:mktemp(3); oracle:errmsg. Replaces trailing X, name must not exist	oracle:errmsg
 _mktime	real	oracle:datetime. Out of range fields normalize; skipped and repeated local times; EOVERFLOW	oracle:datetime
@@ -852,9 +853,9 @@ _puts	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 
 _putwc	unreviewed		
 _putwchar	real	oracle:stdioalias, oracle:stdiobuf. encodes through LC_CTYPE; EILSEQ without error flag	oracle:stdioalias
 _pwrite	real	oracle:fdio. Does not move the offset, extends the file, EINVAL for a negative offset, EBADF for read-only	oracle:fdio
-_qsort	unreviewed		
-_qsort_b	unreviewed		
-_qsort_r	unreviewed		
+_qsort	real	oracle:paths	oracle:paths
+_qsort_b	real	oracle:paths	oracle:paths
+_qsort_r	real	oracle:paths	oracle:paths
 _raise	real	man:raise(3); oracle:signals, oracle:sigmisc. Values and errno for 0, invalid numbers and ignored signals	oracle:sigmisc
 _rand	real	oracle:memenv. Darwin sequence (Park-Miller): default seed, srand(0), seeds above 2^31	oracle:memenv
 _random	real	oracle:memenv. Additive feedback sequence as on macOS for several seeds, including 0	oracle:memenv
@@ -872,10 +873,10 @@ _realpath$DARWIN_EXTSN	real	oracle:fsat. Same as realpath	oracle:fsat
 _recv	unreviewed		
 _recvfrom	unreviewed		
 _recvmsg	unreviewed		
-_regcomp	unreviewed		
-_regerror	unreviewed		
-_regexec	unreviewed		
-_regfree	unreviewed		
+_regcomp	real	oracle:match	oracle:match
+_regerror	real	oracle:match	oracle:match
+_regexec	real	oracle:match	oracle:match
+_regfree	real	oracle:match	oracle:match
 _remove	real	oracle:fsops. unlink, falling back to rmdir for a directory; non-empty directory gives ENOTEMPTY	oracle:fsops
 _removexattr	soft-stub	ENOATTR	
 _rename	real	oracle:fsops. Errno per failure kind (EISDIR, ENOTDIR, ENOTEMPTY, EINVAL into itself); replaces the target	oracle:fsops
@@ -910,7 +911,7 @@ _setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PR
 _setjmp	real	man:setjmp(3); oracle:tty. Saves the signal mask, as on Darwin	oracle:tty
 _setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (every charset macOS lists), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
-_setmode	unreviewed		
+_setmode	real	oracle:paths	oracle:paths
 _setpgid	real	oracle:procid. process groups, EINVAL/ESRCH/EPERM	oracle:procid
 _setpriority	soft-stub	soft success	
 _setprogname	real	oracle:procid. stores the basename	oracle:procid

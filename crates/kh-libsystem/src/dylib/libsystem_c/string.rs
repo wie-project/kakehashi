@@ -1146,51 +1146,6 @@ pub(crate) unsafe extern "C" fn memset_s(s: *mut c_void, smax: usize, c: c_int, 
     0
 }
 
-/// C `basename` → nlist `_basename` (may mutate path; POSIX/GNU-ish).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn basename(path: *mut c_char) -> *mut c_char {
-    static mut DOT: [u8; 2] = *b".\0";
-    if path.is_null() {
-        return core::ptr::addr_of_mut!(DOT).cast();
-    }
-    unsafe {
-        // Empty → "."
-        if path.read() == 0 {
-            return core::ptr::addr_of_mut!(DOT).cast();
-        }
-        // Walk to end.
-        let mut end = path;
-        while end.read() != 0 {
-            end = end.add(1);
-        }
-        // Strip trailing slashes (but keep a single "/" root).
-        while end > path {
-            let prev = end.sub(1);
-            if prev.read() != b'/'.cast_signed() {
-                break;
-            }
-            end = prev;
-            end.write(0);
-        }
-        if path.read() == 0 {
-            // Was all slashes.
-            path.write(b'/'.cast_signed());
-            path.add(1).write(0);
-            return path;
-        }
-        // Find last slash.
-        let mut p = end;
-        while p > path {
-            let prev = p.sub(1);
-            if prev.read() == b'/'.cast_signed() {
-                return p;
-            }
-            p = prev;
-        }
-        path
-    }
-}
-
 // Darwin fortify wrappers (curl imports these; bounds not enforced yet).
 
 /// `___strlcpy_chk` → nlist `___strlcpy_chk` (git init HEAD / path copy).

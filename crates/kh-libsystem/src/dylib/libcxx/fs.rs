@@ -419,7 +419,10 @@ pub(crate) unsafe extern "C" fn fs_create_symlink(
             }
             parent[slash] = 0;
             let _ = unsafe {
-                crate::dylib::misc::ld_misc::mkpath_np(parent.as_ptr().cast::<c_char>(), 0o755)
+                crate::dylib::libsystem_c::bsd_paths::mkpath_np(
+                    parent.as_ptr().cast::<c_char>(),
+                    0o755,
+                )
             };
         }
     }

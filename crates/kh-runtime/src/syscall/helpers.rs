@@ -12,6 +12,7 @@ use std::thread;
 
 use crate::bottle;
 use crate::mem::registry_check_range;
+use crate::posix_regex::{CharTables, Error as RegexError, Flags as RegexFlags, Regex};
 use crate::process as proc_state;
 
 use super::common::{
@@ -1144,306 +1145,227 @@ fn handle_getenv(args: SyscallArgs) -> SyscallResult {
     SyscallResult::ok(name, u64::try_from(out.len()).unwrap_or(0))
 }
 
-// ── Host POSIX-ish regex (for freestanding regcomp/regexec) ─────────────────
+// ── POSIX regex (for freestanding regcomp/regexec) ──────────────────────────
 
-/// Darwin `REG_*` (cflags / errors) — must match freestanding `regex_posix.rs`.
-const DARWIN_REG_EXTENDED: i32 = 1;
-const DARWIN_REG_ICASE: i32 = 2;
-const DARWIN_REG_NOSUB: i32 = 4;
-const DARWIN_REG_NEWLINE: i32 = 8;
-const DARWIN_REG_STARTEND: i32 = 4;
-const DARWIN_REG_NOMATCH: u64 = 1;
-const DARWIN_REG_BADPAT: u64 = 2;
-const DARWIN_REG_INVARG: u64 = 16;
-const DARWIN_REG_ESPACE: u64 = 12;
+/// Darwin `REG_*` flags — must match `libsystem_c/regex.rs`.
+const REG_EXTENDED: u64 = 1;
+const REG_ICASE: u64 = 2;
+const REG_NOSUB: u64 = 4;
+const REG_NEWLINE: u64 = 8;
+const REG_NOSPEC: u64 = 16;
+const REG_PEND: u64 = 32;
+/// Added by libsystem when the guest locale is UTF-8.
+const KH_REG_UTF8: u64 = 1 << 30;
+const REG_NOTBOL: u64 = 1;
+const REG_NOTEOL: u64 = 2;
+const REG_STARTEND: u64 = 4;
+const REG_MAX_PATTERN: usize = 1 << 16;
+const REG_MAX_TEXT: usize = 1 << 26;
 
-struct HostRegex {
-    re: regex::Regex,
-    nosub: bool,
-}
-
-fn regex_table() -> &'static std::sync::Mutex<Vec<Option<HostRegex>>> {
-    static TABLE: std::sync::OnceLock<std::sync::Mutex<Vec<Option<HostRegex>>>> =
+fn regex_table() -> &'static std::sync::Mutex<Vec<Option<std::sync::Arc<Regex>>>> {
+    static TABLE: std::sync::OnceLock<std::sync::Mutex<Vec<Option<std::sync::Arc<Regex>>>>> =
         std::sync::OnceLock::new();
     TABLE.get_or_init(|| std::sync::Mutex::new(Vec::new()))
 }
 
-/// Count capturing groups in a rust-style pattern (unescaped `(`).
-fn count_groups(pat: &str) -> usize {
-    let mut n = 0_usize;
-    let mut chars = pat.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            let _ = chars.next();
-            continue;
-        }
-        if c == '(' && chars.peek() != Some(&'?') {
-            n = n.saturating_add(1);
-        }
+/// Bytes of the NUL terminated guest string at `ptr`.
+fn guest_cstr(ptr: u64, max: usize) -> Option<Vec<u8>> {
+    if ptr == 0 || !registry_check_range(ptr, 1, false) {
+        return None;
     }
-    n
+    let mut out = Vec::new();
+    let mut at = ptr;
+    while out.len() < max {
+        // Read up to the next page boundary at a time.
+        let chunk = usize::try_from(4096_u64.saturating_sub(at & 4095)).ok()?;
+        if !registry_check_range(at, chunk, false) {
+            return None;
+        }
+        let bytes = guest_slice(at, chunk);
+        if let Some(nul) = bytes.iter().position(|&b| b == 0) {
+            out.extend_from_slice(bytes.get(..nul)?);
+            return Some(out);
+        }
+        out.extend_from_slice(bytes);
+        at = at.checked_add(u64::try_from(chunk).ok()?)?;
+    }
+    None
 }
 
-/// Minimal BRE → rust-regex (subset used by git pathspecs / BSD sed).
-///
-/// Darwin `[]` treats `[` inside a class as literal; the `regex` crate does
-/// not. Wine / libtool `sed` quotes use `'[^|&;<>()$`\\"*?[]` — without this
-/// the host compile returns `REG_BADPAT` (`ar: … RE error`).
-#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
-fn posix_to_rust(pat: &str, bre: bool) -> String {
-    let mut out = String::with_capacity(pat.len().saturating_mul(2));
-    let bytes = pat.as_bytes();
-    let mut i = 0_usize;
-    while i < bytes.len() {
-        let Some(&b) = bytes.get(i) else {
-            break;
-        };
-        if b == b'\\'
-            && let Some(&n) = bytes.get(i.saturating_add(1))
-        {
-            if bre {
-                match n {
-                    b'(' | b')' | b'+' | b'?' | b'|' | b'{' | b'}' => {
-                        out.push(char::from(n));
-                        i = i.saturating_add(2);
-                        continue;
-                    }
-                    _ => {
-                        out.push('\\');
-                        out.push(char::from(n));
-                        i = i.saturating_add(2);
-                        continue;
-                    }
-                }
-            }
-            out.push('\\');
-            out.push(char::from(n));
-            i = i.saturating_add(2);
-            continue;
-        }
-        if b == b'[' {
-            emit_char_class(bytes, &mut i, &mut out);
-            continue;
-        }
-        if bre {
-            match b {
-                b'(' | b')' | b'+' | b'?' | b'|' | b'{' | b'}' => {
-                    out.push('\\');
-                    out.push(char::from(b));
-                    i = i.saturating_add(1);
-                    continue;
-                }
-                _ => {}
-            }
-        }
-        out.push(char::from(b));
-        i = i.saturating_add(1);
+fn guest_words<const N: usize>(ptr: u64) -> Option<[u64; N]> {
+    let len = N.checked_mul(8)?;
+    if ptr == 0 || !registry_check_range(ptr, len, false) {
+        return None;
     }
-    out
+    let raw = guest_slice(ptr, len);
+    let mut words = [0_u64; N];
+    for (word, chunk) in words.iter_mut().zip(raw.as_chunks::<8>().0) {
+        *word = u64::from_le_bytes(*chunk);
+    }
+    Some(words)
 }
 
-#[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing)]
-fn emit_char_class(bytes: &[u8], i: &mut usize, out: &mut String) {
-    out.push('[');
-    *i = i.saturating_add(1);
-    if bytes.get(*i) == Some(&b'^') {
-        out.push('^');
-        *i = i.saturating_add(1);
+fn guest_write_words(ptr: u64, words: &[u64]) -> bool {
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let ok = ptr != 0 && registry_check_range(ptr, bytes.len(), true);
+    if ok {
+        guest_write(ptr, &bytes);
     }
-    if bytes.get(*i) == Some(&b']') {
-        out.push(']');
-        *i = i.saturating_add(1);
+    ok
+}
+
+/// Records of the guest's ctype tables; libsystem asserts this layout.
+fn guest_table<const SIZE: usize>(ptr: u64, count: u64) -> Option<Vec<[u8; SIZE]>> {
+    let len = usize::try_from(count).ok()?.checked_mul(SIZE)?;
+    if len > 1 << 20 || !registry_check_range(ptr, len, false) {
+        return None;
     }
-    while *i < bytes.len() {
-        let Some(&c) = bytes.get(*i) else {
-            break;
+    Some(guest_slice(ptr, len).as_chunks::<SIZE>().0.to_vec())
+}
+
+fn le32(record: &[u8], at: usize) -> u32 {
+    record
+        .get(at..at.saturating_add(4))
+        .and_then(|b| b.try_into().ok())
+        .map_or(0, u32::from_le_bytes)
+}
+
+/// The `[ptr, count]` pairs of the mask, lower and upper tables.
+fn guest_char_tables(words: [u64; 6]) -> Option<CharTables> {
+    let [runs, runs_len, lower, lower_len, upper, upper_len] = words;
+    let case = |ptr, count| {
+        let records = guest_table::<16>(ptr, count)?;
+        Some(
+            records
+                .iter()
+                .map(|r| {
+                    let delta = le32(r, 8).cast_signed();
+                    (
+                        le32(r, 0),
+                        le32(r, 4),
+                        delta,
+                        r.get(12).copied().unwrap_or(1),
+                    )
+                })
+                .collect(),
+        )
+    };
+    Some(CharTables {
+        runs: guest_table::<8>(runs, runs_len)?
+            .iter()
+            .map(|r| (le32(r, 0), u16::try_from(le32(r, 4) & 0xffff).unwrap_or(0)))
+            .collect(),
+        lower: case(lower, lower_len)?,
+        upper: case(upper, upper_len)?,
+    })
+}
+
+/// `x0` pattern, `x1` cflags, `x2` → eight words: `[handle, nsub]` on return;
+/// on entry the second is `re_endp` (`REG_PEND`) and the rest the ctype tables.
+fn regcomp(args: SyscallArgs) -> Result<(), RegexError> {
+    let cflags = args.x1;
+    let [_, end, tables @ ..] = guest_words::<8>(args.x2).ok_or(RegexError::Invalid)?;
+    let chars = guest_char_tables(tables).ok_or(RegexError::Invalid)?;
+    let pattern = if cflags & REG_PEND == 0 {
+        guest_cstr(args.x0, REG_MAX_PATTERN).ok_or(RegexError::Invalid)?
+    } else {
+        let len = end
+            .checked_sub(args.x0)
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n <= REG_MAX_PATTERN && registry_check_range(args.x0, n, false))
+            .ok_or(RegexError::Invalid)?;
+        guest_slice(args.x0, len).to_vec()
+    };
+    let flags = RegexFlags {
+        extended: cflags & REG_EXTENDED != 0,
+        icase: cflags & REG_ICASE != 0,
+        nosub: cflags & REG_NOSUB != 0,
+        newline: cflags & REG_NEWLINE != 0,
+        literal: cflags & REG_NOSPEC != 0,
+        utf8: cflags & KH_REG_UTF8 != 0,
+    };
+    let regex = Regex::new(&pattern, flags, chars)?;
+    let groups = u64::try_from(regex.groups()).map_err(|_| RegexError::Space)?;
+    let mut table = regex_table().lock().map_err(|_| RegexError::Space)?;
+    // Handles are 1-based slot numbers.
+    let index = table.iter().position(Option::is_none).unwrap_or_else(|| {
+        table.push(None);
+        table.len().saturating_sub(1)
+    });
+    let handle = u64::try_from(index.saturating_add(1)).map_err(|_| RegexError::Space)?;
+    if !guest_write_words(args.x2, &[handle, groups]) {
+        return Err(RegexError::Invalid);
+    }
+    if let Some(slot) = table.get_mut(index) {
+        *slot = Some(std::sync::Arc::new(regex));
+    }
+    Ok(())
+}
+
+/// `x0` → `[handle, string, nmatch, pmatch, eflags]`.
+fn regexec(args: SyscallArgs) -> Result<(), RegexError> {
+    let [handle, string, nmatch, pmatch, eflags] =
+        guest_words::<5>(args.x0).ok_or(RegexError::Invalid)?;
+    let regex = {
+        let table = regex_table().lock().map_err(|_| RegexError::Space)?;
+        let index = usize::try_from(handle.saturating_sub(1)).map_err(|_| RegexError::Invalid)?;
+        table
+            .get(index)
+            .and_then(Clone::clone)
+            .ok_or(RegexError::Invalid)?
+    };
+    // `REG_STARTEND` takes the text to search from `pmatch[0]`.
+    let (text, base) = if eflags & REG_STARTEND == 0 {
+        let text = guest_cstr(string, REG_MAX_TEXT).ok_or(RegexError::Invalid)?;
+        (text, 0)
+    } else {
+        let [from, to] = guest_words::<2>(pmatch).ok_or(RegexError::Invalid)?;
+        let len = to
+            .checked_sub(from)
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|&n| n <= REG_MAX_TEXT)
+            .ok_or(RegexError::Invalid)?;
+        let start = string.checked_add(from).ok_or(RegexError::Invalid)?;
+        if !registry_check_range(start, len, false) {
+            return Err(RegexError::Invalid);
+        }
+        (guest_slice(start, len).to_vec(), from)
+    };
+    let want = if regex.nosub() { 0 } else { nmatch };
+    let found = regex
+        .exec(
+            &text,
+            eflags & REG_NOTBOL != 0,
+            eflags & REG_NOTEOL != 0,
+            want > 1,
+        )?
+        .ok_or(RegexError::NoMatch)?;
+    for i in 0..want.min(1024) {
+        let index = usize::try_from(i).map_err(|_| RegexError::Invalid)?;
+        let pair = match found.get(index).copied().flatten() {
+            Some((a, b)) => [a, b].map(|v| base.saturating_add(u64::try_from(v).unwrap_or(0))),
+            None => [u64::MAX; 2],
         };
-        if c == b']' {
-            out.push(']');
-            *i = i.saturating_add(1);
-            return;
+        let at = pmatch
+            .checked_add(i.saturating_mul(16))
+            .ok_or(RegexError::Invalid)?;
+        if !guest_write_words(at, &pair) {
+            return Err(RegexError::Invalid);
         }
-        if c == b'\\'
-            && let Some(&n) = bytes.get(i.saturating_add(1))
-        {
-            out.push('\\');
-            out.push(char::from(n));
-            *i = i.saturating_add(2);
-            continue;
-        }
-        // POSIX named class `[:space:]` — keep as-is for the rust crate.
-        if c == b'[' && bytes.get(i.saturating_add(1)) == Some(&b':') {
-            out.push('[');
-            *i = i.saturating_add(1);
-            continue;
-        }
-        if c == b'[' {
-            out.push('\\');
-        }
-        out.push(char::from(c));
-        *i = i.saturating_add(1);
     }
+    Ok(())
+}
+
+fn regex_result(name: &'static str, result: Result<(), RegexError>) -> SyscallResult {
+    SyscallResult::ok(name, result.map_or_else(RegexError::code, |()| 0))
 }
 
 fn handle_regcomp(args: SyscallArgs) -> SyscallResult {
-    let name = "kh_regcomp";
-    let pat_ptr = args.x0;
-    let cflags = i32::try_from(args.x1.cast_signed()).unwrap_or(0);
-    let out_ptr = args.x2;
-    if pat_ptr == 0 || !registry_check_range(pat_ptr, 1, false) {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    }
-    if out_ptr == 0 || !registry_check_range(out_ptr, 16, true) {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    }
-    let Some(pat) = crate::bottle::read_c_string(pat_ptr, 1 << 16) else {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    };
-    let is_ere = cflags & DARWIN_REG_EXTENDED != 0;
-    let mut rust_pat = posix_to_rust(&pat, !is_ere);
-    if cflags & DARWIN_REG_NEWLINE != 0 {
-        rust_pat.insert_str(0, "(?m)");
-    }
-    if cflags & DARWIN_REG_ICASE != 0 {
-        rust_pat.insert_str(0, "(?i)");
-    }
-    let Ok(re) = regex::Regex::new(&rust_pat) else {
-        return SyscallResult::ok(name, DARWIN_REG_BADPAT);
-    };
-    // Engine capture count (includes group 0); Darwin `re_nsub` is parenthesized only.
-    // Fall back to paren-scan if the crate reports 0 (should not happen on success).
-    let nsub = match re.captures_len().saturating_sub(1) {
-        0 => count_groups(&rust_pat),
-        n => n,
-    };
-    let nosub = cflags & DARWIN_REG_NOSUB != 0;
-    let host = HostRegex { re, nosub };
-    let handle = {
-        let Ok(mut table) = regex_table().lock() else {
-            return SyscallResult::ok(name, DARWIN_REG_ESPACE);
-        };
-        // Find free slot; handles are 1-based indices.
-        if let Some((idx, slot)) = table.iter_mut().enumerate().find(|(_, s)| s.is_none()) {
-            *slot = Some(host);
-            u64::try_from(idx.saturating_add(1)).unwrap_or(1)
-        } else {
-            table.push(Some(host));
-            u64::try_from(table.len()).unwrap_or(1)
-        }
-    };
-    let nsub_out = if nosub {
-        0_u64
-    } else {
-        u64::try_from(nsub).unwrap_or(0)
-    };
-    let mut words = [0_u8; 16];
-    if let Some(dst) = words.get_mut(..8) {
-        dst.copy_from_slice(&handle.to_le_bytes());
-    }
-    if let Some(dst) = words.get_mut(8..) {
-        dst.copy_from_slice(&nsub_out.to_le_bytes());
-    }
-    guest_write(out_ptr, &words);
-    SyscallResult::ok(name, 0)
+    regex_result("kh_regcomp", regcomp(args))
 }
 
 fn handle_regexec(args: SyscallArgs) -> SyscallResult {
-    let name = "kh_regexec";
-    let req_ptr = args.x0;
-    if req_ptr == 0 || !registry_check_range(req_ptr, 40, false) {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    }
-    let raw = guest_slice(req_ptr, 40);
-    let mut words = [0_u64; 5];
-    for (i, w) in words.iter_mut().enumerate() {
-        let off = i.saturating_mul(8);
-        if let Some(chunk) = raw.get(off..off.saturating_add(8)) {
-            let mut b = [0_u8; 8];
-            b.copy_from_slice(chunk);
-            *w = u64::from_le_bytes(b);
-        }
-    }
-    let handle = words.first().copied().unwrap_or(0);
-    let string_va = words.get(1).copied().unwrap_or(0);
-    let nmatch = usize::try_from(words.get(2).copied().unwrap_or(0)).unwrap_or(0);
-    let pmatch_va = words.get(3).copied().unwrap_or(0);
-    let eflags = i32::try_from(words.get(4).copied().unwrap_or(0).cast_signed()).unwrap_or(0);
-
-    if handle == 0 || string_va == 0 || !registry_check_range(string_va, 1, false) {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    }
-    let Some(hay_owned) = crate::bottle::read_c_string(string_va, 1 << 20) else {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    };
-
-    let Ok(table) = regex_table().lock() else {
-        return SyscallResult::ok(name, DARWIN_REG_ESPACE);
-    };
-    let idx = usize::try_from(handle.saturating_sub(1)).unwrap_or(usize::MAX);
-    let Some(Some(host)) = table.get(idx) else {
-        return SyscallResult::ok(name, DARWIN_REG_INVARG);
-    };
-
-    // REG_STARTEND: search window in pmatch[0] (byte offsets into string).
-    let (hay, base_off) = if eflags & DARWIN_REG_STARTEND != 0 {
-        if pmatch_va == 0 || !registry_check_range(pmatch_va, 16, true) {
-            return SyscallResult::ok(name, DARWIN_REG_INVARG);
-        }
-        let pm = guest_slice(pmatch_va, 16);
-        let so = i64::from_le_bytes(
-            pm.get(..8)
-                .and_then(|c| c.try_into().ok())
-                .unwrap_or([0; 8]),
-        );
-        let eo = i64::from_le_bytes(
-            pm.get(8..16)
-                .and_then(|c| c.try_into().ok())
-                .unwrap_or([0; 8]),
-        );
-        if so < 0 || eo < so {
-            return SyscallResult::ok(name, DARWIN_REG_INVARG);
-        }
-        let so_u = usize::try_from(so).unwrap_or(0);
-        let eo_u = usize::try_from(eo).unwrap_or(0);
-        if eo_u > hay_owned.len() {
-            return SyscallResult::ok(name, DARWIN_REG_INVARG);
-        }
-        (hay_owned.get(so_u..eo_u).unwrap_or("").to_owned(), so)
-    } else {
-        (hay_owned, 0_i64)
-    };
-
-    let Some(caps) = host.re.captures(&hay) else {
-        return SyscallResult::ok(name, DARWIN_REG_NOMATCH);
-    };
-
-    if !host.nosub && nmatch > 0 && pmatch_va != 0 {
-        let bytes_need = nmatch.saturating_mul(16);
-        if registry_check_range(pmatch_va, bytes_need, true) {
-            let mut buf = vec![0_u8; bytes_need];
-            for i in 0..nmatch {
-                let (so, eo) = if let Some(m) = caps.get(i) {
-                    (
-                        base_off.saturating_add(i64::try_from(m.start()).unwrap_or(0)),
-                        base_off.saturating_add(i64::try_from(m.end()).unwrap_or(0)),
-                    )
-                } else {
-                    (-1_i64, -1_i64)
-                };
-                let off = i.saturating_mul(16);
-                if let Some(dst) = buf.get_mut(off..off.saturating_add(16)) {
-                    if let Some(lo) = dst.get_mut(..8) {
-                        lo.copy_from_slice(&so.to_le_bytes());
-                    }
-                    if let Some(hi) = dst.get_mut(8..) {
-                        hi.copy_from_slice(&eo.to_le_bytes());
-                    }
-                }
-            }
-            guest_write(pmatch_va, &buf);
-        }
-    }
-    SyscallResult::ok(name, 0)
+    regex_result("kh_regexec", regexec(args))
 }
 
 fn handle_regfree(args: SyscallArgs) -> SyscallResult {
@@ -1911,22 +1833,5 @@ mod tests {
         assert!(!is_llvm_c_disasm_symbol("lto_get_version"));
         assert!(!is_llvm_c_disasm_symbol("_lto_codegen_compile"));
         assert!(!is_llvm_c_disasm_symbol("LLVMCreateCoverageIterator"));
-    }
-
-    #[test]
-    fn bre_char_class_with_literal_bracket_compiles() {
-        // libtool / wine configure quote class (BSD sed BRE).
-        let bre = "[^|&;<>()$`\\\"*?[]";
-        let rust = posix_to_rust(bre, true);
-        assert!(
-            regex::Regex::new(&rust).is_ok(),
-            "rust pat {rust:?} from {bre:?}"
-        );
-    }
-
-    #[test]
-    fn bre_groups_and_literal_parens() {
-        assert_eq!(posix_to_rust(r"\(ab\)", true), "(ab)");
-        assert_eq!(posix_to_rust("a(b)", true), r"a\(b\)");
     }
 }

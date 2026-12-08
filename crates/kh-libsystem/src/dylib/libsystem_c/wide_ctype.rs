@@ -8,6 +8,7 @@
 // Binary searches over generated tables; indices come from `partition_point`.
 #![allow(
     clippy::arithmetic_side_effects,
+    clippy::as_conversions,
     clippy::indexing_slicing,
     clippy::integer_division,
     clippy::modulo_arithmetic
@@ -85,6 +86,31 @@ pub(crate) fn flags(c: i32) -> u32 {
         .enumerate()
         .filter(|(i, _)| m & (1 << i) != 0)
         .fold(0, |a, (_, f)| a | f)
+}
+
+/// `[address, records]` of the mask, lower and upper tables, for the host's
+/// regular expressions, which read the records as laid out below.
+pub(crate) fn host_tables() -> [u64; 6] {
+    const _: () = {
+        assert!(size_of::<(u32, u16)>() == 8);
+        assert!(core::mem::offset_of!((u32, u16), 0) == 0);
+        assert!(core::mem::offset_of!((u32, u16), 1) == 4);
+        assert!(size_of::<(u32, u32, i32, u8)>() == 16);
+        assert!(core::mem::offset_of!((u32, u32, i32, u8), 0) == 0);
+        assert!(core::mem::offset_of!((u32, u32, i32, u8), 1) == 4);
+        assert!(core::mem::offset_of!((u32, u32, i32, u8), 2) == 8);
+        assert!(core::mem::offset_of!((u32, u32, i32, u8), 3) == 12);
+    };
+    group().map_or([0; 6], |g| {
+        [
+            g.runs.as_ptr().addr() as u64,
+            g.runs.len() as u64,
+            g.lower.as_ptr().addr() as u64,
+            g.lower.len() as u64,
+            g.upper.as_ptr().addr() as u64,
+            g.upper.len() as u64,
+        ]
+    })
 }
 
 /// `wcwidth`.

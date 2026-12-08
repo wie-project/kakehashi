@@ -1,8 +1,7 @@
-//! Freestanding POSIX `regex.h` for Apple `git` / `libLTO` (`regcomp` / …).
+//! POSIX `regex.h` (`regcomp` / `regexec` / `regerror` / `regfree`).
 //!
-//! Compile/match run on the **host** via `KH_HELPER_REG*` (no `regex-automata`
-//! in freestanding — workspace feature-unification with `tracing-subscriber`
-//! would pull `std` and clash with our `#[panic_handler]`).
+//! Compiling and matching happen on the **host** (`kh-runtime`'s
+//! `posix_regex`) via `KH_HELPER_REG*`.
 //!
 //! Darwin layout (arm64, `sizeof == 32`, public `_regex.h`):
 //! ```c
@@ -53,6 +52,12 @@ const REG_BADRPT: c_int = 13;
 const REG_EMPTY: c_int = 14;
 const REG_ASSERT: c_int = 15;
 const REG_INVARG: c_int = 16;
+const REG_ILLSEQ: c_int = 17;
+const REG_ESIZE: c_int = 18;
+
+const REG_PEND: c_int = 32;
+/// Tells the helper that the guest locale is UTF-8.
+const KH_REG_UTF8: u32 = 1 << 30;
 
 /// Guest addresses in the low 4 GiB are invalid (Darwin PAGEZERO).
 const PAGEZERO_END: u64 = 1 << 32;
@@ -111,13 +116,26 @@ pub(crate) unsafe extern "C" fn regcomp(
     if pattern.is_null() || !guest_ptr_ok(pattern as u64) {
         return REG_INVARG;
     }
-    // out: [handle_u64, nsub_u64]
-    let mut out = [0_u64; 2];
+    // in/out: [handle_u64, nsub_u64]; `REG_PEND` hands the pattern end in.
+    let end = if cflags & REG_PEND == 0 {
+        0
+    } else {
+        unsafe { (*preg).re_endp as u64 }
+    };
+    let [runs, runs_len, lower, lower_len, upper, upper_len] = super::wide_ctype::host_tables();
+    let mut out = [
+        0_u64, end, runs, runs_len, lower, lower_len, upper, upper_len,
+    ];
+    let utf8 = if super::locale_state::mb_cur_max() > 1 {
+        KH_REG_UTF8
+    } else {
+        0
+    };
     let rc = unsafe {
         sys::helper3(
             KH_HELPER_REGCOMP,
             pattern as u64,
-            u64::from(cflags.cast_unsigned()),
+            u64::from(cflags.cast_unsigned() | utf8),
             out.as_mut_ptr() as u64,
         )
     };
@@ -199,24 +217,25 @@ pub(crate) unsafe extern "C" fn regerror(
     errbuf_size: usize,
 ) -> usize {
     let msg: &[u8] = match errcode {
-        0 => b"success",
         REG_NOMATCH => b"regexec() failed to match",
         REG_BADPAT => b"invalid regular expression",
         REG_ECOLLATE => b"invalid collating element",
         REG_ECTYPE => b"invalid character class",
-        REG_EESCAPE => b"trailing backslash",
-        REG_ESUBREG => b"invalid backreference",
-        REG_EBRACK => b"brackets [] not balanced",
-        REG_EPAREN => b"parentheses () not balanced",
-        REG_EBRACE => b"braces {} not balanced",
+        REG_EESCAPE => b"trailing backslash (\\)",
+        REG_ESUBREG => b"invalid backreference number",
+        REG_EBRACK => b"brackets ([ ]) not balanced",
+        REG_EPAREN => b"parentheses not balanced",
+        REG_EBRACE => b"braces not balanced",
         REG_BADBR => b"invalid repetition count(s)",
         REG_ERANGE => b"invalid character range",
         REG_ESPACE => b"out of memory",
         REG_BADRPT => b"repetition-operator operand invalid",
         REG_EMPTY => b"empty (sub)expression",
-        REG_ASSERT => b"cannot compile regular expression",
-        REG_INVARG => b"invalid argument",
-        _ => b"unknown regex error",
+        REG_ASSERT => b"\"can't happen\" -- you found a bug",
+        REG_INVARG => b"invalid argument to regex routine",
+        REG_ILLSEQ => b"illegal byte sequence",
+        REG_ESIZE => b"maximum repetition exceeds 255",
+        _ => b"*** unknown regexp error code ***",
     };
     let need = msg.len().saturating_add(1);
     if errbuf.is_null() || errbuf_size == 0 || !guest_ptr_ok(errbuf as u64) {

@@ -32,7 +32,6 @@ const ENOSYS: i32 = 78;
 pub(crate) mod coreanalytics_xar;
 pub(crate) mod ld_misc;
 pub(crate) mod os_lock_ld;
-pub(crate) use ld_misc::mkpath_np;
 
 /// C `imaxabs` → nlist `_imaxabs` (`intmax_t` = `i64` on Darwin arm64).
 #[unsafe(no_mangle)]

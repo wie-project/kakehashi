@@ -13,7 +13,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
 clang -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.c"
-docker run --rm --entrypoint kh -v "$VOL":/kh -v "$WORK":/probe \
+# tests/golden/<name>/replay-user names a `uid:gid` for scenarios that need
+# permissions to be enforced (the default is root).
+USER_FILE="$ROOT/tests/golden/$name/replay-user"
+as_user=()
+if [[ -f "$USER_FILE" ]]; then
+  as_user=(--user "$(cat "$USER_FILE")")
+  chmod 755 "$WORK"
+fi
+docker run --rm ${as_user[@]+"${as_user[@]}"} --entrypoint kh -v "$VOL":/kh -v "$WORK":/probe \
   -e KAKEHASHI_CONFIG_DIR=/kh/cfg -e KAKEHASHI_DATA_DIR=/kh/data -w /app "$IMAGE" \
   run --root /kh/data/bottle /probe/probe > "$WORK/kh.json" 2> "$WORK/kh.err" || true
 

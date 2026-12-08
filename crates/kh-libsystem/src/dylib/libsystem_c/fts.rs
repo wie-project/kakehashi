@@ -1,106 +1,91 @@
-//! Darwin `fts(3)` walk (public `fts.h` layout; independent preorder walk).
+//! `fts(3)`: tree walks for `ls`, `rm`, `cp`, `chmod` and friends. Layout is the
+//! public `fts.h`; behaviour follows `tests/golden/fts`.
 //!
-//! Used by bottle `ls` / `chmod` (`_fts_open` and `_fts_open$INODE64`).
+//! Each entry is one allocation holding the `FTSENT`, its name, a `stat` buffer
+//! and its full path. Unless the walk is `FTS_NOCHDIR` (or logical), the
+//! working directory is the parent of whatever was returned last.
 
+// Offsets are sizes of the allocation made in `alloc_entry`.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    clippy::indexing_slicing,
-    clippy::integer_division,
-    clippy::ptr_as_ptr
+    clippy::cast_ptr_alignment,
+    clippy::indexing_slicing
 )]
 
 use core::ffi::{c_char, c_int, c_void};
 
+use super::posix::{chdir, closedir, fchdir, lstat, opendir, readdir, stat};
 use crate::kh_core::errno;
 use crate::kh_core::heap::{free, malloc};
 
-use super::posix::{closedir, lstat, opendir, readdir, stat};
-use super::stdio::{bzero, strlen};
-
 const EINVAL: i32 = 22;
 const ENOMEM: i32 = 12;
-const ENOENT: i32 = 2;
 
-const FTS_COMFOLLOW: c_int = 0x001;
-const FTS_LOGICAL: c_int = 0x002;
-const FTS_NOCHDIR: c_int = 0x004;
-const FTS_NOSTAT: c_int = 0x008;
-const FTS_PHYSICAL: c_int = 0x010;
-const FTS_SEEDOT: c_int = 0x020;
-const FTS_XDEV: c_int = 0x040;
-const FTS_NAMEONLY: c_int = 0x100;
-const FTS_STOP: c_int = 0x200;
-const FTS_NOSTAT_TYPE: c_int = 0x800;
-const FTS_OPTIONMASK: c_int = 0xcff;
+const COMFOLLOW: c_int = 0x001;
+const LOGICAL: c_int = 0x002;
+const NOCHDIR: c_int = 0x004;
+const NOSTAT: c_int = 0x008;
+const PHYSICAL: c_int = 0x010;
+const SEEDOT: c_int = 0x020;
+const XDEV: c_int = 0x040;
+const WHITEOUT: c_int = 0x080;
+const NAMEONLY: c_int = 0x100;
+const NOSTAT_TYPE: c_int = 0x800;
+const OPTIONS: c_int =
+    COMFOLLOW | LOGICAL | NOCHDIR | NOSTAT | PHYSICAL | SEEDOT | XDEV | WHITEOUT | NOSTAT_TYPE;
 
-const FTS_ROOTPARENTLEVEL: i16 = -1;
-const FTS_ROOTLEVEL: i16 = 0;
+const D: u16 = 1;
+const DC: u16 = 2;
+const DEFAULT: u16 = 3;
+const DNR: u16 = 4;
+const DOT: u16 = 5;
+const DP: u16 = 6;
+const F: u16 = 8;
+const INIT: u16 = 9;
+const NS: u16 = 10;
+const NSOK: u16 = 11;
+const SL: u16 = 12;
+const SLNONE: u16 = 13;
 
-const FTS_D: u16 = 1;
-const FTS_DC: u16 = 2;
-const FTS_DEFAULT: u16 = 3;
-const FTS_DNR: u16 = 4;
-const FTS_DOT: u16 = 5;
-const FTS_DP: u16 = 6;
-const FTS_F: u16 = 8;
-const FTS_NS: u16 = 10;
-const FTS_NSOK: u16 = 11;
-const FTS_SL: u16 = 12;
-const FTS_SLNONE: u16 = 13;
-
-const FTS_AGAIN: c_int = 1;
-const FTS_FOLLOW: c_int = 2;
-const FTS_NOINSTR: c_int = 3;
-const FTS_SKIP: c_int = 4;
-
-const FLAG_DESCENDED: u16 = 0x10;
+const AGAIN: u16 = 1;
+const FOLLOW: u16 = 2;
+const NOINSTR: u16 = 3;
+const SKIP: u16 = 4;
 
 const S_IFMT: u16 = 0o170_000;
 const S_IFDIR: u16 = 0o040_000;
 const S_IFREG: u16 = 0o100_000;
 const S_IFLNK: u16 = 0o120_000;
 
+const DT_UNKNOWN: u8 = 0;
 const DT_DIR: u8 = 4;
-const DT_LNK: u8 = 10;
-const DT_REG: u8 = 8;
-const DIRENT_TYPE_OFF: usize = 20;
-const DIRENT_NAME_OFF: usize = 21;
+const DIRENT_TYPE: usize = 20;
+const DIRENT_NAME: usize = 21;
 
 const STAT_SIZE: usize = 144;
-const FTS_MAGIC: u32 = 0x4B48_4654;
+const O_RDONLY: c_int = 0;
 
-type Compar = Option<unsafe extern "C" fn(*const *mut Ftsent, *const *mut Ftsent) -> c_int>;
+type Compare = unsafe extern "C" fn(*const c_void, *const c_void) -> c_int;
 
 #[repr(C)]
 pub(crate) struct Fts {
     cur: *mut Ftsent,
+    /// List built by `fts_children`, waiting for `fts_read`.
     child: *mut Ftsent,
     array: *mut *mut Ftsent,
     dev: i32,
-    _pad_dev: i32,
     path: *mut c_char,
+    /// Directory the walk started in, or -1 when it never leaves it.
     rfd: c_int,
     pathlen: c_int,
     nitems: c_int,
-    _pad_nitems: c_int,
-    compar: Compar,
+    compar: Option<Compare>,
     options: c_int,
-    _pad_opt: c_int,
-    magic: u32,
-    path_cap: u32,
 }
 
-const _: () = assert!(core::mem::offset_of!(Fts, cur) == 0);
-const _: () = assert!(core::mem::offset_of!(Fts, child) == 8);
-const _: () = assert!(core::mem::offset_of!(Fts, array) == 16);
 const _: () = assert!(core::mem::offset_of!(Fts, dev) == 24);
 const _: () = assert!(core::mem::offset_of!(Fts, path) == 32);
-const _: () = assert!(core::mem::offset_of!(Fts, rfd) == 40);
-const _: () = assert!(core::mem::offset_of!(Fts, pathlen) == 44);
-const _: () = assert!(core::mem::offset_of!(Fts, nitems) == 48);
 const _: () = assert!(core::mem::offset_of!(Fts, compar) == 56);
 const _: () = assert!(core::mem::offset_of!(Fts, options) == 64);
 
@@ -117,7 +102,6 @@ pub(crate) struct Ftsent {
     symfd: c_int,
     pathlen: u16,
     namelen: u16,
-    _pad_ino: u32,
     ino: u64,
     dev: i32,
     nlink: u16,
@@ -125,446 +109,330 @@ pub(crate) struct Ftsent {
     info: u16,
     flags: u16,
     instr: u16,
-    _pad_stat: u16,
     statp: *mut c_void,
     name: [c_char; 1],
 }
 
-const _: () = assert!(core::mem::offset_of!(Ftsent, cycle) == 0);
-const _: () = assert!(core::mem::offset_of!(Ftsent, parent) == 8);
-const _: () = assert!(core::mem::offset_of!(Ftsent, link) == 16);
-const _: () = assert!(core::mem::offset_of!(Ftsent, number) == 24);
-const _: () = assert!(core::mem::offset_of!(Ftsent, pointer) == 32);
-const _: () = assert!(core::mem::offset_of!(Ftsent, accpath) == 40);
-const _: () = assert!(core::mem::offset_of!(Ftsent, path) == 48);
-const _: () = assert!(core::mem::offset_of!(Ftsent, errno) == 56);
-const _: () = assert!(core::mem::offset_of!(Ftsent, symfd) == 60);
 const _: () = assert!(core::mem::offset_of!(Ftsent, pathlen) == 64);
-const _: () = assert!(core::mem::offset_of!(Ftsent, namelen) == 66);
 const _: () = assert!(core::mem::offset_of!(Ftsent, ino) == 72);
-const _: () = assert!(core::mem::offset_of!(Ftsent, dev) == 80);
-const _: () = assert!(core::mem::offset_of!(Ftsent, nlink) == 84);
 const _: () = assert!(core::mem::offset_of!(Ftsent, level) == 86);
-const _: () = assert!(core::mem::offset_of!(Ftsent, info) == 88);
-const _: () = assert!(core::mem::offset_of!(Ftsent, flags) == 90);
-const _: () = assert!(core::mem::offset_of!(Ftsent, instr) == 92);
 const _: () = assert!(core::mem::offset_of!(Ftsent, statp) == 96);
 const _: () = assert!(core::mem::offset_of!(Ftsent, name) == 104);
-const _: () = assert!(core::mem::size_of::<Ftsent>() == 112);
 
-fn fts_ok(sp: *mut Fts) -> bool {
-    !sp.is_null() && unsafe { (*sp).magic } == FTS_MAGIC
+fn follows_chdir(sp: &Fts) -> bool {
+    sp.options & (NOCHDIR | LOGICAL) == 0
 }
 
-fn cstr_len(p: *const c_char) -> usize {
-    if p.is_null() { 0 } else { unsafe { strlen(p) } }
+unsafe fn bytes<'a>(p: *const c_char) -> &'a [u8] {
+    // SAFETY: NUL terminated string.
+    unsafe { core::ffi::CStr::from_ptr(p) }.to_bytes()
 }
 
-unsafe fn cstr_dup(src: *const c_char) -> *mut c_char {
-    let n = cstr_len(src);
-    let p = unsafe { malloc(n.saturating_add(1)) }.cast::<c_char>();
-    if p.is_null() {
-        return p;
-    }
-    if src.is_null() {
-        unsafe {
-            p.write(0);
-        }
-    } else {
-        unsafe {
-            core::ptr::copy_nonoverlapping(src, p, n.saturating_add(1));
-        }
-    }
-    p
-}
-
-unsafe fn join_path(dir: *const c_char, name: *const c_char) -> *mut c_char {
-    let dn = cstr_len(dir);
-    let nn = cstr_len(name);
-    if dn == 0 {
-        return unsafe { cstr_dup(name) };
-    }
-    let slash = unsafe { dn == 0 || *dir.add(dn.saturating_sub(1)) != b'/'.cast_signed() };
-    let extra = usize::from(slash);
-    let p = unsafe {
-        malloc(
-            dn.saturating_add(extra)
-                .saturating_add(nn)
-                .saturating_add(1),
-        )
-    }
-    .cast::<c_char>();
-    if p.is_null() {
-        return p;
-    }
+/// A new entry named `name` under `parent`; `prefix` is the parent's path.
+unsafe fn alloc_entry(parent: *mut Ftsent, level: i16, prefix: &[u8], name: &[u8]) -> *mut Ftsent {
+    let slash = !prefix.is_empty() && !prefix.ends_with(b"/");
+    let path_len = prefix.len() + usize::from(slash) + name.len();
+    let stat_at = (core::mem::offset_of!(Ftsent, name) + name.len() + 1).next_multiple_of(8);
+    let path_at = stat_at + STAT_SIZE;
+    let size = path_at + path_len + 1;
+    // SAFETY: one block laid out as computed above.
     unsafe {
-        core::ptr::copy_nonoverlapping(dir, p, dn);
-        let mut o = dn;
+        let block = malloc(size).cast::<u8>();
+        if block.is_null() {
+            return core::ptr::null_mut();
+        }
+        core::ptr::write_bytes(block, 0, size);
+        let e = block.cast::<Ftsent>();
+        let path = block.add(path_at);
+        core::ptr::copy_nonoverlapping(prefix.as_ptr(), path, prefix.len());
         if slash {
-            p.add(o).write(b'/'.cast_signed());
-            o = o.saturating_add(1);
+            path.add(prefix.len()).write(b'/');
         }
-        if !name.is_null() {
-            core::ptr::copy_nonoverlapping(name, p.add(o), nn);
-        }
-        p.add(o.saturating_add(nn)).write(0);
-    }
-    p
-}
-
-fn read_u16(buf: &[u8], off: usize) -> u16 {
-    buf.get(off..off.saturating_add(2))
-        .and_then(|s| s.try_into().ok())
-        .map_or(0, u16::from_le_bytes)
-}
-
-fn read_i32(buf: &[u8], off: usize) -> i32 {
-    buf.get(off..off.saturating_add(4))
-        .and_then(|s| s.try_into().ok())
-        .map_or(0, i32::from_le_bytes)
-}
-
-fn read_u64(buf: &[u8], off: usize) -> u64 {
-    buf.get(off..off.saturating_add(8))
-        .and_then(|s| s.try_into().ok())
-        .map_or(0, u64::from_le_bytes)
-}
-
-unsafe fn alloc_ent(name: *const c_char, parent: *mut Ftsent, level: i16) -> *mut Ftsent {
-    let namelen = cstr_len(name);
-    let bytes = core::mem::size_of::<Ftsent>()
-        .saturating_sub(1)
-        .saturating_add(namelen)
-        .saturating_add(1);
-    let raw = unsafe { malloc(bytes) };
-    if raw.is_null() {
-        return core::ptr::null_mut();
-    }
-    unsafe {
-        bzero(raw, bytes);
-    }
-    let e = raw.cast::<Ftsent>();
-    unsafe {
+        core::ptr::copy_nonoverlapping(name.as_ptr(), path.add(path_len - name.len()), name.len());
+        let own = (&raw mut (*e).name).cast::<u8>();
+        core::ptr::copy_nonoverlapping(name.as_ptr(), own, name.len());
         (*e).parent = parent;
         (*e).level = level;
-        (*e).instr = FTS_NOINSTR as u16;
-        (*e).namelen = u16::try_from(namelen).unwrap_or(u16::MAX);
-        if !name.is_null() {
-            core::ptr::copy_nonoverlapping(name, (*e).name.as_mut_ptr(), namelen.saturating_add(1));
-        }
-    }
-    e
-}
-
-unsafe fn free_ent(e: *mut Ftsent) {
-    if e.is_null() {
-        return;
-    }
-    unsafe {
-        if !(*e).accpath.is_null() {
-            free((*e).accpath.cast());
-        }
-        if !(*e).statp.is_null() {
-            free((*e).statp);
-        }
-        free(e.cast());
+        (*e).instr = NOINSTR;
+        (*e).symfd = -1;
+        (*e).path = path.cast();
+        (*e).accpath = path.cast();
+        (*e).statp = block.add(stat_at).cast();
+        (*e).pathlen = u16::try_from(path_len).unwrap_or(u16::MAX);
+        (*e).namelen = u16::try_from(name.len()).unwrap_or(u16::MAX);
+        e
     }
 }
 
 unsafe fn free_list(mut e: *mut Ftsent) {
     while !e.is_null() {
-        let n = unsafe { (*e).link };
+        // SAFETY: live entry of the list.
         unsafe {
-            free_ent(e);
+            let next = (*e).link;
+            free(e.cast());
+            e = next;
         }
-        e = n;
     }
 }
 
-unsafe fn set_paths(e: *mut Ftsent, acc: *mut c_char) {
+/// Whether an ancestor is the same directory.
+unsafe fn find_cycle(e: *mut Ftsent) -> *mut Ftsent {
+    // SAFETY: parents outlive their children.
     unsafe {
-        if !(*e).accpath.is_null() {
-            free((*e).accpath.cast());
+        let mut p = (*e).parent;
+        while !p.is_null() && (*p).level >= 0 {
+            if (*p).ino == (*e).ino && (*p).dev == (*e).dev {
+                return p;
+            }
+            p = (*p).parent;
         }
-        (*e).accpath = acc;
-        (*e).path = acc;
-        let n = cstr_len(acc);
-        (*e).pathlen = u16::try_from(n).unwrap_or(u16::MAX);
+        core::ptr::null_mut()
     }
 }
 
-unsafe fn apply_stat(e: *mut Ftsent, st: &[u8; STAT_SIZE], follow_ok: bool) {
-    let mode = read_u16(st, 4);
+fn is_dot(name: &[u8]) -> bool {
+    name == b"." || name == b".."
+}
+
+/// Stat `e` through `accpath` and set `info`.
+unsafe fn examine(sp: &Fts, e: *mut Ftsent, follow: bool) {
+    // SAFETY: live entry; `statp` holds `STAT_SIZE` bytes.
     unsafe {
-        (*e).ino = read_u64(st, 8);
-        (*e).dev = read_i32(st, 0);
-        (*e).nlink = read_u16(st, 6);
-        if (*e).statp.is_null() {
-            (*e).statp = malloc(STAT_SIZE);
-        }
-        if !(*e).statp.is_null() {
-            core::ptr::copy_nonoverlapping(st.as_ptr(), (*e).statp.cast::<u8>(), STAT_SIZE);
-        }
-        let kind = mode & S_IFMT;
-        (*e).info = if kind == S_IFDIR {
-            if cycle(e) { FTS_DC } else { FTS_D }
-        } else if kind == S_IFLNK {
-            if follow_ok { FTS_D } else { FTS_SL }
-        } else if kind == S_IFREG {
-            FTS_F
+        let follow = follow || sp.options & LOGICAL != 0;
+        let (path, st) = ((*e).accpath, (*e).statp);
+        let mut missing = false;
+        let rc = if follow {
+            stat(path, st)
         } else {
-            FTS_DEFAULT
+            lstat(path, st)
+        };
+        if rc != 0 {
+            let error = errno::get_errno();
+            // A link whose target is gone is still there.
+            if follow && lstat(path, st) == 0 {
+                missing = true;
+            } else {
+                (*e).info = NS;
+                (*e).errno = error;
+                return;
+            }
+        }
+        let words = st.cast::<u64>();
+        (*e).dev = st.cast::<i32>().read();
+        (*e).nlink = st.cast::<u16>().add(3).read();
+        (*e).ino = words.add(1).read();
+        (*e).errno = 0;
+        let mode = st.cast::<u16>().add(2).read();
+        (*e).info = match mode & S_IFMT {
+            _ if missing => SLNONE,
+            S_IFDIR if (*e).level > 0 && is_dot(bytes((&raw const (*e).name).cast())) => DOT,
+            S_IFDIR => {
+                (*e).cycle = find_cycle(e);
+                if (*e).cycle.is_null() { D } else { DC }
+            }
+            S_IFLNK => SL,
+            S_IFREG => F,
+            _ => DEFAULT,
         };
     }
 }
 
-unsafe fn cycle(e: *mut Ftsent) -> bool {
-    let (ino, dev) = unsafe { ((*e).ino, (*e).dev) };
-    let mut p = unsafe { (*e).parent };
-    while !p.is_null() {
-        if unsafe { (*p).level } < 0 {
-            break;
-        }
-        if unsafe { (*p).ino == ino && (*p).dev == dev && (*p).info == FTS_D } {
-            unsafe {
-                (*e).cycle = p;
-            }
-            return true;
-        }
-        p = unsafe { (*p).parent };
+/// Move to the directory of `dir`, or back to the start for a root's parent.
+unsafe fn enter(sp: &Fts, dir: *mut Ftsent) -> bool {
+    if !follows_chdir(sp) || sp.rfd < 0 {
+        return true;
     }
-    false
-}
-
-unsafe fn classify(sp: *mut Fts, e: *mut Ftsent, nameonly: bool) {
-    let opts = unsafe { (*sp).options };
-    let nostat = (opts & (FTS_NOSTAT | FTS_NOSTAT_TYPE)) != 0 || nameonly;
-    let logical = (opts & FTS_LOGICAL) != 0;
-    let follow_cmd = (opts & FTS_COMFOLLOW) != 0 && unsafe { (*e).level } == FTS_ROOTLEVEL;
-    let follow = logical || follow_cmd || unsafe { (*e).instr } == FTS_FOLLOW as u16;
-
-    let name_ptr = unsafe { (*e).name.as_ptr() };
-    let namelen = unsafe { (*e).namelen } as usize;
-    if namelen == 1 && unsafe { *name_ptr } as u8 == b'.'
-        || namelen == 2
-            && unsafe { *name_ptr } as u8 == b'.'
-            && unsafe { *name_ptr.add(1) } as u8 == b'.'
-    {
-        unsafe {
-            (*e).info = FTS_DOT;
-        }
-    }
-
-    if nostat && !follow {
-        if unsafe { (*e).info } != FTS_DOT {
-            unsafe {
-                (*e).info = FTS_NSOK;
-            }
-        }
-        return;
-    }
-
-    let mut st = [0_u8; STAT_SIZE];
-    let acc = unsafe { (*e).accpath };
-    let rc = if follow {
-        unsafe { stat(acc, st.as_mut_ptr().cast()) }
-    } else {
-        unsafe { lstat(acc, st.as_mut_ptr().cast()) }
-    };
-    if rc != 0 {
-        if follow {
-            let rc2 = unsafe { lstat(acc, st.as_mut_ptr().cast()) };
-            if rc2 == 0 && (read_u16(&st, 4) & S_IFMT) == S_IFLNK {
-                unsafe {
-                    apply_stat(e, &st, false);
-                    (*e).info = FTS_SLNONE;
-                }
-                return;
-            }
-        }
-        unsafe {
-            (*e).info = FTS_NS;
-            (*e).errno = errno::get_errno();
-        }
-        return;
-    }
+    // SAFETY: live entry; its path is relative to the starting directory.
     unsafe {
-        apply_stat(e, &st, follow && (read_u16(&st, 4) & S_IFMT) == S_IFDIR);
-        if (opts & FTS_XDEV) != 0 && (*e).level > 0 && (*e).dev != (*sp).dev && (*e).info == FTS_D {
-            (*e).info = FTS_DEFAULT;
+        if fchdir(sp.rfd) != 0 {
+            return false;
         }
-        if (*e).level == FTS_ROOTLEVEL && (*sp).dev == 0 {
-            (*sp).dev = (*e).dev;
-        }
+        dir.is_null() || (*dir).level < 0 || chdir((*dir).path) == 0
     }
 }
 
-unsafe fn sort_fn(compar: Compar) -> Compar {
-    let cmp = compar?;
-    let raw = crate::kh_core::sys::strip_ptrauth_ia(cmp as usize);
-    if raw == 0 {
-        return None;
-    }
-    // SAFETY: guest `fts_compar` after PAC strip; same AAPCS64 signature.
-    Some(unsafe {
-        core::mem::transmute::<
-            usize,
-            unsafe extern "C" fn(*const *mut Ftsent, *const *mut Ftsent) -> c_int,
-        >(raw)
-    })
-}
-
-unsafe fn sort_list(mut head: *mut Ftsent, compar: Compar) -> *mut Ftsent {
-    let Some(cmp) = (unsafe { sort_fn(compar) }) else {
+/// Order a list with the caller's comparator.
+unsafe fn sort(sp: &Fts, head: *mut Ftsent) -> *mut Ftsent {
+    let Some(compare) = sp.compar else {
         return head;
     };
-    let mut arr: [*mut Ftsent; 256] = [core::ptr::null_mut(); 256];
-    let mut n = 0_usize;
-    while !head.is_null() && n < arr.len() {
-        arr[n] = head;
-        n = n.saturating_add(1);
-        head = unsafe { (*head).link };
+    // SAFETY: the array holds exactly the entries of the list.
+    unsafe {
+        let mut count = 0;
+        let mut e = head;
+        while !e.is_null() {
+            count += 1;
+            e = (*e).link;
+        }
+        if count < 2 {
+            return head;
+        }
+        let array = malloc(count * size_of::<*mut Ftsent>()).cast::<*mut Ftsent>();
+        if array.is_null() {
+            return head;
+        }
+        let mut e = head;
+        for i in 0..count {
+            array.add(i).write(e);
+            e = (*e).link;
+        }
+        super::sort::qsort(array.cast(), count, size_of::<*mut Ftsent>(), Some(compare));
+        let mut next = core::ptr::null_mut();
+        for i in (0..count).rev() {
+            let e = array.add(i).read();
+            (*e).link = next;
+            next = e;
+        }
+        free(array.cast());
+        next
     }
-    let rest = head;
-    let mut i = 1_usize;
-    while i < n {
-        let key = arr[i];
-        let mut j = i;
-        while j > 0 {
-            let mut left = arr[j - 1];
-            let mut right = key;
-            let ord = unsafe {
-                cmp(
-                    core::ptr::addr_of_mut!(left),
-                    core::ptr::addr_of_mut!(right),
-                )
-            };
-            if ord <= 0 {
+}
+
+/// Why a directory has no list, with the error number.
+enum ListError {
+    /// It cannot be opened: `FTS_DNR`.
+    Unreadable(i32),
+    /// It can be listed but not entered: only the postorder visit is left.
+    Unsearchable(i32),
+}
+
+impl ListError {
+    fn parts(self) -> (u16, i32) {
+        match self {
+            Self::Unreadable(error) => (DNR, error),
+            Self::Unsearchable(error) => (DP, error),
+        }
+    }
+}
+
+/// Read the entries of `dir`, whose parent is the working directory, and move
+/// into it unless only names are wanted.
+unsafe fn list(sp: &mut Fts, dir: *mut Ftsent, names_only: bool) -> Result<*mut Ftsent, ListError> {
+    // SAFETY: live directory entry; `readdir` results are Darwin dirents.
+    unsafe {
+        let moved = follows_chdir(sp);
+        let handle = opendir((*dir).accpath);
+        if handle.is_null() {
+            return Err(ListError::Unreadable(errno::get_errno()));
+        }
+        if moved && !names_only && !enter(sp, dir) {
+            let error = errno::get_errno();
+            let _ = closedir(handle);
+            return Err(ListError::Unsearchable(error));
+        }
+        let prefix = bytes((*dir).path);
+        let level = (*dir).level.saturating_add(1);
+        let mut head = core::ptr::null_mut::<Ftsent>();
+        let mut tail = head;
+        loop {
+            let record = readdir(handle).cast::<u8>();
+            if record.is_null() {
                 break;
             }
-            arr[j] = arr[j - 1];
-            j -= 1;
+            let name = bytes(record.add(DIRENT_NAME).cast());
+            if is_dot(name) && sp.options & SEEDOT == 0 {
+                continue;
+            }
+            let e = alloc_entry(dir, level, prefix, name);
+            if e.is_null() {
+                let _ = closedir(handle);
+                free_list(head);
+                return Err(ListError::Unreadable(ENOMEM));
+            }
+            if moved {
+                (*e).accpath = (&raw mut (*e).name).cast();
+            }
+            let kind = record.add(DIRENT_TYPE).read();
+            // Without `stat` only possible directories are looked at.
+            let skip_stat = sp.options & (NOSTAT | NOSTAT_TYPE) != 0
+                && sp.options & LOGICAL == 0
+                && kind != DT_DIR
+                && kind != DT_UNKNOWN;
+            if names_only || skip_stat {
+                (*e).info = NSOK;
+            } else {
+                examine(sp, e, false);
+            }
+            if head.is_null() {
+                head = e;
+            } else {
+                (*tail).link = e;
+            }
+            tail = e;
         }
-        arr[j] = key;
-        i = i.saturating_add(1);
+        let _ = closedir(handle);
+        Ok(sort(sp, head))
     }
-    let mut out = rest;
-    let mut k = n;
-    while k > 0 {
-        k -= 1;
-        unsafe {
-            (*arr[k]).link = out;
-        }
-        out = arr[k];
-    }
-    out
 }
 
-unsafe fn load_children(sp: *mut Fts, parent: *mut Ftsent, nameonly: bool) -> *mut Ftsent {
-    let dirp = unsafe { opendir((*parent).accpath) };
-    if dirp.is_null() {
-        unsafe {
-            (*parent).info = FTS_DNR;
-            (*parent).errno = errno::get_errno();
-        }
-        return core::ptr::null_mut();
-    }
-    let seedot = (unsafe { (*sp).options } & FTS_SEEDOT) != 0;
-    let mut head: *mut Ftsent = core::ptr::null_mut();
-    loop {
-        let ent = unsafe { readdir(dirp) };
-        if ent.is_null() {
-            break;
-        }
-        let name = unsafe { ent.cast::<u8>().add(DIRENT_NAME_OFF).cast::<c_char>() };
-        let n0 = unsafe { *name } as u8;
-        let n1 = unsafe { *name.add(1) } as u8;
-        if n0 == b'.' && (n1 == 0 || (n1 == b'.' && unsafe { *name.add(2) } == 0)) && !seedot {
-            continue;
-        }
-        let child = unsafe { alloc_ent(name, parent, (*parent).level.saturating_add(1)) };
-        if child.is_null() {
-            unsafe {
-                (*sp).options |= FTS_STOP;
-            }
-            break;
-        }
-        let acc = unsafe { join_path((*parent).accpath, name) };
-        if acc.is_null() {
-            unsafe {
-                free_ent(child);
-                (*sp).options |= FTS_STOP;
-            }
-            break;
-        }
-        unsafe {
-            set_paths(child, acc);
-        }
-        let dtype = unsafe { ent.cast::<u8>().add(DIRENT_TYPE_OFF).read() };
-        if nameonly {
-            unsafe {
-                (*child).info = FTS_NSOK;
-            }
-        } else if (unsafe { (*sp).options } & FTS_NOSTAT_TYPE) != 0 && dtype != 0 {
-            unsafe {
-                (*child).info = match dtype {
-                    DT_DIR => FTS_D,
-                    DT_LNK => FTS_SL,
-                    DT_REG => FTS_F,
-                    _ => FTS_DEFAULT,
-                };
-            }
-        } else {
-            unsafe {
-                classify(sp, child, false);
-            }
-        }
-        unsafe {
-            (*child).link = head;
-        }
-        head = child;
-    }
-    let _ = unsafe { closedir(dirp) };
-    unsafe { sort_list(head, (*sp).compar) }
-}
-
-unsafe fn publish_path(sp: *mut Fts, e: *mut Ftsent) {
-    let acc = unsafe { (*e).accpath };
-    let n = cstr_len(acc).saturating_add(1);
+/// A root is named by its whole argument until it is visited.
+unsafe fn trim_root_name(e: *mut Ftsent) {
+    // SAFETY: `name` holds `namelen + 1` bytes.
     unsafe {
-        if (*sp).path.is_null() || ((*sp).path_cap as usize) < n {
-            if !(*sp).path.is_null() {
-                free((*sp).path.cast());
-            }
-            let cap = n.max(64);
-            (*sp).path = malloc(cap).cast();
-            (*sp).path_cap = u32::try_from(cap).unwrap_or(0);
-            (*sp).pathlen = c_int::try_from(cap).unwrap_or(0);
+        let own = (&raw mut (*e).name).cast::<u8>();
+        let name = bytes(own.cast());
+        if let Some(slash) = name.iter().rposition(|&b| b == b'/')
+            && name.len() > 1
+        {
+            let rest = name.len() - slash - 1;
+            core::ptr::copy(own.add(slash + 1), own, rest + 1);
+            (*e).namelen = u16::try_from(rest).unwrap_or(u16::MAX);
         }
-        if !(*sp).path.is_null() && !acc.is_null() {
-            core::ptr::copy_nonoverlapping(acc, (*sp).path, n);
-            (*e).path = (*sp).path;
-        }
-        (*sp).cur = e;
-        (*sp).child = core::ptr::null_mut();
     }
 }
 
-unsafe fn next_after(sp: *mut Fts, cur: *mut Ftsent) -> *mut Ftsent {
-    let sib = unsafe { (*cur).link };
-    if !sib.is_null() {
-        return sib;
-    }
-    let parent = unsafe { (*cur).parent };
-    if parent.is_null() || unsafe { (*parent).level } < 0 {
-        return core::ptr::null_mut();
-    }
+/// Make `e` the current entry.
+unsafe fn visit(sp: &mut Fts, e: *mut Ftsent) -> *mut Ftsent {
+    // SAFETY: live entry.
     unsafe {
-        (*parent).info = FTS_DP;
-        (*parent).flags |= FLAG_DESCENDED;
+        sp.cur = e;
+        sp.path = (*e).path;
+        sp.pathlen = c_int::from((*e).pathlen);
     }
-    let _ = sp;
-    parent
+    e
+}
+
+/// Follow a symbolic link the caller asked to follow.
+unsafe fn follow_link(sp: &Fts, e: *mut Ftsent) {
+    // SAFETY: live entry.
+    unsafe {
+        if matches!((*e).info, SL | SLNONE) {
+            examine(sp, e, true);
+        }
+        (*e).instr = NOINSTR;
+    }
+}
+
+/// Step past `cur`: to its sibling, or up to its parent.
+unsafe fn advance(sp: &mut Fts, cur: *mut Ftsent) -> *mut Ftsent {
+    // SAFETY: `cur` is the live current entry and is not used after `free`.
+    unsafe {
+        let next = (*cur).link;
+        let parent = (*cur).parent;
+        free(cur.cast());
+        if !next.is_null() {
+            if (*next).level == 0 {
+                let _ = enter(sp, core::ptr::null_mut());
+                trim_root_name(next);
+            }
+            if (*next).instr == FOLLOW {
+                follow_link(sp, next);
+            }
+            return visit(sp, next);
+        }
+        if (*parent).level < 0 {
+            let _ = enter(sp, core::ptr::null_mut());
+            free(parent.cast());
+            sp.cur = core::ptr::null_mut();
+            errno::set_errno(0);
+            return core::ptr::null_mut();
+        }
+        let _ = enter(sp, (*parent).parent);
+        if (*parent).info != DNR {
+            (*parent).info = DP;
+        }
+        visit(sp, parent)
+    }
 }
 
 /// C `fts_open` → nlist `_fts_open`.
@@ -572,315 +440,275 @@ unsafe fn next_after(sp: *mut Fts, cur: *mut Ftsent) -> *mut Ftsent {
 pub(crate) unsafe extern "C" fn fts_open(
     argv: *const *const c_char,
     options: c_int,
-    compar: Compar,
+    compar: Option<Compare>,
 ) -> *mut Fts {
-    if argv.is_null() || (options & !FTS_OPTIONMASK) != 0 {
+    if argv.is_null() || options & !OPTIONS != 0 {
         errno::set_errno(EINVAL);
         return core::ptr::null_mut();
     }
-    if (options & (FTS_LOGICAL | FTS_PHYSICAL)) == 0 {
-        errno::set_errno(EINVAL);
-        return core::ptr::null_mut();
-    }
-    let raw = unsafe { malloc(core::mem::size_of::<Fts>()) };
-    if raw.is_null() {
-        errno::set_errno(ENOMEM);
-        return core::ptr::null_mut();
-    }
+    // SAFETY: NULL terminated array of guest strings; fresh allocations.
     unsafe {
-        bzero(raw, core::mem::size_of::<Fts>());
-    }
-    let sp = raw.cast::<Fts>();
-    unsafe {
-        (*sp).magic = FTS_MAGIC;
-        (*sp).options = options | FTS_NOCHDIR;
+        let sp = malloc(size_of::<Fts>()).cast::<Fts>();
+        // The parent of the roots; also the position before the first read.
+        let top = alloc_entry(core::ptr::null_mut(), -1, b"", b"");
+        if sp.is_null() || top.is_null() {
+            errno::set_errno(ENOMEM);
+            return core::ptr::null_mut();
+        }
+        core::ptr::write_bytes(sp, 0, 1);
+        (*sp).options = options;
         (*sp).compar = compar;
         (*sp).rfd = -1;
-    }
-    let dummy = unsafe {
-        alloc_ent(
-            core::ptr::null(),
-            core::ptr::null_mut(),
-            FTS_ROOTPARENTLEVEL,
-        )
-    };
-    if dummy.is_null() {
-        unsafe {
-            free(raw);
-        }
-        errno::set_errno(ENOMEM);
-        return core::ptr::null_mut();
-    }
-    let slash = c"/".as_ptr();
-    let acc = unsafe { cstr_dup(slash) };
-    if acc.is_null() {
-        unsafe {
-            free_ent(dummy);
-            free(raw);
-        }
-        errno::set_errno(ENOMEM);
-        return core::ptr::null_mut();
-    }
-    unsafe {
-        set_paths(dummy, acc);
-        (*dummy).info = FTS_D;
-    }
-    let mut head: *mut Ftsent = core::ptr::null_mut();
-    let mut tail: *mut Ftsent = core::ptr::null_mut();
-    let mut i = 0_usize;
-    loop {
-        let p = unsafe { argv.add(i).read() };
-        if p.is_null() {
-            break;
-        }
-        if unsafe { *p } == 0 {
-            errno::set_errno(ENOENT);
-            unsafe {
-                free_list(head);
-                free_ent(dummy);
-                free(raw);
+        (*sp).cur = top;
+        (*top).info = INIT;
+        let mut head = core::ptr::null_mut::<Ftsent>();
+        let mut tail = head;
+        let mut i = 0;
+        loop {
+            let arg = argv.add(i).read();
+            if arg.is_null() {
+                break;
             }
-            return core::ptr::null_mut();
-        }
-        let e = unsafe { alloc_ent(p, dummy, FTS_ROOTLEVEL) };
-        if e.is_null() {
-            unsafe {
+            i += 1;
+            let name = bytes(arg);
+            let e = alloc_entry(top, 0, b"", name);
+            if e.is_null() {
                 free_list(head);
-                free_ent(dummy);
-                free(raw);
+                free(top.cast());
+                free(sp.cast());
+                errno::set_errno(ENOMEM);
+                return core::ptr::null_mut();
             }
-            errno::set_errno(ENOMEM);
-            return core::ptr::null_mut();
-        }
-        let path = unsafe { cstr_dup(p) };
-        if path.is_null() {
-            unsafe {
-                free_ent(e);
-                free_list(head);
-                free_ent(dummy);
-                free(raw);
+            examine(&*sp, e, options & COMFOLLOW != 0);
+            // `.` and `..` named as roots are ordinary directories.
+            if (*e).info == DOT {
+                (*e).info = D;
             }
-            errno::set_errno(ENOMEM);
-            return core::ptr::null_mut();
-        }
-        unsafe {
-            set_paths(e, path);
-            classify(sp, e, false);
-        }
-        if tail.is_null() {
-            head = e;
-        } else {
-            unsafe {
+            if head.is_null() {
+                head = e;
+                (*sp).dev = (*e).dev;
+            } else {
                 (*tail).link = e;
             }
+            tail = e;
         }
-        tail = e;
-        i = i.saturating_add(1);
-    }
-    if head.is_null() {
-        errno::set_errno(EINVAL);
-        unsafe {
-            free_ent(dummy);
-            free(raw);
+        (*top).link = sort(&*sp, head);
+        if follows_chdir(&*sp) {
+            // Without a way back the walk stays where it is.
+            (*sp).rfd = super::posix::kh_open_impl(c".".as_ptr(), O_RDONLY, 0);
+            if (*sp).rfd < 0 {
+                (*sp).options |= NOCHDIR;
+            }
         }
-        return core::ptr::null_mut();
+        sp
     }
-    head = unsafe { sort_list(head, compar) };
-    unsafe {
-        (*dummy).link = head;
-        (*sp).cur = dummy;
-    }
-    sp
-}
-
-/// C `fts_open$INODE64` → nlist `_fts_open$INODE64`.
-#[unsafe(export_name = "fts_open$INODE64")]
-pub(crate) unsafe extern "C" fn fts_open_inode64(
-    argv: *const *const c_char,
-    options: c_int,
-    compar: Compar,
-) -> *mut Fts {
-    unsafe { fts_open(argv, options, compar) }
 }
 
 /// C `fts_read` → nlist `_fts_read`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fts_read(sp: *mut Fts) -> *mut Ftsent {
-    if !fts_ok(sp) {
+    // SAFETY: handle from `fts_open`.
+    let Some(sp) = (unsafe { sp.as_mut() }) else {
         errno::set_errno(EINVAL);
         return core::ptr::null_mut();
-    }
-    if (unsafe { (*sp).options } & FTS_STOP) != 0 {
-        return core::ptr::null_mut();
-    }
-    let cur = unsafe { (*sp).cur };
+    };
+    let cur = sp.cur;
     if cur.is_null() {
         return core::ptr::null_mut();
     }
-    if unsafe { (*cur).instr } == FTS_AGAIN as u16 {
-        unsafe {
-            (*cur).instr = FTS_NOINSTR as u16;
-            classify(sp, cur, false);
-            publish_path(sp, cur);
-        }
-        return cur;
-    }
-    let next = if unsafe { (*cur).level } < 0 {
-        unsafe { (*cur).link }
-    } else if unsafe { (*cur).info } == FTS_D
-        && (unsafe { (*cur).flags } & FLAG_DESCENDED) == 0
-        && unsafe { (*cur).instr } != FTS_SKIP as u16
-    {
-        let kids = unsafe { load_children(sp, cur, false) };
-        unsafe {
-            (*cur).flags |= FLAG_DESCENDED;
-        }
-        if kids.is_null() {
-            if unsafe { (*cur).info } == FTS_DNR {
-                unsafe {
-                    publish_path(sp, cur);
-                }
-                return cur;
-            }
-            unsafe {
-                (*cur).info = FTS_DP;
-            }
-            cur
-        } else {
-            kids
-        }
-    } else {
-        unsafe { next_after(sp, cur) }
-    };
-    if next.is_null() {
-        unsafe {
-            (*sp).cur = core::ptr::null_mut();
-        }
-        return core::ptr::null_mut();
-    }
-    if unsafe { (*next).instr } == FTS_FOLLOW as u16 {
-        unsafe {
-            classify(sp, next, false);
-            (*next).instr = FTS_NOINSTR as u16;
-        }
-    }
+    // SAFETY: `cur` and the lists it links are live.
     unsafe {
-        publish_path(sp, next);
+        let instr = (*cur).instr;
+        (*cur).instr = NOINSTR;
+        if instr == AGAIN {
+            examine(sp, cur, false);
+            return visit(sp, cur);
+        }
+        if instr == FOLLOW && matches!((*cur).info, SL | SLNONE) {
+            follow_link(sp, cur);
+            return visit(sp, cur);
+        }
+        if (*cur).level < 0 {
+            let first = (*cur).link;
+            if first.is_null() {
+                free(cur.cast());
+                sp.cur = core::ptr::null_mut();
+                errno::set_errno(0);
+                return core::ptr::null_mut();
+            }
+            trim_root_name(first);
+            return visit(sp, first);
+        }
+        if (*cur).info != D {
+            return advance(sp, cur);
+        }
+        let other_device = sp.options & XDEV != 0 && (*cur).dev != sp.dev;
+        if instr == SKIP || other_device {
+            free_list(sp.child);
+            sp.child = core::ptr::null_mut();
+            (*cur).info = DP;
+            return visit(sp, cur);
+        }
+        let mut children = core::mem::replace(&mut sp.child, core::ptr::null_mut());
+        if sp.options & NAMEONLY != 0 {
+            sp.options &= !NAMEONLY;
+            free_list(children);
+            children = core::ptr::null_mut();
+        }
+        if children.is_null() {
+            match list(sp, cur, false) {
+                Ok(list) => children = list,
+                Err(error) => {
+                    let _ = enter(sp, (*cur).parent);
+                    ((*cur).info, (*cur).errno) = error.parts();
+                    return visit(sp, cur);
+                }
+            }
+        } else if !enter(sp, cur) {
+            let error = errno::get_errno();
+            free_list(children);
+            let _ = enter(sp, (*cur).parent);
+            ((*cur).info, (*cur).errno) = ListError::Unsearchable(error).parts();
+            return visit(sp, cur);
+        }
+        if children.is_null() {
+            let _ = enter(sp, (*cur).parent);
+            (*cur).info = DP;
+            return visit(sp, cur);
+        }
+        if (*children).instr == FOLLOW {
+            follow_link(sp, children);
+        }
+        visit(sp, children)
     }
-    next
-}
-
-/// C `fts_read$INODE64` → nlist `_fts_read$INODE64`.
-#[unsafe(export_name = "fts_read$INODE64")]
-pub(crate) unsafe extern "C" fn fts_read_inode64(sp: *mut Fts) -> *mut Ftsent {
-    unsafe { fts_read(sp) }
 }
 
 /// C `fts_children` → nlist `_fts_children`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fts_children(sp: *mut Fts, instr: c_int) -> *mut Ftsent {
-    if !fts_ok(sp) {
+    // SAFETY: handle from `fts_open`.
+    let Some(sp) = (unsafe { sp.as_mut() }) else {
+        errno::set_errno(EINVAL);
+        return core::ptr::null_mut();
+    };
+    if instr != 0 && instr != NAMEONLY {
         errno::set_errno(EINVAL);
         return core::ptr::null_mut();
     }
-    let cur = unsafe { (*sp).cur };
+    errno::set_errno(0);
+    let cur = sp.cur;
     if cur.is_null() {
         return core::ptr::null_mut();
     }
-    let nameonly = instr == FTS_NAMEONLY;
-    if unsafe { (*cur).level } < 0 {
-        unsafe {
-            (*sp).child = (*cur).link;
-        }
-        return unsafe { (*sp).child };
-    }
-    if unsafe { (*cur).info } != FTS_D {
-        return core::ptr::null_mut();
-    }
-    let kids = unsafe { load_children(sp, cur, nameonly) };
+    // SAFETY: `cur` is live.
     unsafe {
-        (*sp).child = kids;
+        if (*cur).level < 0 {
+            return (*cur).link;
+        }
+        if (*cur).info != D {
+            return core::ptr::null_mut();
+        }
+        free_list(core::mem::replace(&mut sp.child, core::ptr::null_mut()));
+        let names_only = instr == NAMEONLY;
+        let result = list(sp, cur, names_only);
+        let _ = enter(sp, (*cur).parent);
+        match result {
+            Ok(children) => {
+                sp.child = children;
+                // A list of bare names cannot serve the walk.
+                sp.options &= !NAMEONLY;
+                if names_only {
+                    sp.options |= NAMEONLY;
+                }
+                errno::set_errno(0);
+                children
+            }
+            Err(error) => {
+                errno::set_errno(error.parts().1);
+                core::ptr::null_mut()
+            }
+        }
     }
-    kids
-}
-
-/// C `fts_children$INODE64` → nlist `_fts_children$INODE64`.
-#[unsafe(export_name = "fts_children$INODE64")]
-pub(crate) unsafe extern "C" fn fts_children_inode64(sp: *mut Fts, instr: c_int) -> *mut Ftsent {
-    unsafe { fts_children(sp, instr) }
 }
 
 /// C `fts_set` → nlist `_fts_set`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn fts_set(sp: *mut Fts, ent: *mut Ftsent, instr: c_int) -> c_int {
-    if !fts_ok(sp) || ent.is_null() {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    if instr != FTS_AGAIN && instr != FTS_FOLLOW && instr != FTS_NOINSTR && instr != FTS_SKIP {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
-    unsafe {
-        (*ent).instr = instr as u16;
-    }
-    0
-}
-
-/// C `fts_set$INODE64` → nlist `_fts_set$INODE64`.
-#[unsafe(export_name = "fts_set$INODE64")]
-pub(crate) unsafe extern "C" fn fts_set_inode64(
-    sp: *mut Fts,
-    ent: *mut Ftsent,
-    instr: c_int,
-) -> c_int {
-    unsafe { fts_set(sp, ent, instr) }
-}
-
-unsafe fn free_tree(e: *mut Ftsent) {
-    if e.is_null() {
-        return;
-    }
-    let mut n = e;
-    while !n.is_null() {
-        let next = unsafe { (*n).link };
-        unsafe {
-            free_ent(n);
+pub(crate) unsafe extern "C" fn fts_set(sp: *mut Fts, e: *mut Ftsent, instr: c_int) -> c_int {
+    let known = u16::try_from(instr).ok().filter(|&i| i <= SKIP);
+    match known {
+        Some(instr) if !sp.is_null() && !e.is_null() => {
+            // SAFETY: live entry handed out by this walk.
+            unsafe { (*e).instr = if instr == 0 { NOINSTR } else { instr } };
+            0
         }
-        n = next;
+        _ => {
+            errno::set_errno(EINVAL);
+            1
+        }
     }
 }
 
 /// C `fts_close` → nlist `_fts_close`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fts_close(sp: *mut Fts) -> c_int {
-    if !fts_ok(sp) {
-        errno::set_errno(EINVAL);
-        return -1;
-    }
+    // SAFETY: handle from `fts_open`, not used afterwards.
     unsafe {
-        (*sp).magic = 0;
-        let mut cur = (*sp).cur;
-        if !cur.is_null() {
-            while !(*cur).parent.is_null() && (*(*cur).parent).level >= 0 {
-                cur = (*cur).parent;
+        let Some(walk) = sp.as_mut() else {
+            errno::set_errno(EINVAL);
+            return -1;
+        };
+        free_list(walk.child);
+        let mut e = walk.cur;
+        while !e.is_null() {
+            let parent = (*e).parent;
+            // Siblings not yet visited, then up the tree. The roots hang off
+            // the top entry only until the first read.
+            if !parent.is_null() || e == walk.cur {
+                free_list((*e).link);
             }
-            if (*cur).level < 0 {
-                free_tree((*cur).link);
-                free_ent(cur);
-            } else {
-                free_tree(cur);
-            }
+            free(e.cast());
+            e = parent;
         }
-        if !(*sp).path.is_null() {
-            free((*sp).path.cast());
+        let mut result = 0;
+        if walk.rfd >= 0 {
+            result = fchdir(walk.rfd);
+            let _ = super::posix::close(walk.rfd);
         }
         free(sp.cast());
+        result
     }
-    0
 }
 
-/// C `fts_close$INODE64` → nlist `_fts_close$INODE64`.
+// Darwin also exports the walk under `$INODE64` names.
+
+#[unsafe(export_name = "fts_open$INODE64")]
+pub(crate) unsafe extern "C" fn fts_open_inode64(
+    argv: *const *const c_char,
+    options: c_int,
+    compar: Option<Compare>,
+) -> *mut Fts {
+    unsafe { fts_open(argv, options, compar) }
+}
+
+#[unsafe(export_name = "fts_read$INODE64")]
+pub(crate) unsafe extern "C" fn fts_read_inode64(sp: *mut Fts) -> *mut Ftsent {
+    unsafe { fts_read(sp) }
+}
+
+#[unsafe(export_name = "fts_children$INODE64")]
+pub(crate) unsafe extern "C" fn fts_children_inode64(sp: *mut Fts, instr: c_int) -> *mut Ftsent {
+    unsafe { fts_children(sp, instr) }
+}
+
+#[unsafe(export_name = "fts_set$INODE64")]
+pub(crate) unsafe extern "C" fn fts_set_inode64(
+    sp: *mut Fts,
+    e: *mut Ftsent,
+    instr: c_int,
+) -> c_int {
+    unsafe { fts_set(sp, e, instr) }
+}
+
 #[unsafe(export_name = "fts_close$INODE64")]
 pub(crate) unsafe extern "C" fn fts_close_inode64(sp: *mut Fts) -> c_int {
     unsafe { fts_close(sp) }

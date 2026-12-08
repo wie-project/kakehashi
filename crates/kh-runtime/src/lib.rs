@@ -20,6 +20,7 @@ pub mod cpu;
 pub mod errno;
 pub mod host;
 pub mod mem;
+mod posix_regex;
 pub mod process;
 pub mod syscall;
 pub mod thread;

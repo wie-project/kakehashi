@@ -28,67 +28,6 @@ const ENOSYS: i32 = 78;
 const EAI_NONAME: i32 = 8;
 const EAI_FAMILY: i32 = 1;
 
-/// C `fnmatch` → basic `*` / `?` / literal (enough for curl glob off paths).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn fnmatch(
-    pattern: *const c_char,
-    string: *const c_char,
-    _flags: c_int,
-) -> c_int {
-    if pattern.is_null() || string.is_null() {
-        return 1;
-    }
-    if unsafe { fnmatch_inner(pattern, string) } {
-        0
-    } else {
-        1 // FNM_NOMATCH
-    }
-}
-
-unsafe fn fnmatch_inner(mut pat: *const c_char, mut s: *const c_char) -> bool {
-    loop {
-        let p = unsafe { pat.read().cast_unsigned() };
-        let c = unsafe { s.read().cast_unsigned() };
-        if p == 0 {
-            return c == 0;
-        }
-        if p == b'*' {
-            // greedy *
-            unsafe {
-                pat = pat.add(1);
-            }
-            if unsafe { pat.read() } == 0 {
-                return true;
-            }
-            loop {
-                if unsafe { fnmatch_inner(pat, s) } {
-                    return true;
-                }
-                if unsafe { s.read() } == 0 {
-                    return false;
-                }
-                unsafe {
-                    s = s.add(1);
-                }
-            }
-        }
-        if p == b'?' {
-            if c == 0 {
-                return false;
-            }
-        } else if p != c {
-            return false;
-        }
-        if c == 0 {
-            return p == 0;
-        }
-        unsafe {
-            pat = pat.add(1);
-            s = s.add(1);
-        }
-    }
-}
-
 /// C `realpath` → nlist `_realpath`: absolute path with `.`/`..` removed and
 /// every symlink resolved; the target must exist.
 ///
