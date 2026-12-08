@@ -51,7 +51,7 @@ fn apply_ret(ret: isize) -> isize {
 
 /// Map syscall `isize` to C `int` (errno already applied by [`apply_ret`]).
 #[inline]
-fn ret_c_int(ret: isize) -> c_int {
+pub(crate) fn ret_c_int(ret: isize) -> c_int {
     let r = apply_ret(ret);
     if r < 0 {
         -1
@@ -941,6 +941,16 @@ pub(crate) unsafe extern "C" fn chflags(path: *const c_char, flags: u32) -> c_in
         )
     } < 0
     {
+        return -1;
+    }
+    flags_result(flags)
+}
+
+/// BSD `lchflags` → nlist `_lchflags`: like `chflags`, on the link itself.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn lchflags(path: *const c_char, flags: u32) -> c_int {
+    let mut st = [0_u8; 144];
+    if unsafe { lstat(path, st.as_mut_ptr().cast()) } != 0 {
         return -1;
     }
     flags_result(flags)

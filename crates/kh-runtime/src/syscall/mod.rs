@@ -107,6 +107,14 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Execve) => process::handle_execve(args),
         Some(BsdSyscall::Setsid) => process::handle_setsid(),
         Some(BsdSyscall::Setpgid) => process::handle_setpgid(args),
+        Some(
+            call @ (BsdSyscall::Setuid
+            | BsdSyscall::Setgid
+            | BsdSyscall::Seteuid
+            | BsdSyscall::Setegid
+            | BsdSyscall::Setreuid
+            | BsdSyscall::Setregid),
+        ) => process::handle_set_id(call, args),
         Some(BsdSyscall::Getpgrp) => process::handle_getpgrp(),
         Some(BsdSyscall::Kill) => process::handle_kill(args),
         Some(BsdSyscall::Write) => io::handle_write(args),

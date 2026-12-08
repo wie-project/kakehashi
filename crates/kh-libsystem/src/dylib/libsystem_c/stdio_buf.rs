@@ -88,7 +88,10 @@ pub(crate) struct FileStub {
     ub_cap: usize,
     lock: AtomicU32,
     mode: u32,
-    _pad: [u8; 24],
+    /// Line returned by `fgetln`.
+    line: *mut u8,
+    line_cap: usize,
+    _pad: [u8; 8],
 }
 
 macro_rules! std_file {
@@ -110,7 +113,9 @@ macro_rules! std_file {
             ub_cap: 0,
             lock: AtomicU32::new(0),
             mode: $mode,
-            _pad: [0; 24],
+            line: core::ptr::null_mut(),
+            line_cap: 0,
+            _pad: [0; 8],
         }
     };
 }
@@ -657,6 +662,58 @@ pub(crate) unsafe extern "C" fn srget(stream: *mut c_void) -> c_int {
         unsafe { (*stream.cast::<FileStub>()).macro_r = 0 };
     }
     unsafe { fgetc(stream) }
+}
+
+/// C `getchar` → nlist `_getchar`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getchar() -> c_int {
+    unsafe { fgetc(stdin_stream()) }
+}
+
+/// BSD `fgetln` → nlist `_fgetln`: the next line with its newline, not NUL
+/// terminated, valid until the next call on the stream.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fgetln(stream: *mut c_void, len: *mut usize) -> *mut c_char {
+    if stream.is_null() {
+        errno::set_errno(EBADF);
+        return core::ptr::null_mut();
+    }
+    let f = stream.cast::<FileStub>();
+    // SAFETY: locked stream; the line buffer grows before it is written.
+    unsafe {
+        let _g = Guard::new(f);
+        let mut n = 0_usize;
+        loop {
+            let c = getc_locked(f);
+            if c == EOF {
+                break;
+            }
+            if n == (*f).line_cap {
+                let cap = ((*f).line_cap * 2).max(128);
+                let grown = heap::realloc((*f).line.cast(), cap).cast::<u8>();
+                if grown.is_null() {
+                    errno::set_errno(ENOMEM);
+                    n = 0;
+                    break;
+                }
+                (*f).line = grown;
+                (*f).line_cap = cap;
+            }
+            (*f).line.add(n).write(c as u8);
+            n += 1;
+            if c == c_int::from(b'\n') {
+                break;
+            }
+        }
+        if !len.is_null() {
+            len.write(n);
+        }
+        if n == 0 {
+            core::ptr::null_mut()
+        } else {
+            (*f).line.cast()
+        }
+    }
 }
 
 /// C `fgets` → nlist `_fgets`.
@@ -1297,6 +1354,11 @@ pub(crate) unsafe extern "C" fn fclose(stream: *mut c_void) -> c_int {
         (*f).rpos = 0;
         (*f).rlen = 0;
         free_own_buf(f);
+        if !(*f).line.is_null() {
+            heap::free((*f).line.cast());
+            (*f).line = core::ptr::null_mut();
+            (*f).line_cap = 0;
+        }
         if !(*f).ub.is_null() {
             heap::free((*f).ub.cast());
             (*f).ub = core::ptr::null_mut();

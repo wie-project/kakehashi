@@ -39,6 +39,10 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `match` | `fnmatch` with its flags, `regcomp`/`regexec`/`regerror` (BRE, ERE, back-references, `REG_*` flags, subexpression positions, errors, UTF-8), character classes per locale |
 | `paths` | `basename`/`dirname` (and `_r`), `mkpath_np`, `setmode`/`getmode`, `getbsize`, `qsort`/`qsort_r`/`qsort_b`/`bsearch` |
 | `fts` | `fts_open`/`fts_read`/`fts_children`/`fts_set`/`fts_close`: order, `fts_info`, paths and working directory, logical/physical/`FOLLOW`/`SKIP`/`AGAIN`, directories without permission (replayed as the user in `tests/golden/fts/replay-user`) |
+| `shellio` | `system`, `popen`/`pclose`, `fgetln`, `getchar`, `wcsdup`, `creat`, `rpmatch`, `strtofflags`, `devname`, `sys_signame`, `lchflags`, `undelete` |
+| `setid` | `setuid`, `setgid`, `seteuid`, `setegid`, `setreuid`, `setregid` as an ordinary user |
+| `glob` | `glob`/`globfree` with their flags, the error callback |
+| `copyfile` | `copyfile`/`fcopyfile` (flags, links, trees, callbacks, state) and `removefile` |
 | `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
 | `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |

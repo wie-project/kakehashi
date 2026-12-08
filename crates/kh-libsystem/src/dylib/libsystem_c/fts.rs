@@ -35,18 +35,19 @@ const NOSTAT_TYPE: c_int = 0x800;
 const OPTIONS: c_int =
     COMFOLLOW | LOGICAL | NOCHDIR | NOSTAT | PHYSICAL | SEEDOT | XDEV | WHITEOUT | NOSTAT_TYPE;
 
-const D: u16 = 1;
-const DC: u16 = 2;
+pub(crate) const D: u16 = 1;
+pub(crate) const DC: u16 = 2;
 const DEFAULT: u16 = 3;
-const DNR: u16 = 4;
+pub(crate) const DNR: u16 = 4;
 const DOT: u16 = 5;
-const DP: u16 = 6;
+pub(crate) const DP: u16 = 6;
+pub(crate) const ERR: u16 = 7;
 const F: u16 = 8;
 const INIT: u16 = 9;
-const NS: u16 = 10;
+pub(crate) const NS: u16 = 10;
 const NSOK: u16 = 11;
 const SL: u16 = 12;
-const SLNONE: u16 = 13;
+pub(crate) const SLNONE: u16 = 13;
 
 const AGAIN: u16 = 1;
 const FOLLOW: u16 = 2;
@@ -676,6 +677,90 @@ pub(crate) unsafe extern "C" fn fts_close(sp: *mut Fts) -> c_int {
         }
         free(sp.cast());
         result
+    }
+}
+
+// ── Walks used inside libSystem ──────────────────────────────────────────────
+
+/// One step of a [`Walk`], valid until the next one.
+pub(crate) struct Step {
+    pub(crate) path: *const c_char,
+    pub(crate) info: u16,
+    pub(crate) level: i16,
+    pub(crate) error: i32,
+    /// The postorder visit of a directory that was passed to [`Step::skip`].
+    pub(crate) skipped: bool,
+    entry: *mut Ftsent,
+}
+
+impl Step {
+    /// Do not descend into this directory; valid before the next step.
+    pub(crate) fn skip(&self) {
+        // SAFETY: the entry of the current step.
+        unsafe {
+            (*self.entry).number = 1;
+            (*self.entry).instr = SKIP;
+        }
+    }
+}
+
+/// A tree walk in name order that never changes the working directory.
+pub(crate) struct Walk(*mut Fts);
+
+unsafe extern "C" fn by_name(a: *const c_void, b: *const c_void) -> c_int {
+    // SAFETY: `fts` compares pointers to entry pointers.
+    unsafe {
+        let name = |p: *const c_void| {
+            let e = p.cast::<*const Ftsent>().read();
+            bytes((&raw const (*e).name).cast())
+        };
+        name(a).cmp(name(b)) as c_int
+    }
+}
+
+impl Walk {
+    pub(crate) unsafe fn open(
+        root: *const c_char,
+        follow: bool,
+        one_device: bool,
+    ) -> Result<Self, i32> {
+        let roots = [root, core::ptr::null()];
+        let mut options = NOCHDIR | if follow { LOGICAL } else { PHYSICAL };
+        if one_device {
+            options |= XDEV;
+        }
+        // SAFETY: NULL terminated root list.
+        let sp = unsafe { fts_open(roots.as_ptr(), options, Some(by_name)) };
+        if sp.is_null() {
+            Err(errno::get_errno())
+        } else {
+            Ok(Self(sp))
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Option<Step> {
+        // SAFETY: open walk; the entry is live until the next read.
+        unsafe {
+            let entry = fts_read(self.0);
+            if entry.is_null() {
+                return None;
+            }
+            Some(Step {
+                path: (*entry).path,
+                info: (*entry).info,
+                level: (*entry).level,
+                error: (*entry).errno,
+                skipped: (*entry).number != 0,
+                entry,
+            })
+        }
+    }
+}
+
+impl Drop for Walk {
+    fn drop(&mut self) {
+        // SAFETY: open walk, closed once.
+        let _ = unsafe { fts_close(self.0) };
     }
 }
 

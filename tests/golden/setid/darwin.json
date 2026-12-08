@@ -1,0 +1,5 @@
+{
+  "scenarios": [
+    {"scenario": "ordinary_user", "output": "setuid(u) -> 0 0\nsetuid(0) -> -1 1\nsetuid(u + 1) -> -1 1\nseteuid(u) -> 0 0\nseteuid(0) -> -1 1\nsetgid(g) -> 0 0\nsetgid(0) -> -1 1\nsetegid(g) -> 0 0\nsetegid(0) -> -1 1\nsetreuid(-1, -1) -> 0 0\nsetreuid(u, u) -> 0 0\nsetreuid(0, -1) -> -1 1\nsetreuid(-1, 0) -> -1 1\nsetregid(-1, -1) -> 0 0\nsetregid(g, g) -> 0 0\nsetregid(0, -1) -> -1 1\nunchanged 1\n"}
+  ]
+}

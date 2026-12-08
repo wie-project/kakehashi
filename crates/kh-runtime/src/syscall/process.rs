@@ -15,6 +15,7 @@ use super::common::{
     EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, exit_status, guest_read_u64,
     guest_write, reg_as_i32,
 };
+use super::table::BsdSyscall;
 
 /// `exit`.
 pub(crate) fn handle_exit(args: SyscallArgs) -> SyscallResult {
@@ -822,6 +823,32 @@ pub(crate) fn handle_kill(args: SyscallArgs) -> SyscallResult {
     match host::kill_pid(pid, host_sig) {
         Ok(()) => SyscallResult::ok(name, 0),
         Err(e) => SyscallResult::err(name, to_errno(e)),
+    }
+}
+
+/// `setuid` and friends, applied to the host process.
+pub(crate) fn handle_set_id(call: BsdSyscall, args: SyscallArgs) -> SyscallResult {
+    // Ids are 32-bit; the upper half of the register is not part of them.
+    let first = reg_as_i32(args.x0).cast_unsigned();
+    let second = reg_as_i32(args.x1).cast_unsigned();
+    // SAFETY: these calls take plain integers.
+    let rc = unsafe {
+        match call {
+            BsdSyscall::Setuid => libc::setuid(first),
+            BsdSyscall::Setgid => libc::setgid(first),
+            BsdSyscall::Seteuid => libc::seteuid(first),
+            BsdSyscall::Setegid => libc::setegid(first),
+            BsdSyscall::Setreuid => libc::setreuid(first, second),
+            BsdSyscall::Setregid => libc::setregid(first, second),
+            _ => -1,
+        }
+    };
+    let name = call.name();
+    if rc < 0 {
+        let host = std::io::Error::last_os_error().raw_os_error().unwrap_or(1);
+        SyscallResult::err(name, crate::errno::host_to_darwin(host))
+    } else {
+        SyscallResult::ok(name, 0)
     }
 }
 

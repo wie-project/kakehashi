@@ -28,6 +28,8 @@ mod kh_core;
 /// Route Rust `alloc` (miniz_oxide) through freestanding `malloc`/`free`.
 struct KhGlobalAlloc;
 
+extern crate alloc;
+
 // SAFETY: forwards to our freestanding heap; layout size is respected.
 unsafe impl core::alloc::GlobalAlloc for KhGlobalAlloc {
     unsafe fn alloc(&self, layout: core::alloc::Layout) -> *mut u8 {

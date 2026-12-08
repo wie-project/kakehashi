@@ -37,6 +37,18 @@ pub enum BsdSyscall {
     Getpid,
     /// `getppid`.
     Getppid,
+    /// `setuid`.
+    Setuid,
+    /// `setreuid`.
+    Setreuid,
+    /// `setregid`.
+    Setregid,
+    /// `setgid`.
+    Setgid,
+    /// `setegid`.
+    Setegid,
+    /// `seteuid`.
+    Seteuid,
     /// `getuid`.
     Getuid,
     /// `geteuid`.
@@ -264,6 +276,12 @@ impl BsdSyscall {
             Self::Close => "close",
             Self::Getpid => "getpid",
             Self::Getppid => "getppid",
+            Self::Setuid => "setuid",
+            Self::Setreuid => "setreuid",
+            Self::Setregid => "setregid",
+            Self::Setgid => "setgid",
+            Self::Setegid => "setegid",
+            Self::Seteuid => "seteuid",
             Self::Getuid => "getuid",
             Self::Geteuid => "geteuid",
             Self::Getgid => "getgid",
@@ -392,6 +410,12 @@ impl BsdSyscall {
             Self::Kill => 37,
             Self::Link => 9,
             Self::Getpid => 20,
+            Self::Setuid => 23,
+            Self::Setreuid => 126,
+            Self::Setregid => 127,
+            Self::Setgid => 181,
+            Self::Setegid => 182,
+            Self::Seteuid => 183,
             Self::Getuid => 24,
             Self::Geteuid => 25,
             Self::Getgid => 47,
@@ -512,6 +536,12 @@ pub const fn lookup(number: u32) -> Option<BsdSyscall> {
         10 | 401 => Some(BsdSyscall::Unlink),
         12 => Some(BsdSyscall::Chdir),
         20 => Some(BsdSyscall::Getpid),
+        23 => Some(BsdSyscall::Setuid),
+        126 => Some(BsdSyscall::Setreuid),
+        127 => Some(BsdSyscall::Setregid),
+        181 => Some(BsdSyscall::Setgid),
+        182 => Some(BsdSyscall::Setegid),
+        183 => Some(BsdSyscall::Seteuid),
         24 => Some(BsdSyscall::Getuid),
         25 => Some(BsdSyscall::Geteuid),
         33 => Some(BsdSyscall::Access),
@@ -647,6 +677,12 @@ pub fn known_syscalls() -> &'static [(u32, &'static str)] {
         (59, "execve"),
         (66, "vfork"),
         (90, "dup2"),
+        (23, "setuid"),
+        (126, "setreuid"),
+        (127, "setregid"),
+        (181, "setgid"),
+        (182, "setegid"),
+        (183, "seteuid"),
         (24, "getuid"),
         (25, "geteuid"),
         (33, "access"),
