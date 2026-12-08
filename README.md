@@ -4,11 +4,11 @@ Userspace **macOS ARM64 → Linux aarch64** translation layer. CLI-first, no JIT
 
 It loads Darwin Mach-O binaries on Linux, maps a freestanding `libSystem`, translates BSD syscalls at the guest–host boundary, and runs real tools natively on aarch64.
 
-| Feature / Target                   | Environment                                                        |
-| ---------------------------------- | ------------------------------------------------------------------ |
-| **Live execution (`kh run`)**      | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack) |
+| Feature / Target                   | Environment                                                                 |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| **Live execution (`kh run`)**      | **Linux aarch64** only (bare metal, UTM, Colima, Docker, OrbStack)          |
 | **System-file packer (`kh pack`)** | **macOS** (Apple Silicon, macOS 26+); the macOS build has only this command |
-| **Design docs**                    | [`docs/`](docs/README.md)                                          |
+| **Design docs**                    | [`docs/`](docs/README.md)                                                   |
 
 ## Installation & Quick Start
 
@@ -120,7 +120,7 @@ crates/kh-libsystem/src/
 
 Guest code runs **natively**. Cost is boundary × crossings (TLS, alt stack, NEON, dispatch), not an emulator.
 
-Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal. See [`docs/roadmap.md`](docs/roadmap.md).
+Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal.
 
 ## License
 

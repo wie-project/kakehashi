@@ -1,12 +1,9 @@
 # Kakehashi documentation
 
-| Document | Subject |
-| --- | --- |
-| [Architecture](architecture.md) | Crates, pipeline, bottle, TLS, hypercall, threads, invariants |
-| [Utilities](utilities.md) | Apple git, Apple clang |
-| [Roadmap](roadmap.md) | Shipped status and process |
-| [Syscall coverage](syscall-coverage.md) | BSD numbers + helpers |
-| [Clean-room method](legal-method.md) | Source rules, oracle testing, honesty levels (proposal) |
+| Document                             | Subject                                                       |
+| ------------------------------------ | ------------------------------------------------------------- |
+| [Architecture](architecture.md)      | Crates, pipeline, bottle, TLS, hypercall, threads, invariants |
+| [Clean-room method](legal-method.md) | Source rules, oracle testing, honesty levels (proposal)       |
 
 User recipes: root [`README.md`](../README.md).
 
