@@ -6,317 +6,317 @@
 #   soft-stub: `source` must hold the written reason.
 # `unreviewed` is the initial state of everything that existed before the registry.
 # Checked by scripts/check-compat-registry.sh. See docs/legal-method.md.
-_CCDigest	unreviewed		
-_CCRandomGenerateBytes	unreviewed		
-_CFArrayAppendValue	unreviewed		
-_CFArrayCreateMutable	unreviewed		
-_CFDataCreate	unreviewed		
-_CFErrorCopyDescription	soft-stub	trivial body const	
-_CFErrorGetCode	soft-stub	trivial body const	
-_CFRelease	unreviewed		
-_CFStringCreateWithCString	unreviewed		
-_CFStringGetCString	unreviewed		
-_CFStringGetLength	unreviewed		
-_CFStringGetMaximumSizeForEncoding	unreviewed		
-_FSEventStreamCreate	soft-stub	FSEventStreamCreate → null stream watcher unavailable	
-_FSEventStreamInvalidate	soft-stub	FSEventStreamInvalidate	
-_FSEventStreamRelease	soft-stub	FSEventStreamRelease	
-_FSEventStreamSetDispatchQueue	soft-stub	FSEventStreamSetDispatchQueue	
-_FSEventStreamStart	soft-stub	FSEventStreamStart → false Boolean	
-_FSEventStreamStop	soft-stub	FSEventStreamStop	
-_OBJC_CLASS_$_NSArray	unreviewed		
-_OBJC_CLASS_$_NSData	unreviewed		
-_OBJC_CLASS_$_NSDictionary	unreviewed		
-_OBJC_CLASS_$_NSInputStream	unreviewed		
-_OBJC_CLASS_$_NSJSONSerialization	unreviewed		
-_OBJC_CLASS_$_NSMutableArray	unreviewed		
-_OBJC_CLASS_$_NSMutableDictionary	unreviewed		
-_OBJC_CLASS_$_NSMutableString	unreviewed		
-_OBJC_CLASS_$_NSNumber	unreviewed		
-_OBJC_CLASS_$_NSObject	unreviewed		
-_OBJC_CLASS_$_NSString	unreviewed		
-_SSLClose	unreviewed		
-_SSLCopyALPNProtocols	unreviewed		
-_SSLCopyPeerTrust	unreviewed		
-_SSLCreateContext	unreviewed		
-_SSLGetBufferedReadSize	unreviewed		
-_SSLGetConnection	unreviewed		
-_SSLGetEnabledCiphers	unreviewed		
-_SSLGetNumberEnabledCiphers	unreviewed		
-_SSLGetSessionState	unreviewed		
-_SSLHandshake	unreviewed		
-_SSLRead	unreviewed		
-_SSLSetALPNProtocols	unreviewed		
-_SSLSetCertificate	unreviewed		
-_SSLSetConnection	unreviewed		
-_SSLSetEnabledCiphers	unreviewed		
-_SSLSetIOFuncs	unreviewed		
-_SSLSetPeerDomainName	unreviewed		
-_SSLSetPeerID	unreviewed		
-_SSLSetProtocolVersionMax	unreviewed		
-_SSLSetProtocolVersionMin	unreviewed		
-_SSLSetSessionOption	unreviewed		
-_SSLSetSessionTicketsEnabled	unreviewed		
-_SSLWrite	unreviewed		
-_SecCertificateCreateWithData	unreviewed		
-_SecPolicyCreateRevocation	unreviewed		
-_SecPolicyCreateSSL	unreviewed		
-_SecTrustCreateWithCertificates	unreviewed		
-_SecTrustEvaluateWithError	unreviewed		
-_SecTrustSetOCSPResponse	soft-stub	trivial body const	
-__Block_copy	unreviewed		
-__Block_object_assign	soft-stub	_Block_object_assign — soft no-op	
-__Block_object_dispose	soft-stub	_Block_object_dispose — soft no-op	
-__Block_release	soft-stub	_Block_release — soft no-op	
-__DefaultRuneLocale	unreviewed		
-__NSConcreteGlobalBlock	unreviewed		
-__NSConcreteStackBlock	unreviewed		
-__NSGetArgc	unreviewed		
-__NSGetArgv	unreviewed		
-__NSGetEnviron	unreviewed		
-__NSGetExecutablePath	unreviewed		
-__NSGetProgname	hard-stub		
-__Unwind_DeleteException	unreviewed		
-__Unwind_RaiseException	unreviewed		
-__Unwind_Resume	unreviewed		
-__ZNKSt3__110error_code7messageEv	unreviewed		
-__ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed		
-__ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	unreviewed		
-__ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	unreviewed		
-__ZNKSt3__114error_category23default_error_conditionEi	unreviewed		
-__ZNKSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE3strEv	unreviewed		
-__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	soft-stub	std::__1::__shared_weak_count::__get_deletertype_info const& soft null	
-__ZNKSt3__14__fs10filesystem4path10__filenameEv	unreviewed		
-__ZNKSt3__14__fs10filesystem4path13__parent_pathEv	unreviewed		
-__ZNKSt3__14__fs10filesystem4path16__root_directoryEv	unreviewed		
-__ZNKSt3__16locale4nameEv	unreviewed		
-__ZNKSt3__16locale9has_facetERKNS0_2idE	soft-stub	locale::has_facetid const& const → true pairs with soft use_facet	
-__ZNKSt3__16locale9use_facetERNS0_2idE	unreviewed		
-__ZNKSt3__18ios_base6getlocEv	unreviewed		
-__ZNSt3__111__call_onceERVmPvPFvS2_E	unreviewed		
-__ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE	unreviewed		
-__ZNSt3__112__next_primeEm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE5eraseEmm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendERKS5_mm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertENS_11__wrap_iterIPKcEEc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmmc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6resizeEmc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9__grow_byEmmmmmm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC1ERKS5_mmRKS4_	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2ERKS5_mmRKS4_	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSERKS5_	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc	unreviewed		
-__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEE4openEPKcj	unreviewed		
-__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEEC1Ev	unreviewed		
-__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEED1Ev	unreviewed		
-__ZNSt3__113basic_istreamIcNS_11char_traitsIcEEE6sentryC1ERS3_b	unreviewed		
-__ZNSt3__113basic_istreamIcNS_11char_traitsIcEEED2Ev	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryC1ERS3_	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEED2Ev	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEPKv	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEd	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEi	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEj	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEm	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEt	unreviewed		
-__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEy	unreviewed		
-__ZNSt3__113random_deviceC1ERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZNSt3__113random_deviceD1Ev	unreviewed		
-__ZNSt3__113random_deviceclEv	unreviewed		
-__ZNSt3__114__shared_count16__release_sharedEv	unreviewed		
-__ZNSt3__114__shared_countD1Ev	unreviewed		
-__ZNSt3__114__shared_countD2Ev	unreviewed		
-__ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEE4openEPKcj	unreviewed		
-__ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed		
-__ZNSt3__114basic_iostreamIcNS_11char_traitsIcEEED2Ev	unreviewed		
-__ZNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed		
-__ZNSt3__114error_categoryD1Ev	unreviewed		
-__ZNSt3__114error_categoryD2Ev	unreviewed		
-__ZNSt3__115__get_classnameEPKcb	unreviewed		
-__ZNSt3__115future_categoryEv	unreviewed		
-__ZNSt3__115recursive_mutex4lockEv	unreviewed		
-__ZNSt3__115recursive_mutex6unlockEv	unreviewed		
-__ZNSt3__115recursive_mutexC1Ev	unreviewed		
-__ZNSt3__115recursive_mutexD1Ev	unreviewed		
-__ZNSt3__115system_categoryEv	unreviewed		
-__ZNSt3__116generic_categoryEv	unreviewed		
-__ZNSt3__118condition_variable10notify_allEv	unreviewed		
-__ZNSt3__118condition_variable10notify_oneEv	unreviewed		
-__ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE	unreviewed		
-__ZNSt3__118condition_variableD1Ev	unreviewed		
-__ZNSt3__119__shared_weak_count14__release_weakEv	unreviewed		
-__ZNSt3__119__shared_weak_count16__release_sharedEv	unreviewed		
-__ZNSt3__119__shared_weak_count4lockEv	unreviewed		
-__ZNSt3__119__shared_weak_countD1Ev	unreviewed		
-__ZNSt3__119__shared_weak_countD2Ev	unreviewed		
-__ZNSt3__120__get_collation_nameEPKc	unreviewed		
-__ZNSt3__122__libcpp_verbose_abortEPKcz	unreviewed		
-__ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem16__create_symlinkERKNS1_4pathES4_PNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_	unreviewed		
-__ZNSt3__14__fs10filesystem8__removeERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	unreviewed		
-__ZNSt3__15ctypeIcE2idE	unreviewed		
-__ZNSt3__15mutex4lockEv	unreviewed		
-__ZNSt3__15mutex6unlockEv	unreviewed		
-__ZNSt3__15mutexD1Ev	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_	unreviewed		
-__ZNSt3__16chrono12steady_clock3nowEv	unreviewed		
-__ZNSt3__16chrono12system_clock11from_time_tEl	unreviewed		
-__ZNSt3__16chrono12system_clock3nowEv	unreviewed		
-__ZNSt3__16chrono12system_clock9to_time_tERKNS0_10time_pointIS1_NS0_8durationIxNS_5ratioILl1ELl1000000EEEEEEE	unreviewed		
-__ZNSt3__16localeC1ERKS0_	unreviewed		
-__ZNSt3__16localeC1Ev	unreviewed		
-__ZNSt3__16localeC2ERKS0_	unreviewed		
-__ZNSt3__16localeD1Ev	unreviewed		
-__ZNSt3__16thread20hardware_concurrencyEv	soft-stub	std::thread::hardware_concurrency → __ZNSt3__16thread20hardware_concurrencyEv	
-__ZNSt3__16thread4joinEv	unreviewed		
-__ZNSt3__16thread6detachEv	unreviewed		
-__ZNSt3__16threadD1Ev	unreviewed		
-__ZNSt3__17collateIcE2idE	unreviewed		
-__ZNSt3__18ios_base4initEPv	unreviewed		
-__ZNSt3__18ios_base5clearEj	unreviewed		
-__ZNSt3__19basic_iosIcNS_11char_traitsIcEEED2Ev	unreviewed		
-__ZNSt3__19to_stringEd	unreviewed		
-__ZNSt3__19to_stringEf	unreviewed		
-__ZNSt3__19to_stringEi	unreviewed		
-__ZNSt3__19to_stringEj	unreviewed		
-__ZNSt3__19to_stringEl	unreviewed		
-__ZNSt3__19to_stringEm	unreviewed		
-__ZNSt3__19to_stringEx	unreviewed		
-__ZNSt3__19to_stringEy	unreviewed		
-__ZNSt3__1plIcNS_11char_traitsIcEENS_9allocatorIcEEEENS_12basic_stringIT_T0_T1_EEPKS6_RKS9_	unreviewed		
-__ZSt15get_new_handlerv	unreviewed		
-__ZSt15set_new_handlerPFvvE	unreviewed		
-__ZSt7nothrow	unreviewed		
-__ZSt9terminatev	unreviewed		
-__ZTINSt3__119__shared_weak_countE	unreviewed		
-__ZTIPKc	unreviewed		
-__ZTIPKw	unreviewed		
-__ZTISt9bad_alloc	unreviewed		
-__ZTIi	unreviewed		
-__ZTTNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEE	unreviewed		
-__ZTTNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed		
-__ZTTNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZTTNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZTVN10__cxxabiv116__enum_type_infoE	unreviewed		
-__ZTVN10__cxxabiv117__class_type_infoE	unreviewed		
-__ZTVN10__cxxabiv120__si_class_type_infoE	unreviewed		
-__ZTVN10__cxxabiv121__vmi_class_type_infoE	unreviewed		
-__ZTVNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEE	unreviewed		
-__ZTVNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed		
-__ZTVNSt3__115basic_streambufIcNS_11char_traitsIcEEEE	unreviewed		
-__ZTVNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZTVNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZTVNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZdaPv	unreviewed		
-__ZdlPv	unreviewed		
-__ZdlPvSt11align_val_t	unreviewed		
-__Znam	unreviewed		
-__ZnamSt11align_val_t	unreviewed		
-__Znwm	unreviewed		
-__ZnwmRKSt9nothrow_t	unreviewed		
-__ZnwmSt11align_val_t	unreviewed		
-__ZnwmSt11align_val_tRKSt9nothrow_t	unreviewed		
-____mb_cur_max	unreviewed		
-____mb_cur_max_l	unreviewed		
-___assert_rtn	unreviewed		
-___chkstk_darwin	unreviewed		
-___cxa_allocate_exception	unreviewed		
+_CCDigest	unreviewed
+_CCRandomGenerateBytes	unreviewed
+_CFArrayAppendValue	unreviewed
+_CFArrayCreateMutable	unreviewed
+_CFDataCreate	unreviewed
+_CFErrorCopyDescription	soft-stub	trivial body const
+_CFErrorGetCode	soft-stub	trivial body const
+_CFRelease	unreviewed
+_CFStringCreateWithCString	unreviewed
+_CFStringGetCString	unreviewed
+_CFStringGetLength	unreviewed
+_CFStringGetMaximumSizeForEncoding	unreviewed
+_FSEventStreamCreate	soft-stub	FSEventStreamCreate → null stream watcher unavailable
+_FSEventStreamInvalidate	soft-stub	FSEventStreamInvalidate
+_FSEventStreamRelease	soft-stub	FSEventStreamRelease
+_FSEventStreamSetDispatchQueue	soft-stub	FSEventStreamSetDispatchQueue
+_FSEventStreamStart	soft-stub	FSEventStreamStart → false Boolean
+_FSEventStreamStop	soft-stub	FSEventStreamStop
+_OBJC_CLASS_$_NSArray	unreviewed
+_OBJC_CLASS_$_NSData	unreviewed
+_OBJC_CLASS_$_NSDictionary	unreviewed
+_OBJC_CLASS_$_NSInputStream	unreviewed
+_OBJC_CLASS_$_NSJSONSerialization	unreviewed
+_OBJC_CLASS_$_NSMutableArray	unreviewed
+_OBJC_CLASS_$_NSMutableDictionary	unreviewed
+_OBJC_CLASS_$_NSMutableString	unreviewed
+_OBJC_CLASS_$_NSNumber	unreviewed
+_OBJC_CLASS_$_NSObject	unreviewed
+_OBJC_CLASS_$_NSString	unreviewed
+_SSLClose	unreviewed
+_SSLCopyALPNProtocols	unreviewed
+_SSLCopyPeerTrust	unreviewed
+_SSLCreateContext	unreviewed
+_SSLGetBufferedReadSize	unreviewed
+_SSLGetConnection	unreviewed
+_SSLGetEnabledCiphers	unreviewed
+_SSLGetNumberEnabledCiphers	unreviewed
+_SSLGetSessionState	unreviewed
+_SSLHandshake	unreviewed
+_SSLRead	unreviewed
+_SSLSetALPNProtocols	unreviewed
+_SSLSetCertificate	unreviewed
+_SSLSetConnection	unreviewed
+_SSLSetEnabledCiphers	unreviewed
+_SSLSetIOFuncs	unreviewed
+_SSLSetPeerDomainName	unreviewed
+_SSLSetPeerID	unreviewed
+_SSLSetProtocolVersionMax	unreviewed
+_SSLSetProtocolVersionMin	unreviewed
+_SSLSetSessionOption	unreviewed
+_SSLSetSessionTicketsEnabled	unreviewed
+_SSLWrite	unreviewed
+_SecCertificateCreateWithData	unreviewed
+_SecPolicyCreateRevocation	unreviewed
+_SecPolicyCreateSSL	unreviewed
+_SecTrustCreateWithCertificates	unreviewed
+_SecTrustEvaluateWithError	unreviewed
+_SecTrustSetOCSPResponse	soft-stub	trivial body const
+__Block_copy	unreviewed
+__Block_object_assign	soft-stub	_Block_object_assign — soft no-op
+__Block_object_dispose	soft-stub	_Block_object_dispose — soft no-op
+__Block_release	soft-stub	_Block_release — soft no-op
+__DefaultRuneLocale	unreviewed
+__NSConcreteGlobalBlock	unreviewed
+__NSConcreteStackBlock	unreviewed
+__NSGetArgc	unreviewed
+__NSGetArgv	unreviewed
+__NSGetEnviron	unreviewed
+__NSGetExecutablePath	unreviewed
+__NSGetProgname	hard-stub
+__Unwind_DeleteException	unreviewed
+__Unwind_RaiseException	unreviewed
+__Unwind_Resume	unreviewed
+__ZNKSt3__110error_code7messageEv	unreviewed
+__ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed
+__ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	unreviewed
+__ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	unreviewed
+__ZNKSt3__114error_category23default_error_conditionEi	unreviewed
+__ZNKSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE3strEv	unreviewed
+__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	soft-stub	std::__1::__shared_weak_count::__get_deletertype_info const& soft null
+__ZNKSt3__14__fs10filesystem4path10__filenameEv	unreviewed
+__ZNKSt3__14__fs10filesystem4path13__parent_pathEv	unreviewed
+__ZNKSt3__14__fs10filesystem4path16__root_directoryEv	unreviewed
+__ZNKSt3__16locale4nameEv	unreviewed
+__ZNKSt3__16locale9has_facetERKNS0_2idE	soft-stub	locale::has_facetid const& const → true pairs with soft use_facet
+__ZNKSt3__16locale9use_facetERNS0_2idE	unreviewed
+__ZNKSt3__18ios_base6getlocEv	unreviewed
+__ZNSt3__111__call_onceERVmPvPFvS2_E	unreviewed
+__ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE	unreviewed
+__ZNSt3__112__next_primeEm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE5eraseEmm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendERKS5_mm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKcm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertENS_11__wrap_iterIPKcEEc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmmc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6resizeEmc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKcm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9__grow_byEmmmmmm	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC1ERKS5_mmRKS4_	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2ERKS5_mmRKS4_	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSERKS5_	unreviewed
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc	unreviewed
+__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEE4openEPKcj	unreviewed
+__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEEC1Ev	unreviewed
+__ZNSt3__113basic_filebufIcNS_11char_traitsIcEEED1Ev	unreviewed
+__ZNSt3__113basic_istreamIcNS_11char_traitsIcEEE6sentryC1ERS3_b	unreviewed
+__ZNSt3__113basic_istreamIcNS_11char_traitsIcEEED2Ev	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryC1ERS3_	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEE6sentryD1Ev	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEED2Ev	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEPKv	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEd	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEi	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEj	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEm	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEt	unreviewed
+__ZNSt3__113basic_ostreamIcNS_11char_traitsIcEEElsEy	unreviewed
+__ZNSt3__113random_deviceC1ERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZNSt3__113random_deviceD1Ev	unreviewed
+__ZNSt3__113random_deviceclEv	unreviewed
+__ZNSt3__114__shared_count16__release_sharedEv	unreviewed
+__ZNSt3__114__shared_countD1Ev	unreviewed
+__ZNSt3__114__shared_countD2Ev	unreviewed
+__ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEE4openEPKcj	unreviewed
+__ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed
+__ZNSt3__114basic_iostreamIcNS_11char_traitsIcEEED2Ev	unreviewed
+__ZNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed
+__ZNSt3__114error_categoryD1Ev	unreviewed
+__ZNSt3__114error_categoryD2Ev	unreviewed
+__ZNSt3__115__get_classnameEPKcb	unreviewed
+__ZNSt3__115future_categoryEv	unreviewed
+__ZNSt3__115recursive_mutex4lockEv	unreviewed
+__ZNSt3__115recursive_mutex6unlockEv	unreviewed
+__ZNSt3__115recursive_mutexC1Ev	unreviewed
+__ZNSt3__115recursive_mutexD1Ev	unreviewed
+__ZNSt3__115system_categoryEv	unreviewed
+__ZNSt3__116generic_categoryEv	unreviewed
+__ZNSt3__118condition_variable10notify_allEv	unreviewed
+__ZNSt3__118condition_variable10notify_oneEv	unreviewed
+__ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE	unreviewed
+__ZNSt3__118condition_variableD1Ev	unreviewed
+__ZNSt3__119__shared_weak_count14__release_weakEv	unreviewed
+__ZNSt3__119__shared_weak_count16__release_sharedEv	unreviewed
+__ZNSt3__119__shared_weak_count4lockEv	unreviewed
+__ZNSt3__119__shared_weak_countD1Ev	unreviewed
+__ZNSt3__119__shared_weak_countD2Ev	unreviewed
+__ZNSt3__120__get_collation_nameEPKc	unreviewed
+__ZNSt3__122__libcpp_verbose_abortEPKcz	unreviewed
+__ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE	unreviewed
+__ZNSt3__14__fs10filesystem16__create_symlinkERKNS1_4pathES4_PNS_10error_codeE	unreviewed
+__ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE	unreviewed
+__ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_	unreviewed
+__ZNSt3__14__fs10filesystem8__removeERKNS1_4pathEPNS_10error_codeE	unreviewed
+__ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE	unreviewed
+__ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	unreviewed
+__ZNSt3__15ctypeIcE2idE	unreviewed
+__ZNSt3__15mutex4lockEv	unreviewed
+__ZNSt3__15mutex6unlockEv	unreviewed
+__ZNSt3__15mutexD1Ev	unreviewed
+__ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_	unreviewed
+__ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_	unreviewed
+__ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_	unreviewed
+__ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_	unreviewed
+__ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_	unreviewed
+__ZNSt3__16chrono12steady_clock3nowEv	unreviewed
+__ZNSt3__16chrono12system_clock11from_time_tEl	unreviewed
+__ZNSt3__16chrono12system_clock3nowEv	unreviewed
+__ZNSt3__16chrono12system_clock9to_time_tERKNS0_10time_pointIS1_NS0_8durationIxNS_5ratioILl1ELl1000000EEEEEEE	unreviewed
+__ZNSt3__16localeC1ERKS0_	unreviewed
+__ZNSt3__16localeC1Ev	unreviewed
+__ZNSt3__16localeC2ERKS0_	unreviewed
+__ZNSt3__16localeD1Ev	unreviewed
+__ZNSt3__16thread20hardware_concurrencyEv	soft-stub	std::thread::hardware_concurrency → __ZNSt3__16thread20hardware_concurrencyEv
+__ZNSt3__16thread4joinEv	unreviewed
+__ZNSt3__16thread6detachEv	unreviewed
+__ZNSt3__16threadD1Ev	unreviewed
+__ZNSt3__17collateIcE2idE	unreviewed
+__ZNSt3__18ios_base4initEPv	unreviewed
+__ZNSt3__18ios_base5clearEj	unreviewed
+__ZNSt3__19basic_iosIcNS_11char_traitsIcEEED2Ev	unreviewed
+__ZNSt3__19to_stringEd	unreviewed
+__ZNSt3__19to_stringEf	unreviewed
+__ZNSt3__19to_stringEi	unreviewed
+__ZNSt3__19to_stringEj	unreviewed
+__ZNSt3__19to_stringEl	unreviewed
+__ZNSt3__19to_stringEm	unreviewed
+__ZNSt3__19to_stringEx	unreviewed
+__ZNSt3__19to_stringEy	unreviewed
+__ZNSt3__1plIcNS_11char_traitsIcEENS_9allocatorIcEEEENS_12basic_stringIT_T0_T1_EEPKS6_RKS9_	unreviewed
+__ZSt15get_new_handlerv	unreviewed
+__ZSt15set_new_handlerPFvvE	unreviewed
+__ZSt7nothrow	unreviewed
+__ZSt9terminatev	unreviewed
+__ZTINSt3__119__shared_weak_countE	unreviewed
+__ZTIPKc	unreviewed
+__ZTIPKw	unreviewed
+__ZTISt9bad_alloc	unreviewed
+__ZTIi	unreviewed
+__ZTTNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEE	unreviewed
+__ZTTNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed
+__ZTTNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZTTNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZTVN10__cxxabiv116__enum_type_infoE	unreviewed
+__ZTVN10__cxxabiv117__class_type_infoE	unreviewed
+__ZTVN10__cxxabiv120__si_class_type_infoE	unreviewed
+__ZTVN10__cxxabiv121__vmi_class_type_infoE	unreviewed
+__ZTVNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEE	unreviewed
+__ZTVNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed
+__ZTVNSt3__115basic_streambufIcNS_11char_traitsIcEEEE	unreviewed
+__ZTVNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZTVNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZTVNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed
+__ZdaPv	unreviewed
+__ZdlPv	unreviewed
+__ZdlPvSt11align_val_t	unreviewed
+__Znam	unreviewed
+__ZnamSt11align_val_t	unreviewed
+__Znwm	unreviewed
+__ZnwmRKSt9nothrow_t	unreviewed
+__ZnwmSt11align_val_t	unreviewed
+__ZnwmSt11align_val_tRKSt9nothrow_t	unreviewed
+____mb_cur_max	unreviewed
+____mb_cur_max_l	unreviewed
+___assert_rtn	unreviewed
+___chkstk_darwin	unreviewed
+___cxa_allocate_exception	unreviewed
 ___cxa_atexit	real	Itanium C++ ABI 3.3.5; oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
-___cxa_begin_catch	unreviewed		
-___cxa_call_unexpected	unreviewed		
-___cxa_demangle	unreviewed		
-___cxa_end_catch	unreviewed		
+___cxa_begin_catch	unreviewed
+___cxa_call_unexpected	unreviewed
+___cxa_demangle	unreviewed
+___cxa_end_catch	unreviewed
 ___cxa_finalize	real	Itanium C++ ABI 3.3.5; oracle:atexit. Runs and removes one library's handlers (all when null)	oracle:atexit
-___cxa_free_exception	unreviewed		
-___cxa_guard_abort	unreviewed		
-___cxa_guard_acquire	unreviewed		
-___cxa_guard_release	unreviewed		
-___cxa_pure_virtual	unreviewed		
-___cxa_rethrow	unreviewed		
-___cxa_throw	unreviewed		
+___cxa_free_exception	unreviewed
+___cxa_guard_abort	unreviewed
+___cxa_guard_acquire	unreviewed
+___cxa_guard_release	unreviewed
+___cxa_pure_virtual	unreviewed
+___cxa_rethrow	unreviewed
+___cxa_throw	unreviewed
 ___darwin_check_fd_set_overflow	real	header:sys/_select.h; oracle:tty. FD_SET/FD_ISSET only act when this returns 1	oracle:tty
-___dynamic_cast	unreviewed		
-___error	unreviewed		
-___gxx_personality_v0	unreviewed		
+___dynamic_cast	unreviewed
+___error	unreviewed
+___gxx_personality_v0	unreviewed
 ___maskrune	real	man:maskrune(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
-___mb_cur_max	unreviewed		
-___memcpy_chk	unreviewed		
-___memmove_chk	unreviewed		
-___memset_chk	unreviewed		
-___progname	unreviewed		
+___mb_cur_max	unreviewed
+___memcpy_chk	unreviewed
+___memmove_chk	unreviewed
+___memset_chk	unreviewed
+___progname	unreviewed
 ___snprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___sprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___srget	partial	macro slow path of getc_unlocked; oracle:stdioalias. Called directly with data still buffered it returns the next byte (macOS refills and drops the buffer); the guest macros never do that	oracle:stdioalias
-___stack_chk_fail	unreviewed		
-___stack_chk_guard	unreviewed		
-___stderrp	unreviewed		
-___stdinp	unreviewed		
-___stdoutp	unreviewed		
-___stpcpy_chk	unreviewed		
-___stpncpy_chk	hard-stub		
-___strcat_chk	unreviewed		
-___strcpy_chk	unreviewed		
-___strlcat_chk	hard-stub		
-___strlcpy_chk	unreviewed		
-___strncat_chk	hard-stub		
-___strncpy_chk	unreviewed		
+___stack_chk_fail	unreviewed
+___stack_chk_guard	unreviewed
+___stderrp	unreviewed
+___stdinp	unreviewed
+___stdoutp	unreviewed
+___stpcpy_chk	unreviewed
+___stpncpy_chk	hard-stub
+___strcat_chk	unreviewed
+___strcpy_chk	unreviewed
+___strlcat_chk	hard-stub
+___strlcpy_chk	unreviewed
+___strncat_chk	hard-stub
+___strncpy_chk	unreviewed
 ___swbuf	real	oracle:stdioalias, oracle:stdiobuf. macro slow path of putc_unlocked; direct calls match	oracle:stdioalias
 ___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___vsprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-__dispatch_queue_attr_concurrent	unreviewed		
-__dyld_get_image_header	soft-stub	Soft: null header	
-__dyld_get_image_name	soft-stub	Soft: null name	
-__dyld_image_count	soft-stub	Soft: report 0 images no dyld shared-cache walk under kh	
-__exit	unreviewed		
+__dispatch_queue_attr_concurrent	unreviewed
+__dyld_get_image_header	soft-stub	Soft: null header
+__dyld_get_image_name	soft-stub	Soft: null name
+__dyld_image_count	soft-stub	Soft: report 0 images no dyld shared-cache walk under kh
+__exit	unreviewed
 __longjmp	real	man:_longjmp(3); oracle:tty. Registers only	oracle:tty
-__os_lock_type_unfair	unreviewed		
-__os_signpost_emit_with_name_impl	soft-stub	_os_signpost_emit_with_name_impl — soft no-op	
+__os_lock_type_unfair	unreviewed
+__os_signpost_emit_with_name_impl	soft-stub	_os_signpost_emit_with_name_impl — soft no-op
 __setjmp	real	man:_setjmp(3); oracle:tty. Registers only, the mask is not saved	oracle:tty
-__simple_getenv	unreviewed		
-__simple_salloc	unreviewed		
-__simple_sfree	unreviewed		
-__simple_sresize	unreviewed		
-__simple_string	unreviewed		
-__simple_vsprintf	unreviewed		
+__simple_getenv	unreviewed
+__simple_salloc	unreviewed
+__simple_sfree	unreviewed
+__simple_sresize	unreviewed
+__simple_string	unreviewed
+__simple_vsprintf	unreviewed
 __tlv_atexit	real	_tlv_atexit; oracle:tlv. Per-thread LIFO list in the guest TLS block; runs at thread return, pthread_exit and, for the main thread, at exit() before atexit handlers; nested registrations run; _exit skips	oracle:tlv
-__tlv_bootstrap	unreviewed		
+__tlv_bootstrap	unreviewed
 _abort	real	man:abort(3); oracle:signals, oracle:sigmisc. Unblocks SIGABRT, lets a handler run, then resets to the default action and dies by SIGABRT (also when blocked or ignored)	oracle:sigmisc
-_accept	unreviewed		
+_accept	unreviewed
 _access	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
-_acl_free	soft-stub	no ACLs: NULL with ENOENT	
-_acl_get_fd_np	soft-stub	no ACLs: NULL with ENOENT	
-_acl_get_file	soft-stub	no ACLs: NULL with ENOENT	
-_acl_get_link_np	soft-stub	no ACLs: NULL with ENOENT	
-_add_history	soft-stub	trivial body empty	
-_adler32	unreviewed		
+_acl_free	soft-stub	no ACLs: NULL with ENOENT
+_acl_get_fd_np	soft-stub	no ACLs: NULL with ENOENT
+_acl_get_file	soft-stub	no ACLs: NULL with ENOENT
+_acl_get_link_np	soft-stub	no ACLs: NULL with ENOENT
+_add_history	soft-stub	trivial body empty
+_adler32	unreviewed
 _alarm	real	man:alarm(3); oracle:sigmisc, oracle:sigrestart. One-shot ITIMER_REAL; returns the rounded-up remainder	oracle:sigmisc
 _alphasort	real	oracle:fdio. strcoll order of names	oracle:fdio
-_analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success	
+_analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success
 _arc4random	real	oracle:memenv. Varies between calls	oracle:memenv
 _arc4random_buf	real	oracle:memenv. Fills the buffer	oracle:memenv
 _arc4random_uniform	real	oracle:memenv. Within range, 0 and 1 give 0	oracle:memenv
@@ -328,27 +328,27 @@ _atof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact 
 _atoi	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _atol	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _atoll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g	
-_backtrace_symbols	soft-stub	null = failure	
-_backtrace_symbols_fd	soft-stub	trivial body empty	
+_backtrace	soft-stub	Soft: report zero frames. Real stack walk is out of scope for freestanding libSystem; g
+_backtrace_symbols	soft-stub	null = failure
+_backtrace_symbols_fd	soft-stub	trivial body empty
 _basename	real	oracle:paths	oracle:paths
 _basename_r	real	oracle:paths	oracle:paths
 _bcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _bcopy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_bind	unreviewed		
+_bind	unreviewed
 _bsd_signal	real	same as signal; oracle:sigmisc	oracle:sigmisc
 _bsearch	real	oracle:paths	oracle:paths
-_btowc	unreviewed		
+_btowc	unreviewed
 _bzero	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _calloc	real	oracle:memenv. Zeroed (also reused memory), overflow of count*size gives NULL/ENOMEM	oracle:memenv
-_catclose	soft-stub	trivial body const	
-_catgets	unreviewed		
-_catopen	unreviewed		
-_ccdigest_final	unreviewed		
-_ccdigest_init	unreviewed		
-_ccdigest_update	soft-stub	ccdigest_update soft no-op; UUID under kh is non-cryptographic	
-_ccsha1_di	unreviewed		
-_ccsha256_di	unreviewed		
+_catclose	soft-stub	trivial body const
+_catgets	unreviewed
+_catopen	unreviewed
+_ccdigest_final	unreviewed
+_ccdigest_init	unreviewed
+_ccdigest_update	soft-stub	ccdigest_update soft no-op; UUID under kh is non-cryptographic
+_ccsha1_di	unreviewed
+_ccsha256_di	unreviewed
 _cfgetispeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfgetospeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfmakeraw	real	man:cfmakeraw(3); oracle:tty. Flag masks recorded on macOS (lflag masked as 32-bit, VMIN=1, VTIME=0)	oracle:tty
@@ -356,116 +356,116 @@ _cfsetispeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value acce
 _cfsetospeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfsetspeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _chdir	real	oracle:fsops. Errno per failure kind; relative paths with .. ; a failed chdir keeps the directory	oracle:fsops
-_chflags	partial	Only flags 0 (succeeds after a stat) is supported; others fail with ENOTSUP	
+_chflags	partial	Only flags 0 (succeeds after a stat) is supported; others fail with ENOTSUP
 _chmod	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _chown	real	oracle:fsops. Own uid/gid and -1 no-ops; ENOENT, ENOTDIR; changing to another owner is not probed	oracle:fsops
-_class_getName	unreviewed		
+_class_getName	unreviewed
 _clearerr	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _clock	real	oracle:memenv. Process CPU time in microseconds	oracle:memenv
 _clock_getres	real	oracle:memenv. Positive resolution, EINVAL for unknown ids	oracle:memenv
 _clock_gettime	real	oracle:memenv. CLOCK_REALTIME, MONOTONIC, MONOTONIC_RAW, UPTIME_RAW, process and thread CPU time with Darwin ids, EINVAL for unknown ids	oracle:memenv
 _clock_gettime_nsec_np	real	oracle:datetime	oracle:datetime
-_clonefile	unreviewed		
-_clonefileat	unreviewed		
+_clonefile	unreviewed
+_clonefileat	unreviewed
 _close	real	oracle:fdio. EBADF for bad and already closed descriptors	oracle:fdio
 _closedir	real	oracle:fdio. Closes the descriptor	oracle:fdio
-_compat_mode	soft-stub	Apple shells query this to pick legacy vs modern behavior. 0 = current Darwin sem	
-_compress	unreviewed		
-_compress2	unreviewed		
-_compressBound	unreviewed		
+_compat_mode	soft-stub	Apple shells query this to pick legacy vs modern behavior. 0 = current Darwin sem
+_compress	unreviewed
+_compress2	unreviewed
+_compressBound	unreviewed
 _confstr	real	oracle:procid. _CS_PATH, empty names, user temp/cache dirs under /var/folders, truncation as on macOS	oracle:procid
-_connect	unreviewed		
-_connectx	unreviewed		
-_crc32	unreviewed		
-_crypt	unreviewed		
-_csops	unreviewed		
-_csops_audittoken	unreviewed		
+_connect	unreviewed
+_connectx	unreviewed
+_crc32	unreviewed
+_crypt	unreviewed
+_csops	unreviewed
+_csops_audittoken	unreviewed
 _ctermid	real	oracle:procid. /dev/tty	oracle:procid
 _ctime	real	oracle:datetime	oracle:datetime
 _ctime_r	real	oracle:datetime	oracle:datetime
-_curl_easy_cleanup	unreviewed		
-_curl_easy_duphandle	unreviewed		
-_curl_easy_getinfo	unreviewed		
-_curl_easy_init	unreviewed		
-_curl_easy_perform	unreviewed		
-_curl_easy_setopt	unreviewed		
-_curl_easy_strerror	unreviewed		
-_curl_global_cleanup	unreviewed		
-_curl_global_init	unreviewed		
-_curl_global_sslset	unreviewed		
-_curl_multi_add_handle	unreviewed		
-_curl_multi_cleanup	unreviewed		
-_curl_multi_fdset	unreviewed		
-_curl_multi_info_read	unreviewed		
-_curl_multi_init	unreviewed		
-_curl_multi_perform	unreviewed		
-_curl_multi_remove_handle	unreviewed		
-_curl_multi_strerror	unreviewed		
-_curl_multi_timeout	unreviewed		
-_curl_slist_append	unreviewed		
-_curl_slist_free_all	unreviewed		
-_curl_version_info	unreviewed		
+_curl_easy_cleanup	unreviewed
+_curl_easy_duphandle	unreviewed
+_curl_easy_getinfo	unreviewed
+_curl_easy_init	unreviewed
+_curl_easy_perform	unreviewed
+_curl_easy_setopt	unreviewed
+_curl_easy_strerror	unreviewed
+_curl_global_cleanup	unreviewed
+_curl_global_init	unreviewed
+_curl_global_sslset	unreviewed
+_curl_multi_add_handle	unreviewed
+_curl_multi_cleanup	unreviewed
+_curl_multi_fdset	unreviewed
+_curl_multi_info_read	unreviewed
+_curl_multi_init	unreviewed
+_curl_multi_perform	unreviewed
+_curl_multi_remove_handle	unreviewed
+_curl_multi_strerror	unreviewed
+_curl_multi_timeout	unreviewed
+_curl_slist_append	unreviewed
+_curl_slist_free_all	unreviewed
+_curl_version_info	unreviewed
 _daylight	real	oracle:datetime	oracle:datetime
-_deflate	unreviewed		
-_deflateBound	unreviewed		
-_deflateEnd	unreviewed		
-_deflateInit2_	unreviewed		
-_deflateInit_	unreviewed		
-_deflateReset	unreviewed		
-_deflateSetHeader	unreviewed		
+_deflate	unreviewed
+_deflateBound	unreviewed
+_deflateEnd	unreviewed
+_deflateInit2_	unreviewed
+_deflateInit_	unreviewed
+_deflateReset	unreviewed
+_deflateSetHeader	unreviewed
 _difftime	real	oracle:datetime	oracle:datetime
 _digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _dirfd	real	oracle:fdio. Descriptor of the stream	oracle:fdio
 _dirname	real	oracle:paths	oracle:paths
 _dirname_r	real	oracle:paths	oracle:paths
-_dispatch_apply	unreviewed		
-_dispatch_get_global_queue	unreviewed		
-_dispatch_group_async	unreviewed		
-_dispatch_group_create	unreviewed		
-_dispatch_group_wait	soft-stub	dispatch_group_wait → 0 done	
-_dispatch_once	unreviewed		
-_dispatch_queue_create	unreviewed		
-_dispatch_release	soft-stub	dispatch_release — soft no-op	
-_dispatch_semaphore_create	unreviewed		
-_dispatch_semaphore_signal	unreviewed		
-_dispatch_semaphore_wait	unreviewed		
-_dispatch_sync	unreviewed		
-_dladdr	soft-stub	C dladdr → 0 not found	
-_dlclose	soft-stub	C dlclose → 0 images stay mapped for the process	
-_dlerror	unreviewed		
-_dlopen	unreviewed		
-_dlsym	unreviewed		
+_dispatch_apply	unreviewed
+_dispatch_get_global_queue	unreviewed
+_dispatch_group_async	unreviewed
+_dispatch_group_create	unreviewed
+_dispatch_group_wait	soft-stub	dispatch_group_wait → 0 done
+_dispatch_once	unreviewed
+_dispatch_queue_create	unreviewed
+_dispatch_release	soft-stub	dispatch_release — soft no-op
+_dispatch_semaphore_create	unreviewed
+_dispatch_semaphore_signal	unreviewed
+_dispatch_semaphore_wait	unreviewed
+_dispatch_sync	unreviewed
+_dladdr	soft-stub	C dladdr → 0 not found
+_dlclose	soft-stub	C dlclose → 0 images stay mapped for the process
+_dlerror	unreviewed
+_dlopen	unreviewed
+_dlsym	unreviewed
 _drand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
 _dup	real	oracle:fdio. Shares the offset, clears close-on-exec, EBADF, lowest free number	oracle:fdio
 _dup2	real	oracle:fdio. Same descriptor is a no-op, EBADF, replaces the target, high targets, clears close-on-exec; the lowest free number is returned	oracle:fdio
-_dyld_get_image_name	soft-stub	trivial body const	
-_dyld_image_count	soft-stub	trivial body const	
-_dyld_stub_binder	unreviewed		
+_dyld_get_image_name	soft-stub	trivial body const
+_dyld_image_count	soft-stub	trivial body const
+_dyld_stub_binder	unreviewed
 _endpwent	real	oracle:procid. rewinds	oracle:procid
-_endutxent	soft-stub	trivial body empty	
+_endutxent	soft-stub	trivial body empty
 _environ	real	oracle:memenv. Reflects setenv/putenv/unsetenv; points at the live vector	oracle:memenv
 _erand48	real	oracle:memenv. Caller state words	oracle:memenv
 _err	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _errc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _errx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
-_execl	unreviewed		
-_execlp	unreviewed		
-_execv	unreviewed		
-_execve	unreviewed		
-_execvp	unreviewed		
+_execl	unreviewed
+_execlp	unreviewed
+_execv	unreviewed
+_execve	unreviewed
+_execvp	unreviewed
 _exit	real	man:exit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
 _faccessat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fchdir	real	oracle:fsops. ENOTDIR for a file, EBADF	oracle:fsops
-_fchflags	partial	Only flags 0 (succeeds after an fstat) is supported; others fail with ENOTSUP	
+_fchflags	partial	Only flags 0 (succeeds after an fstat) is supported; others fail with ENOTSUP
 _fchmod	real	oracle:fsops. Errno per failure kind (EBADF); mode bits	oracle:fsops
 _fchmodat	real	oracle:fsops. AT_FDCWD and dirfd forms, AT_SYMLINK_NOFOLLOW on a regular file, EBADF, EINVAL for unknown flags	oracle:fsops
 _fchown	real	oracle:fsops. Own uid/gid, EBADF; changing to another owner is not probed	oracle:fsops
 _fchownat	real	oracle:fsops. AT_FDCWD form with own uid/gid; changing to another owner is not probed	oracle:fsops
-_fclonefileat	unreviewed		
+_fclonefileat	unreviewed
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC) at or above the given number, F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
 _fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), "a" sets O_APPEND, bad fd EBADF	oracle:stdioalias
+_fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), 'a' sets O_APPEND, bad fd EBADF	oracle:stdioalias
 _fdopendir	real	oracle:fdio. Takes ownership of the descriptor, ENOTDIR for a file	oracle:fdio
 _feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ferror	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -476,16 +476,16 @@ _ffsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inpu
 _ffsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _fgetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgets	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fgetwc	unreviewed		
-_fgetxattr	soft-stub	no extended attributes: ENOATTR; Apple ld	
+_fgetwc	unreviewed
+_fgetxattr	soft-stub	no extended attributes: ENOATTR; Apple ld
 _fileno	real	oracle:stdioalias, oracle:stdiobuf	oracle:stdioalias
-_flistxattr	soft-stub	empty list	
+_flistxattr	soft-stub	empty list
 _flock	real	oracle:fdio. Shared/exclusive/unlock, LOCK_NB gives EWOULDBLOCK, upgrade conflicts, released on close, EOPNOTSUPP for pipes, EBADF	oracle:fdio
-_flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
+_flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the
 _fls	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _flsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _flsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_fmtcheck	unreviewed		
+_fmtcheck	unreviewed
 _fnmatch	real	oracle:match	oracle:match
 _fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. modes incl. x (exclusive create), b, +, e ignored; invalid mode EINVAL	oracle:stdioalias
@@ -496,17 +496,17 @@ _fprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, posit
 _fpurge	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fputc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fputs	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fputwc	unreviewed		
+_fputwc	unreviewed
 _fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _free	real	oracle:memenv. NULL is a no-op	oracle:memenv
-_freeaddrinfo	unreviewed		
-_freeifaddrs	unreviewed		
-_fremovexattr	soft-stub	ENOATTR	
+_freeaddrinfo	unreviewed
+_freeifaddrs	unreviewed
+_fremovexattr	soft-stub	ENOATTR
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for negative/bad whence, ESPIPE on pipes	oracle:stdioalias
-_fsetxattr	soft-stub	soft success; curl --xattr	
+_fsetxattr	soft-stub	soft success; curl --xattr
 _fstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fstatat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fstatfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
@@ -515,7 +515,7 @@ _fsync	real	oracle:fsops. Regular files and directories succeed; EBADF; EINVAL f
 _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
 _ftruncate	real	oracle:fsops. EINVAL for a read-only fd, directory, pipe or negative length; EBADF; offset unchanged	oracle:fsops
-_ftrylockfile	soft-stub	0 = locked	
+_ftrylockfile	soft-stub	0 = locked
 _fts_children	real	oracle:fts	oracle:fts
 _fts_children$INODE64	real	oracle:fts	oracle:fts
 _fts_close	real	oracle:fts	oracle:fts
@@ -526,16 +526,16 @@ _fts_read	real	oracle:fts	oracle:fts
 _fts_read$INODE64	real	oracle:fts	oracle:fts
 _fts_set	real	oracle:fts	oracle:fts
 _fts_set$INODE64	real	oracle:fts	oracle:fts
-_funlockfile	soft-stub	trivial body empty	
+_funlockfile	soft-stub	trivial body empty
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
 _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_gai_strerror	unreviewed		
-_getaddrinfo	unreviewed		
-_getattrlist	hard-stub		
+_gai_strerror	unreviewed
+_getaddrinfo	unreviewed
+_getattrlist	hard-stub
 _getbsize	real	oracle:paths	oracle:paths
 _getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
-_getcontext	unreviewed		
+_getcontext	unreviewed
 _getcwd	real	oracle:fsops. ERANGE for a small buffer, EINVAL for size 0, NULL buffer allocates at least PATH_MAX	oracle:fsops
 _getdelim	real	oracle:stdioalias, oracle:stdiobuf. any delimiter incl. NUL, no line limit, EINVAL on NULL arguments	oracle:stdioalias
 _getdtablesize	real	oracle:procid. soft NOFILE limit	oracle:procid
@@ -551,19 +551,19 @@ _getgrnam	real	oracle:procid. same database	oracle:procid
 _getgrnam_r	real	oracle:procid. ERANGE for small buffers	oracle:procid
 _getgroups	real	oracle:procid. host groups capped at 16; negative size reads as a count query	oracle:procid
 _getgroups$DARWIN_EXTSN	real	oracle:procid. same as getgroups	oracle:procid
-_gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
+_gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo
 _gethostname	real	oracle:procid. truncates silently, matches uname nodename	oracle:procid
-_getifaddrs	unreviewed		
+_getifaddrs	unreviewed
 _getitimer	real	man:getitimer(2); oracle:sigmisc, oracle:sigrestart. Real host timer; EINVAL for a bad which	oracle:sigmisc
 _getline	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_getlogin	unreviewed		
+_getlogin	unreviewed
 _getmode	real	oracle:paths	oracle:paths
-_getnameinfo	unreviewed		
+_getnameinfo	unreviewed
 _getopt	real	oracle:memenv. Clusters, attached and separate arguments, optional (::) arguments, missing argument with and without leading colon (optind advances past it), unknown option, --, no permutation	oracle:memenv
 _getopt_long	real	oracle:memenv. Long options with = and abbreviations, ambiguity, missing and unexpected arguments, mixed short/long, -- and permutation of non-options	oracle:memenv
-_getopt_long_only	unreviewed		
+_getopt_long_only	unreviewed
 _getpagesize	real	oracle:procid. 16384	oracle:procid
-_getpeername	unreviewed		
+_getpeername	unreviewed
 _getpgid	real	oracle:procid. process groups, ESRCH for unknown pids	oracle:procid
 _getpgrp	real	oracle:procid. process groups	oracle:procid
 _getpid	real	oracle:procid. ids	oracle:procid
@@ -576,37 +576,37 @@ _getpwuid	real	oracle:procid. compiled-in root/nobody/daemon plus the calling us
 _getpwuid_r	real	oracle:procid. ERANGE for small buffers, result NULL for unknown ids	oracle:procid
 _getrlimit	real	oracle:procid. emulated macOS limits (NOFILE 256/unlimited, STACK 8M/64M, CORE 0)	oracle:procid
 _getrusage	real	oracle:procid. SELF/CHILDREN from the host, ru_maxrss in bytes	oracle:procid
-_getservbyname	unreviewed		
-_getservbyport	unreviewed		
+_getservbyname	unreviewed
+_getservbyport	unreviewed
 _getsid	real	oracle:procid. sessions, ESRCH for unknown pids	oracle:procid
-_getsockname	unreviewed		
-_getsockopt	unreviewed		
+_getsockname	unreviewed
+_getsockopt	unreviewed
 _gettimeofday	real	oracle:memenv. Microseconds in range, close to time()	oracle:memenv
 _getuid	real	oracle:procid. ids	oracle:procid
-_getutxent	soft-stub	trivial body const	
-_getwc	unreviewed		
+_getutxent	soft-stub	trivial body const
+_getwc	unreviewed
 _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
-_getxattr	soft-stub	no extended attributes: ENOATTR	
+_getxattr	soft-stub	no extended attributes: ENOATTR
 _gmtime	real	oracle:datetime	oracle:datetime
 _gmtime_r	real	oracle:datetime	oracle:datetime
 _grantpt	real	man:grantpt(3); oracle:tty	oracle:tty
 _group_from_gid	real	oracle:lsfmt. Name from the group database, else the number	oracle:lsfmt
-_host_statistics	unreviewed		
+_host_statistics	unreviewed
 _humanize_number	real	oracle:lsfmt. Auto and fixed scales, truncation to the buffer	oracle:lsfmt
-_iconv	unreviewed		
-_iconv_close	unreviewed		
-_iconv_open	unreviewed		
-_if_indextoname	unreviewed		
-_if_nametoindex	unreviewed		
-_imaxabs	unreviewed		
+_iconv	unreviewed
+_iconv_close	unreviewed
+_iconv_open	unreviewed
+_if_indextoname	unreviewed
+_if_nametoindex	unreviewed
+_imaxabs	unreviewed
 _index	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_inet_ntop	unreviewed		
-_inet_pton	unreviewed		
-_inflate	unreviewed		
-_inflateEnd	unreviewed		
-_inflateInit2_	unreviewed		
-_inflateInit_	unreviewed		
-_inflateReset	unreviewed		
+_inet_ntop	unreviewed
+_inet_pton	unreviewed
+_inflate	unreviewed
+_inflateEnd	unreviewed
+_inflateInit2_	unreviewed
+_inflateInit_	unreviewed
+_inflateReset	unreviewed
 _ioctl	partial	man:ioctl(2); oracle:tty, oracle:fdio. Terminal (termios, winsize, pgrp/session, controlling terminal, pty grant/unlock/name, flow, break, exclusive), FIONREAD/FIONBIO/FIOCLEX/FIONCLEX; /dev/null answers ENODEV; other requests ENOTTY	oracle:tty
 _isalnum	real	man:isalnum(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isalpha	real	man:isalpha(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
@@ -639,41 +639,41 @@ _iswupper	real	man:iswupper(3); oracle:ctype. Classes/case maps/width recorded p
 _iswxdigit	real	man:iswxdigit(3); oracle:ctype. ASCII only in every locale, as on macOS	oracle:ctype
 _isxdigit	real	man:isxdigit(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _jrand48	real	oracle:memenv. Caller state words	oracle:memenv
-_kCFTypeArrayCallBacks	unreviewed		
-_kdebug_is_enabled	soft-stub	always off	
-_kdebug_trace	soft-stub	soft success	
-_kdebug_trace_string	soft-stub	Soft: accept and return 0 no kernel trace facility under kh	
-_kevent	unreviewed		
-_kh_bottle_mark	unreviewed		
-_kh_bsd_hypercall	unreviewed		
-_kh_curl_easy_getinfo_impl	unreviewed		
-_kh_curl_easy_setopt_impl	unreviewed		
+_kCFTypeArrayCallBacks	unreviewed
+_kdebug_is_enabled	soft-stub	always off
+_kdebug_trace	soft-stub	soft success
+_kdebug_trace_string	soft-stub	Soft: accept and return 0 no kernel trace facility under kh
+_kevent	unreviewed
+_kh_bottle_mark	unreviewed
+_kh_bsd_hypercall	unreviewed
+_kh_curl_easy_getinfo_impl	unreviewed
+_kh_curl_easy_setopt_impl	unreviewed
 _kh_env_adopt	real	Loader hook, not a macOS symbol: makes `environ` the stack envp before constructors	kh run /usr/bin/env (see FINDINGS: guest environment)
-_kh_fcntl_impl	unreviewed		
-_kh_heap_stats_dump	unreviewed		
-_kh_heap_stats_enable	unreviewed		
-_kh_ioctl_impl	unreviewed		
-_kh_missing_symbol	hard-stub	guest abort with symbol name	
-_kh_missing_symbol_named	hard-stub	guest abort with symbol name	
-_kh_open_impl	unreviewed		
-_kh_openat_impl	unreviewed		
-_kh_pthread_start	unreviewed		
-_kh_stream_write	soft-stub	kh-internal: buffered write used by the printf family (not a Darwin symbol)	
-_kh_tlv_bootstrap_impl	unreviewed		
+_kh_fcntl_impl	unreviewed
+_kh_heap_stats_dump	unreviewed
+_kh_heap_stats_enable	unreviewed
+_kh_ioctl_impl	unreviewed
+_kh_missing_symbol	hard-stub	guest abort with symbol name
+_kh_missing_symbol_named	hard-stub	guest abort with symbol name
+_kh_open_impl	unreviewed
+_kh_openat_impl	unreviewed
+_kh_pthread_start	unreviewed
+_kh_stream_write	soft-stub	kh-internal: buffered write used by the printf family (not a Darwin symbol)
+_kh_tlv_bootstrap_impl	unreviewed
 _kill	partial	man:kill(2); oracle:signals, oracle:sigmisc. Targets: self, own children, own process group (others EPERM, missing pids ESRCH, signal 0 checks any pid); sandbox policy, not a macOS rule	oracle:signals; oracle:sigmisc
 _killpg	real	man:killpg(3). pgrp 0 is the caller's group; oracle:sigmisc	oracle:sigmisc
-_kqueue	unreviewed		
+_kqueue	unreviewed
 _lchown	real	oracle:fsops. Own uid/gid; changing to another owner is not probed	oracle:fsops
-_lcong48	partial	Sets multiplier, addend and state; not probed	
+_lcong48	partial	Sets multiplier, addend and state; not probed
 _link	real	oracle:fsops. Errno per failure kind (EEXIST, EPERM for a directory); link count	oracle:fsops
 _linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
-_listen	unreviewed		
-_listxattr	soft-stub	empty list	
+_listen	unreviewed
+_listxattr	soft-stub	empty list
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
 _localtime	real	oracle:datetime. Zone from TZ (zoneinfo name or POSIX rule) or /etc/localtime	oracle:datetime
 _localtime_r	real	oracle:datetime	oracle:datetime
-_log10	unreviewed		
-_log2	unreviewed		
+_log10	unreviewed
+_log2	unreviewed
 _login_tty	real	man:login_tty(3); oracle:tty	oracle:tty
 _longjmp	real	man:longjmp(3); oracle:tty. Restores that mask; a value of 0 becomes 1	oracle:tty
 _lrand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
@@ -682,33 +682,33 @@ _lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct la
 _lutimes	real	oracle:fsops. Sets times on the link itself	oracle:fsops
 _mach_absolute_time	real	oracle:datetime	oracle:datetime
 _mach_continuous_time	real	oracle:datetime	oracle:datetime
-_mach_host_self	soft-stub	mach_host_self → soft port 1	
-_mach_task_self	unreviewed		
-_mach_task_self_	unreviewed		
+_mach_host_self	soft-stub	mach_host_self → soft port 1
+_mach_task_self	unreviewed
+_mach_task_self_	unreviewed
 _mach_timebase_info	real	oracle:datetime	oracle:datetime
-_makecontext	soft-stub	C makecontext → no-op	
+_makecontext	soft-stub	C makecontext → no-op
 _malloc	real	oracle:memenv. Non-NULL and distinct for size 0, 16-byte alignment, ENOMEM for huge sizes, 64 MiB blocks, 2000-block stress	oracle:memenv
 _malloc_size	real	oracle:memenv. At least the requested size, 0 for NULL and foreign pointers	oracle:memenv
-_malloc_type_aligned_alloc	unreviewed		
-_malloc_type_calloc	unreviewed		
-_malloc_type_free	unreviewed		
-_malloc_type_malloc	unreviewed		
-_malloc_type_posix_memalign	unreviewed		
-_malloc_type_realloc	unreviewed		
-_malloc_type_valloc	unreviewed		
-_malloc_type_zone_calloc	unreviewed		
-_malloc_type_zone_free	unreviewed		
-_malloc_type_zone_malloc	unreviewed		
-_malloc_type_zone_memalign	unreviewed		
-_malloc_type_zone_realloc	unreviewed		
-_malloc_type_zone_valloc	unreviewed		
+_malloc_type_aligned_alloc	unreviewed
+_malloc_type_calloc	unreviewed
+_malloc_type_free	unreviewed
+_malloc_type_malloc	unreviewed
+_malloc_type_posix_memalign	unreviewed
+_malloc_type_realloc	unreviewed
+_malloc_type_valloc	unreviewed
+_malloc_type_zone_calloc	unreviewed
+_malloc_type_zone_free	unreviewed
+_malloc_type_zone_malloc	unreviewed
+_malloc_type_zone_memalign	unreviewed
+_malloc_type_zone_realloc	unreviewed
+_malloc_type_zone_valloc	unreviewed
 _mblen	real	man:mblen(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
-_mbrlen	unreviewed		
+_mbrlen	unreviewed
 _mbrtowc	real	man:mbrtowc(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
-_mbsinit	unreviewed		
-_mbsrtowcs	unreviewed		
+_mbsinit	unreviewed
+_mbsrtowcs	unreviewed
 _mbstowcs	real	man:mbstowcs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); wcrtomb on Shift-JIS differs for negative wchar_t garbage; oracle:mbcs	oracle:wide
-_mbtowc	unreviewed		
+_mbtowc	unreviewed
 _memchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _memcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
 _memcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
@@ -727,58 +727,58 @@ _mkpath_np	real	oracle:paths	oracle:paths
 _mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
 _mktemp	real	man:mktemp(3); oracle:errmsg. Replaces trailing X, name must not exist	oracle:errmsg
 _mktime	real	oracle:datetime. Out of range fields normalize; skipped and repeated local times; EOVERFLOW	oracle:datetime
-_mlock	soft-stub	soft success; pages stay resident on host	
-_mmap	unreviewed		
-_modf	unreviewed		
-_mprotect	unreviewed		
+_mlock	soft-stub	soft success; pages stay resident on host
+_mmap	unreviewed
+_modf	unreviewed
+_mprotect	unreviewed
 _mrand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
-_munmap	unreviewed		
+_munmap	unreviewed
 _nanosleep	real	oracle:memenv. Sleeps at least the requested time, EINVAL for bad nanoseconds	oracle:memenv
 _nextwctype	partial	man:nextwctype(3); oracle:ctype. Walks the per-locale membership recorded from macOS (not always the iswctype set); differs only when started from a non-member inside the EUC-JP 3-byte block	oracle:ctype
 _nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
 _nl_langinfo_l	partial	nl_langinfo on the current locale: the locale_t argument is ignored	oracle:localedata
-_notify_cancel	soft-stub	Darwin notify_cancel → 0	
-_notify_register_file_descriptor	unreviewed		
+_notify_cancel	soft-stub	Darwin notify_cancel → 0
+_notify_register_file_descriptor	unreviewed
 _nrand48	real	oracle:memenv. Caller state words	oracle:memenv
-_objc_autorelease	soft-stub	objc_autorelease — soft: identity no pool	
-_objc_autoreleasePoolPop	unreviewed		
-_objc_autoreleasePoolPush	unreviewed		
-_objc_autoreleaseReturnValue	soft-stub	objc_autoreleaseReturnValue — soft: identity	
-_objc_getClass	soft-stub	objc_getClass — soft: null no class registry	
-_objc_msgSend	soft-stub	objc_msgSend — soft: return nil. Real selector dispatch is out of scope; modern ld early paths that only need 	
-_objc_msgSendSuper2	soft-stub	objc_msgSendSuper2 — soft nil	
-_objc_opt_class	soft-stub	objc_opt_class — soft: return receiver treat as Class or null	
-_objc_opt_isKindOfClass	soft-stub	objc_opt_isKindOfClass — soft: always false 0	
-_objc_opt_respondsToSelector	soft-stub	objc_opt_respondsToSelector — soft: always false	
-_objc_release	soft-stub	objc_release — soft no-op	
-_objc_retain	soft-stub	objc_retain — soft: return the same pointer	
-_objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration	
-_objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
-_objc_storeStrong	unreviewed		
+_objc_autorelease	soft-stub	objc_autorelease — soft: identity no pool
+_objc_autoreleasePoolPop	unreviewed
+_objc_autoreleasePoolPush	unreviewed
+_objc_autoreleaseReturnValue	soft-stub	objc_autoreleaseReturnValue — soft: identity
+_objc_getClass	soft-stub	objc_getClass — soft: null no class registry
+_objc_msgSend	soft-stub	objc_msgSend — soft: return nil. Real selector dispatch is out of scope; modern ld early paths that only need
+_objc_msgSendSuper2	soft-stub	objc_msgSendSuper2 — soft nil
+_objc_opt_class	soft-stub	objc_opt_class — soft: return receiver treat as Class or null
+_objc_opt_isKindOfClass	soft-stub	objc_opt_isKindOfClass — soft: always false 0
+_objc_opt_respondsToSelector	soft-stub	objc_opt_respondsToSelector — soft: always false
+_objc_release	soft-stub	objc_release — soft no-op
+_objc_retain	soft-stub	objc_retain — soft: return the same pointer
+_objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object no pool registration
+_objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity
+_objc_storeStrong	unreviewed
 _open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; the lowest free descriptor number is returned	oracle:fsat
 _openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
 _opendir	real	oracle:fdio. ENOENT, ENOTDIR (file or symlink to file), symlink to directory, directories of 700 entries	oracle:fdio
 _openpty	real	man:openpty(3); oracle:tty. Master/slave pair with termios/winsize; slave path is the host /dev/pts/N	oracle:tty
-_optarg	unreviewed		
-_opterr	unreviewed		
-_optind	unreviewed		
-_optopt	unreviewed		
-_optreset	unreviewed		
-_os_lock_lock	soft-stub	os_lock_lock — soft no-op single-threaded linker path	
-_os_lock_unlock	soft-stub	os_lock_unlock — soft no-op	
-_os_log_create	unreviewed		
-_os_signpost_enabled	soft-stub	os_signpost_enabled → false	
-_os_signpost_id_make_with_pointer	unreviewed		
-_os_unfair_lock_lock	unreviewed		
-_os_unfair_lock_lock_with_options	unreviewed		
-_os_unfair_lock_trylock	unreviewed		
-_os_unfair_lock_unlock	unreviewed		
+_optarg	unreviewed
+_opterr	unreviewed
+_optind	unreviewed
+_optopt	unreviewed
+_optreset	unreviewed
+_os_lock_lock	soft-stub	os_lock_lock — soft no-op single-threaded linker path
+_os_lock_unlock	soft-stub	os_lock_unlock — soft no-op
+_os_log_create	unreviewed
+_os_signpost_enabled	soft-stub	os_signpost_enabled → false
+_os_signpost_id_make_with_pointer	unreviewed
+_os_unfair_lock_lock	unreviewed
+_os_unfair_lock_lock_with_options	unreviewed
+_os_unfair_lock_trylock	unreviewed
+_os_unfair_lock_unlock	unreviewed
 _pathconf	real	oracle:procid. per-name table, fifo exceptions, ENOENT/EFAULT	oracle:procid
 _pause	real	man:pause(3). Suspends with the current mask; oracle:sigmisc	oracle:sigmisc
-_perror	unreviewed		
+_perror	unreviewed
 _pipe	real	oracle:fdio. Both ends, EOF, EPIPE, non-blocking EAGAIN, ESPIPE on seek/pread, capacity at least 4096	oracle:fdio
 _poll	real	man:poll(2); oracle:tty. POLLNVAL for closed descriptors, negative ones ignored, hung-up readers also POLLIN, entries without events never report, EINVAL above 10240 entries	oracle:tty
-_posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4	
+_posix_madvise	soft-stub	soft success. Observed: Apple libtapi G4
 _posix_memalign	real	oracle:memenv. Alignments 16..65536, EINVAL for non powers of two and below pointer size, ENOMEM, size 0	oracle:memenv
 _posix_openpt	real	man:posix_openpt(3); oracle:tty	oracle:tty
 _posix_spawn	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. SETEXEC runs the new image as a child and ends like it (same exit code / fatal signal; the pid differs from a real exec). START_SUSPENDED stops the nested kh before the guest runs (non-Mach-O targets ignore it). SETSCHEDPARAM/SETSCHEDULER return EINVAL (not declared in the macOS SDK). dup2(fd,fd) is unverified	oracle:spawn; oracle:spawnflags
@@ -797,60 +797,60 @@ _posix_spawnattr_setsigmask	real	man:posix_spawn(2); header:spawn.h; oracle:spaw
 _posix_spawnp	partial	man:posix_spawn(2); header:spawn.h; oracle:spawn. File actions on any fd (guest fd table simulated), CLOEXEC_DEFAULT, inheritance of non-CLOEXEC fds. SETEXEC runs the new image as a child and ends like it (same exit code / fatal signal; the pid differs from a real exec). START_SUSPENDED stops the nested kh before the guest runs (non-Mach-O targets ignore it). SETSCHEDPARAM/SETSCHEDULER return EINVAL (not declared in the macOS SDK). dup2(fd,fd) is unverified	oracle:spawn; oracle:spawnflags
 _pread	real	oracle:fdio. Offset independent of the descriptor position, EOF, EINVAL for a negative offset, ESPIPE on pipes, EBADF for write-only	oracle:fdio
 _printf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_proc_name	unreviewed		
-_proc_pidinfo	unreviewed		
-_proc_pidpath	unreviewed		
+_proc_name	unreviewed
+_proc_pidinfo	unreviewed
+_proc_pidpath	unreviewed
 _psignal	real	man:psignal(3). Writes to stderr; oracle:sigmisc	oracle:sigmisc
 _pthread_atfork	real	man:pthread_atfork(3); oracle:tty. Up to 32 registrations	oracle:tty
-_pthread_attr_destroy	soft-stub	trivial body const	
-_pthread_attr_init	soft-stub	trivial body const	
-_pthread_attr_setdetachstate	soft-stub	trivial body const	
-_pthread_attr_setstacksize	soft-stub	pthread_attr_setstacksize soft success	
-_pthread_cond_broadcast	unreviewed		
-_pthread_cond_destroy	unreviewed		
-_pthread_cond_init	unreviewed		
-_pthread_cond_signal	unreviewed		
-_pthread_cond_timedwait	unreviewed		
-_pthread_cond_timedwait_relative_np	unreviewed		
-_pthread_cond_wait	unreviewed		
-_pthread_create	unreviewed		
-_pthread_detach	unreviewed		
-_pthread_equal	unreviewed		
+_pthread_attr_destroy	soft-stub	trivial body const
+_pthread_attr_init	soft-stub	trivial body const
+_pthread_attr_setdetachstate	soft-stub	trivial body const
+_pthread_attr_setstacksize	soft-stub	pthread_attr_setstacksize soft success
+_pthread_cond_broadcast	unreviewed
+_pthread_cond_destroy	unreviewed
+_pthread_cond_init	unreviewed
+_pthread_cond_signal	unreviewed
+_pthread_cond_timedwait	unreviewed
+_pthread_cond_timedwait_relative_np	unreviewed
+_pthread_cond_wait	unreviewed
+_pthread_create	unreviewed
+_pthread_detach	unreviewed
+_pthread_equal	unreviewed
 _pthread_exit	real	man:pthread_exit(3); oracle:tlv. Ends only the calling thread (result reaches pthread_join); main thread: exit(0) after destructors	oracle:tlv
-_pthread_get_stackaddr_np	unreviewed		
-_pthread_get_stacksize_np	unreviewed		
+_pthread_get_stackaddr_np	unreviewed
+_pthread_get_stacksize_np	unreviewed
 _pthread_getspecific	real	man:pthread_getspecific(3); oracle:tmpkey. Per-thread values; NULL for invalid or deleted keys	oracle:tmpkey
-_pthread_join	unreviewed		
+_pthread_join	unreviewed
 _pthread_key_create	real	man:pthread_key_create(3); oracle:tmpkey,tlv. Keys 258..767 (510), lowest free number first, EAGAIN when full; destructors at thread exit (4 rounds)	oracle:tmpkey,tlv
 _pthread_key_delete	real	man:pthread_key_delete(3); oracle:tmpkey. EINVAL for unknown or already deleted keys; destructors are not run; reused numbers start at NULL in every thread	oracle:tmpkey
 _pthread_kill	real	man:pthread_kill(3); oracle:sigfault, oracle:sigmisc. Any thread of the process (tgkill); the handler runs on the target, a signal blocked there stays pending until unblocked; ESRCH for a thread that is gone	oracle:sigmisc
-_pthread_mutex_destroy	unreviewed		
-_pthread_mutex_init	unreviewed		
-_pthread_mutex_lock	unreviewed		
-_pthread_mutex_trylock	unreviewed		
-_pthread_mutex_unlock	unreviewed		
-_pthread_mutexattr_destroy	unreviewed		
-_pthread_mutexattr_init	unreviewed		
-_pthread_mutexattr_settype	unreviewed		
-_pthread_once	unreviewed		
-_pthread_rwlock_destroy	unreviewed		
-_pthread_rwlock_init	unreviewed		
-_pthread_rwlock_rdlock	unreviewed		
-_pthread_rwlock_unlock	unreviewed		
-_pthread_rwlock_wrlock	unreviewed		
-_pthread_self	unreviewed		
-_pthread_setcancelstate	unreviewed		
-_pthread_setcanceltype	unreviewed		
-_pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only	
+_pthread_mutex_destroy	unreviewed
+_pthread_mutex_init	unreviewed
+_pthread_mutex_lock	unreviewed
+_pthread_mutex_trylock	unreviewed
+_pthread_mutex_unlock	unreviewed
+_pthread_mutexattr_destroy	unreviewed
+_pthread_mutexattr_init	unreviewed
+_pthread_mutexattr_settype	unreviewed
+_pthread_once	unreviewed
+_pthread_rwlock_destroy	unreviewed
+_pthread_rwlock_init	unreviewed
+_pthread_rwlock_rdlock	unreviewed
+_pthread_rwlock_unlock	unreviewed
+_pthread_rwlock_wrlock	unreviewed
+_pthread_self	unreviewed
+_pthread_setcancelstate	unreviewed
+_pthread_setcanceltype	unreviewed
+_pthread_setname_np	soft-stub	Darwin pthread_setname_np current thread only
 _pthread_setspecific	real	man:pthread_setspecific(3); oracle:tmpkey. EINVAL for unknown or deleted keys	oracle:tmpkey
 _pthread_sigmask	real	man:pthread_sigmask(3); oracle:sigmisc. Returns the error number and leaves errno alone	oracle:sigmisc
-_pthread_threadid_np	unreviewed		
+_pthread_threadid_np	unreviewed
 _ptsname	real	man:ptsname(3); oracle:tty. Static buffer; ENOTTY for non-masters	oracle:tty
 _putc	real	oracle:stdioalias, oracle:stdiobuf. function form; EBADF on a read-only stream	oracle:stdioalias
 _putchar	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _putenv	real	oracle:memenv. The string itself becomes the entry (not copied, not modified), replaces by name, EINVAL without =	oracle:memenv
 _puts	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_putwc	unreviewed		
+_putwc	unreviewed
 _putwchar	real	oracle:stdioalias, oracle:stdiobuf. encodes through LC_CTYPE; EILSEQ without error flag	oracle:stdioalias
 _pwrite	real	oracle:fdio. Does not move the offset, extends the file, EINVAL for a negative offset, EBADF for read-only	oracle:fdio
 _qsort	real	oracle:paths	oracle:paths
@@ -861,8 +861,8 @@ _rand	real	oracle:memenv. Darwin sequence (Park-Miller): default seed, srand(0),
 _random	real	oracle:memenv. Additive feedback sequence as on macOS for several seeds, including 0	oracle:memenv
 _read	real	oracle:fdio. Short reads, EOF, EBADF, EISDIR for a directory, /dev/null and /dev/zero	oracle:fdio
 _readdir	real	oracle:fdio. Names, d_type, d_namlen, d_reclen alignment, inode set, rewind/seek, entries removed during the scan; d_seekoff is always 0	oracle:fdio
-_readdir_r	unreviewed		
-_readline	unreviewed		
+_readdir_r	unreviewed
+_readline	unreviewed
 _readlink	real	oracle:fsops. Errno per failure kind; truncation without NUL; zero-length buffer returns 0	oracle:fsops
 _readlinkat	real	oracle:fsat. dirfd form, EINVAL for a non-link, ENOENT, EBADF	oracle:fsat
 _readv	real	oracle:fdio. Gather, non-positive count EINVAL, EBADF	oracle:fdio
@@ -870,42 +870,42 @@ _realloc	real	oracle:memenv. NULL pointer allocates, grow/shrink keep data, a fa
 _reallocf	real	oracle:memenv. Like realloc; frees the block when it fails	oracle:memenv
 _realpath	real	oracle:fsat. Resolves symlinks, . and .. component by component; ENOENT, ENOTDIR, ELOOP, EINVAL for NULL, empty path ENOENT; NULL buffer allocates	oracle:fsat
 _realpath$DARWIN_EXTSN	real	oracle:fsat. Same as realpath	oracle:fsat
-_recv	unreviewed		
-_recvfrom	unreviewed		
-_recvmsg	unreviewed		
+_recv	unreviewed
+_recvfrom	unreviewed
+_recvmsg	unreviewed
 _regcomp	real	oracle:match	oracle:match
 _regerror	real	oracle:match	oracle:match
 _regexec	real	oracle:match	oracle:match
 _regfree	real	oracle:match	oracle:match
 _remove	real	oracle:fsops. unlink, falling back to rmdir for a directory; non-empty directory gives ENOTEMPTY	oracle:fsops
-_removexattr	soft-stub	ENOATTR	
+_removexattr	soft-stub	ENOATTR
 _rename	real	oracle:fsops. Errno per failure kind (EISDIR, ENOTDIR, ENOTEMPTY, EINVAL into itself); replaces the target	oracle:fsops
 _renameat	real	oracle:fsat. Cross-directory, ENOENT, EBADF, ENOTDIR	oracle:fsat
 _rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _rewinddir	real	oracle:fdio. Restarts the scan	oracle:fdio
 _rindex	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_rl_readline_name	unreviewed		
+_rl_readline_name	unreviewed
 _rmdir	real	oracle:fsops. Errno per failure kind (ENOTEMPTY, ENOTDIR, EINVAL for .), trailing slash	oracle:fsops
-_rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
+_rust_eh_personality	unreviewed	tanding against libcore; we never unwind
 _scandir	real	oracle:fdio. With alphasort and a select callback	oracle:fdio
-_sched_yield	unreviewed		
+_sched_yield	unreviewed
 _seed48	real	oracle:memenv. Returns the previous state; new state sets the sequence	oracle:memenv
 _seekdir	real	oracle:fdio. Restores a position from telldir	oracle:fdio
-_sel_registerName	unreviewed		
+_sel_registerName	unreviewed
 _select	real	man:select(2); oracle:tty. Timeout left untouched, EINVAL for bad nfds/timeval, descriptors that are not open are ignored	oracle:tty
 _select$DARWIN_EXTSN	real	man:select(2); oracle:tty. nfds above FD_SETSIZE	oracle:tty
-_semaphore_create	unreviewed		
-_semaphore_destroy	unreviewed		
-_semaphore_signal	unreviewed		
-_semaphore_signal_all	unreviewed		
-_semaphore_timedwait	unreviewed		
-_semaphore_wait	unreviewed		
-_send	unreviewed		
-_sendmsg	unreviewed		
-_sendto	unreviewed		
+_semaphore_create	unreviewed
+_semaphore_destroy	unreviewed
+_semaphore_signal	unreviewed
+_semaphore_signal_all	unreviewed
+_semaphore_timedwait	unreviewed
+_semaphore_wait	unreviewed
+_send	unreviewed
+_sendmsg	unreviewed
+_sendto	unreviewed
 _setbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setbuffer	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_setcontext	unreviewed		
+_setcontext	unreviewed
 _setenv	real	oracle:memenv. Overwrite flag, empty value, EINVAL for empty names and names with =, unbounded count and value length	oracle:memenv
 _setitimer	real	man:setitimer(2); oracle:sigrestart. Real ITIMER_REAL/VIRTUAL/PROF on the host (SIGALRM/SIGVTALRM/SIGPROF)	oracle:sigrestart
 _setjmp	real	man:setjmp(3); oracle:tty. Saves the signal mask, as on Darwin	oracle:tty
@@ -913,25 +913,25 @@ _setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K fi
 _setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (every charset macOS lists), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
 _setmode	real	oracle:paths	oracle:paths
 _setpgid	real	oracle:procid. process groups, EINVAL/ESRCH/EPERM	oracle:procid
-_setpriority	soft-stub	soft success	
+_setpriority	soft-stub	soft success
 _setprogname	real	oracle:procid. stores the basename	oracle:procid
 _setpwent	real	oracle:procid. rewinds	oracle:procid
 _setrlimit	real	oracle:procid. lowering free, raising the hard limit EPERM; NOFILE limits descriptor numbers (dup2 EBADF, F_DUPFD EINVAL); not applied to other resources and reset by exec	oracle:procid
 _setsid	real	oracle:procid. new session, EPERM when already a leader	oracle:procid
-_setsockopt	unreviewed		
-_setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database	
+_setsockopt	unreviewed
+_setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database
 _setvbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_setxattr	soft-stub	soft success	
-_shutdown	unreviewed		
-_si_destination_compare	unreviewed		
+_setxattr	soft-stub	soft success
+_shutdown	unreviewed
+_si_destination_compare	unreviewed
 _sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals, oracle:sigmisc. All catchable signals incl. SEGV/BUS/ILL/FPE (si_code translated), SA_ONSTACK, SA_RESTART, SA_NODEFER, SA_RESETHAND, handler masks; readback matches (no SA_RESETHAND, NOCLDSTOP only for SIGCHLD). Gaps: a fault signal is not blocked inside its own handler; ucontext has no NEON state	oracle:sigmisc
-_sigaddset	unreviewed		
+_sigaddset	unreviewed
 _sigaltstack	real	man:sigaltstack(2); oracle:sigfault. Per-thread stack in the guest TLS block; ENOMEM/EINVAL/EPERM as on Darwin; SS_ONSTACK reported inside a handler	oracle:sigfault
-_sigdelset	unreviewed		
-_sigemptyset	unreviewed		
-_sigfillset	unreviewed		
+_sigdelset	unreviewed
+_sigemptyset	unreviewed
+_sigfillset	unreviewed
 _siginterrupt	real	man:siginterrupt(3). Toggles SA_RESTART; oracle:sigmisc	oracle:sigmisc
-_sigismember	unreviewed		
+_sigismember	unreviewed
 _siglongjmp	real	man:siglongjmp(3); oracle:sigfault. Restores the mask, also out of fault handlers and alternate stacks	oracle:sigfault
 _signal	real	man:signal(3); oracle:signals, oracle:sigmisc. Via sigaction; SA_RESTART like BSD; SIGKILL/SIGSTOP/bad numbers give SIG_ERR/EINVAL	oracle:sigmisc
 _sigpending	real	man:sigpending(2); oracle:sigmisc	oracle:sigmisc
@@ -941,8 +941,8 @@ _sigsuspend	real	man:sigsuspend(2). Always -1/EINTR; a pending signal returns at
 _sigwait	real	man:sigwait(3). Returns 0 or an error number; oracle:sigmisc	oracle:sigmisc
 _sleep	real	man:sleep(3); oracle:sigrestart. Really sleeps; returns the remaining seconds rounded up after a handler	oracle:sigrestart
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_socket	unreviewed		
-_socketpair	unreviewed		
+_socket	unreviewed
+_socketpair	unreviewed
 _sprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _srand	real	oracle:memenv. Seed handling matches macOS for 0, 1, 2^31-1, 2^31, 2^32-1	oracle:memenv
 _srand48	real	oracle:memenv. Sequence as on macOS, negative seeds	oracle:memenv
@@ -962,7 +962,7 @@ _strcoll	real	oracle:strmem. Return values, truncation, padding and empty/edge i
 _strcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strcspn	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strdup	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_strerror	real	man:strerror(3); oracle:errmsg. Full Darwin table 0..107 recorded on macOS; "Unknown error: N" otherwise	oracle:errmsg
+_strerror	real	man:strerror(3); oracle:errmsg. Full Darwin table 0..107 recorded on macOS; 'Unknown error: N' otherwise	oracle:errmsg
 _strerror_r	real	man:strerror_r(3); oracle:errmsg. Same table; ERANGE for a short buffer, EINVAL for unknown numbers	oracle:errmsg
 _strftime	real	oracle:datetime. All conversions, padding flags, E/O, LC_TIME layouts	oracle:datetime
 _strlcat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
@@ -980,7 +980,7 @@ _strpbrk	real	oracle:strmem. Return values, truncation, padding and empty/edge i
 _strptime	real	oracle:datetime. Field ranges, %z/%Z conversion, derived weekday and year day	oracle:datetime
 _strrchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strsep	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_strsignal	real	man:strsignal(3). Darwin texts include the number ("Hangup: 1"); "Unknown signal: N" otherwise; oracle:sigmisc	oracle:sigmisc
+_strsignal	real	man:strsignal(3). Darwin texts include the number ('Hangup: 1'); 'Unknown signal: N' otherwise; oracle:sigmisc	oracle:sigmisc
 _strspn	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strstr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strtod	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
@@ -1013,19 +1013,19 @@ _tcsendbreak	real	man:tcsendbreak(3); oracle:tty. About 0.4 s break	oracle:tty
 _tcsetattr	real	man:tcsetattr(3); oracle:tty. TCSANOW/DRAIN/FLUSH (+TCSASOFT), EINVAL for other actions; a Linux pty keeps CS8 and no parity	oracle:tty
 _tcsetpgrp	real	man:tcsetpgrp(3); oracle:tty. EINVAL for a group that does not exist	oracle:tty
 _telldir	real	oracle:fdio. Position usable with seekdir	oracle:fdio
-_tempnam	real	man:tempnam(3); oracle:tmpkey,errmsg. dir if a writable directory, else /var/tmp, else /tmp ($TMPDIR is ignored); null prefix is "tmp."	oracle:tmpkey,errmsg
-_tgetent	unreviewed		
-_tgetflag	unreviewed		
-_tgetnum	unreviewed		
-_tgetstr	unreviewed		
-_tgoto	unreviewed		
+_tempnam	real	man:tempnam(3); oracle:tmpkey,errmsg. dir if a writable directory, else /var/tmp, else /tmp ($TMPDIR is ignored); null prefix is 'tmp.'	oracle:tmpkey,errmsg
+_tgetent	unreviewed
+_tgetflag	unreviewed
+_tgetnum	unreviewed
+_tgetstr	unreviewed
+_tgoto	unreviewed
 _time	real	oracle:datetime	oracle:datetime
 _timegm	real	oracle:datetime	oracle:datetime
 _timelocal	real	oracle:datetime	oracle:datetime
 _times	real	oracle:procid. ticks of 1/100 s from getrusage, monotonic return	oracle:procid
 _timespec_get	real	oracle:datetime	oracle:datetime
 _timezone	real	oracle:datetime	oracle:datetime
-_tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen "w+"	oracle:errmsg
+_tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen 'w+'	oracle:errmsg
 _tmpnam	real	man:tmpnam(3); oracle:tmpkey,errmsg. /var/tmp/tmp.<n>.XXXXXX with a per-process counter; static buffer when null	oracle:tmpkey,errmsg
 _toascii	real	man:toascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _tolower	real	man:tolower(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
@@ -1033,7 +1033,7 @@ _toupper	real	man:toupper(3); oracle:ctype. Reads the wide-character tables of t
 _towctrans	real	man:towctrans(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _towlower	real	man:towlower(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _towupper	real	man:towupper(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
-_tputs	unreviewed		
+_tputs	unreviewed
 _truncate	real	oracle:fsops. Grow zero-fills, shrink keeps data; EISDIR, EINVAL for a negative length; follows symlinks	oracle:fsops
 _ttyname	real	oracle:procid. EBADF/ENOTTY; a tty is always named /dev/tty	oracle:procid
 _ttyname_r	real	oracle:procid. returns the error number	oracle:procid
@@ -1041,22 +1041,22 @@ _tzname	real	oracle:datetime	oracle:datetime
 _tzset	real	oracle:datetime. Reloads when TZ changes; unknown zones are UTC	oracle:datetime
 _umask	real	oracle:fsops. Previous mask returned (low 12 bits kept as on macOS), applies to mkdir/open/mkfifo, not to chmod	oracle:fsops
 _uname	real	oracle:procid. Darwin / arm64 / 24.0.0 strings	oracle:procid
-_uncompress	unreviewed		
+_uncompress	unreviewed
 _ungetc	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_ungetwc	unreviewed		
+_ungetwc	unreviewed
 _unlink	real	oracle:fsops. Errno per failure kind; a directory gives EPERM as on macOS; open descriptors stay usable	oracle:fsops
 _unlinkat	real	oracle:fsat. AT_REMOVEDIR, EPERM for a directory without it, ENOTDIR, ENOTEMPTY, EBADF	oracle:fsat
 _unlockpt	real	man:unlockpt(3); oracle:tty	oracle:tty
 _unsetenv	real	oracle:memenv. Removes the variable, EINVAL for empty names and names with =	oracle:memenv
-_uselocale	soft-stub	no thread locales; return null	
+_uselocale	soft-stub	no thread locales; return null
 _user_from_uid	real	oracle:lsfmt. Name from the passwd database, else the number	oracle:lsfmt
 _usleep	real	oracle:memenv. Returns 0	oracle:memenv
 _utime	real	oracle:fsat. struct utimbuf and NULL, ENOENT, ENOTDIR	oracle:fsat
 _utimensat	real	oracle:fsops. AT_FDCWD and dirfd forms, nanoseconds, AT_SYMLINK_NOFOLLOW, EBADF; unknown flag bits are ignored, out-of-range nanoseconds are not claimed	oracle:fsops
 _utimes	real	oracle:fsops. Microsecond precision applied to the file, NULL means now, ENOENT, ENOTDIR	oracle:fsops
-_uuid_generate_random	unreviewed		
-_uuid_unparse	unreviewed		
-_uuid_unparse_upper	unreviewed		
+_uuid_generate_random	unreviewed
+_uuid_unparse	unreviewed
+_uuid_unparse_upper	unreviewed
 _valloc	real	oracle:memenv. Page-aligned	oracle:memenv
 _vasprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _verr	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
@@ -1064,11 +1064,11 @@ _verrc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the
 _verrx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _vfork	real	man:vfork(2); oracle:tty. Runs as fork	oracle:tty
 _vfprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_vm_allocate	unreviewed		
-_vm_deallocate	unreviewed		
-_vm_page_mask	unreviewed		
-_vm_page_size	unreviewed		
-_vm_remap	unreviewed		
+_vm_allocate	unreviewed
+_vm_deallocate	unreviewed
+_vm_page_mask	unreviewed
+_vm_page_size	unreviewed
+_vm_remap	unreviewed
 _vprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsnprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -1084,54 +1084,54 @@ _warn	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the 
 _warnc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _warnx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _wcrtomb	real	man:wcrtomb(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); oracle:mbcs	oracle:wide
-_wcscat	unreviewed		
-_wcschr	unreviewed		
-_wcscmp	unreviewed		
-_wcscoll	unreviewed		
-_wcscpy	unreviewed		
+_wcscat	unreviewed
+_wcschr	unreviewed
+_wcscmp	unreviewed
+_wcscoll	unreviewed
+_wcscpy	unreviewed
 _wcsftime	real	oracle:datetime	oracle:datetime
-_wcslen	unreviewed		
-_wcsncmp	unreviewed		
-_wcsncpy	unreviewed		
-_wcsrchr	unreviewed		
-_wcsstr	unreviewed		
+_wcslen	unreviewed
+_wcsncmp	unreviewed
+_wcsncpy	unreviewed
+_wcsrchr	unreviewed
+_wcsstr	unreviewed
 _wcstombs	real	man:wcstombs(3); oracle:wide. Follows LC_CTYPE for every charset macOS lists locales for (UTF-8, US-ASCII, single-byte, EUC-JP/KR/CN, Big5, GBK, GB18030, SJIS); oracle:mbcs	oracle:wide
-_wcswidth	unreviewed		
-_wctob	unreviewed		
-_wctomb	unreviewed		
+_wcswidth	unreviewed
+_wctob	unreviewed
+_wctomb	unreviewed
 _wctrans	real	man:wctrans(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _wctype	real	man:wctype(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 _wcwidth	real	man:wcwidth(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
-_wmemchr	unreviewed		
-_wmemcmp	unreviewed		
-_wmemcpy	unreviewed		
-_wmemmove	unreviewed		
+_wmemchr	unreviewed
+_wmemcmp	unreviewed
+_wmemcpy	unreviewed
+_wmemmove	unreviewed
 _write	real	oracle:fdio. Extends files, EBADF on read-only descriptors, EPIPE, /dev/null	oracle:fdio
 _writev	real	oracle:fdio. Scatter, non-positive count EINVAL, EBADF	oracle:fdio
-_xar_add_frombuffer	unreviewed		
-_xar_close	soft-stub	trivial body macro-stub	
-_xar_extract_tobuffersz	unreviewed		
-_xar_file_first	soft-stub	trivial body macro-stub	
-_xar_file_next	soft-stub	trivial body macro-stub	
-_xar_iter_free	soft-stub	trivial body macro-stub	
-_xar_iter_new	soft-stub	trivial body macro-stub	
-_xar_open	soft-stub	trivial body macro-stub	
-_xar_opt_set	soft-stub	trivial body macro-stub	
-_xar_prop_create	soft-stub	trivial body macro-stub	
-_xar_prop_first	soft-stub	trivial body macro-stub	
-_xar_prop_get	soft-stub	trivial body macro-stub	
-_xar_prop_next	soft-stub	trivial body macro-stub	
-_xar_prop_set	soft-stub	trivial body macro-stub	
-_xar_prop_unset	soft-stub	trivial body macro-stub	
-_xar_subdoc_first	soft-stub	trivial body macro-stub	
-_xar_subdoc_name	soft-stub	xar_subdoc_name → null	
-_xar_subdoc_new	soft-stub	trivial body macro-stub	
-_xar_subdoc_next	soft-stub	trivial body macro-stub	
-_xcselect_host_sdk_path	unreviewed		
-_xcselect_invoke_xcrun	unreviewed		
-_xpc_dictionary_create	soft-stub	trivial body macro-stub	
-_xpc_dictionary_set_bool	soft-stub	xpc_dictionary_set_bool — soft no-op	
-_xpc_dictionary_set_int64	soft-stub	xpc_dictionary_set_int64 — soft no-op	
-_xpc_dictionary_set_string	soft-stub	xpc_dictionary_set_string — soft no-op	
-_zError	unreviewed		
-_zlibVersion	unreviewed		
+_xar_add_frombuffer	unreviewed
+_xar_close	soft-stub	trivial body macro-stub
+_xar_extract_tobuffersz	unreviewed
+_xar_file_first	soft-stub	trivial body macro-stub
+_xar_file_next	soft-stub	trivial body macro-stub
+_xar_iter_free	soft-stub	trivial body macro-stub
+_xar_iter_new	soft-stub	trivial body macro-stub
+_xar_open	soft-stub	trivial body macro-stub
+_xar_opt_set	soft-stub	trivial body macro-stub
+_xar_prop_create	soft-stub	trivial body macro-stub
+_xar_prop_first	soft-stub	trivial body macro-stub
+_xar_prop_get	soft-stub	trivial body macro-stub
+_xar_prop_next	soft-stub	trivial body macro-stub
+_xar_prop_set	soft-stub	trivial body macro-stub
+_xar_prop_unset	soft-stub	trivial body macro-stub
+_xar_subdoc_first	soft-stub	trivial body macro-stub
+_xar_subdoc_name	soft-stub	xar_subdoc_name → null
+_xar_subdoc_new	soft-stub	trivial body macro-stub
+_xar_subdoc_next	soft-stub	trivial body macro-stub
+_xcselect_host_sdk_path	unreviewed
+_xcselect_invoke_xcrun	unreviewed
+_xpc_dictionary_create	soft-stub	trivial body macro-stub
+_xpc_dictionary_set_bool	soft-stub	xpc_dictionary_set_bool — soft no-op
+_xpc_dictionary_set_int64	soft-stub	xpc_dictionary_set_int64 — soft no-op
+_xpc_dictionary_set_string	soft-stub	xpc_dictionary_set_string — soft no-op
+_zError	unreviewed
+_zlibVersion	unreviewed
