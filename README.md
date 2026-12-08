@@ -122,6 +122,15 @@ Guest code runs **natively**. Cost is boundary × crossings (TLS, alt stack, NEO
 
 Nested Apple clang pays a process-start tax per `-cc1`/`ld` hop; the load path is optimized, but wall-clock parity with native macOS is not the primary CI goal.
 
+## It will never happen
+
+- **No x64 Linux support. ARM only.**
+- **No support for Windows or other operating systems. Only Linux (WSL might be possible, but there are no plans for it at the moment).+**
+- **Support for macOS 25 and lower is not provided. Only 26+ is supported.**
+- **Support for 32-bit and 64-bit applications. ARM only.**
+
+## Support for graphical applications is not ruled out, but for now, the primary objective is to build a stable CLI layer.
+
 ## License
 
 Apache-2.0 — [`LICENSE.txt`](LICENSE.txt), [`NOTICE`](NOTICE).
