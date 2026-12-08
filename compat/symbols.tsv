@@ -98,28 +98,29 @@ __ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000
 __ZNSt3__112__next_primeEm	unreviewed		
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE21__grow_by_and_replaceEmmmmmmPKc	unreviewed		
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE5eraseEmm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE5eraseEmm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendERKS5_mm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKcm	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEmc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKcm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertENS_11__wrap_iterIPKcEEc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmmc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6resizeEmc	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmPKcm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6insertEmmc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6resizeEmc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKc	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKcm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7replaceEmmPKcm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9__grow_byEmmmmmm	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC1ERKS5_mmRKS4_	unreviewed		
 __ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2ERKS5_mmRKS4_	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSERKS5_	unreviewed		
-__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc	unreviewed		
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSERKS5_	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
+__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc	real	C++ std::basic_string; oracle:cxxstring. The buffer stays while the result fits the capacity; growth matches libc++	oracle:cxxstring
 __ZNSt3__113basic_filebufIcNS_11char_traitsIcEEE4openEPKcj	unreviewed		
 __ZNSt3__113basic_filebufIcNS_11char_traitsIcEEEC1Ev	unreviewed		
 __ZNSt3__113basic_filebufIcNS_11char_traitsIcEEED1Ev	unreviewed		
@@ -441,7 +442,7 @@ _dirname_r	real	oracle:paths	oracle:paths
 _dispatch_activate	real	man:dispatch_queue_attr_make_with_qos_class(3); oracle:dispatch. The QoS class is accepted and not used	oracle:dispatch
 _dispatch_after	real	man:dispatch_after(3); oracle:dsource. 	oracle:dsource
 _dispatch_after_f	real	man:dispatch_after(3); oracle:dsource. 	oracle:dsource
-_dispatch_apply	partial	man:dispatch_apply(3); oracle:dispatch. Parallel on global and concurrent queues, in order on serial ones; DISPATCH_APPLY_AUTO also runs in order (see FINDINGS)	oracle:dispatch
+_dispatch_apply	real	man:dispatch_apply(3); oracle:dispatch. Parallel except on serial queues	oracle:dispatch
 _dispatch_apply_f	unreviewed		
 _dispatch_assert_queue$V2	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
 _dispatch_assert_queue_not$V2	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch

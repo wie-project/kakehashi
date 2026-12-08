@@ -12,7 +12,11 @@ VOL="${KH_DATA_VOLUME:-kh-data}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
-clang -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.c"
+if [[ -f "$ROOT/tools/oracle/$name.cpp" ]]; then
+  clang++ -std=c++20 -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.cpp"
+else
+  clang -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.c"
+fi
 # tests/golden/<name>/replay-user names a `uid:gid` for scenarios that need
 # permissions to be enforced (the default is root).
 USER_FILE="$ROOT/tests/golden/$name/replay-user"

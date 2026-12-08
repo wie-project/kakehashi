@@ -187,48 +187,155 @@ fn current_data(this: *const c_void) -> *const u8 {
     }
 }
 
-fn assign_bytes(this: *mut c_void, s: *const u8, len: usize) {
+/// `capacity()`: what fits without reallocating.
+fn capacity(this: *const c_void) -> usize {
+    if is_long(this) {
+        long_cap(this).saturating_sub(1)
+    } else {
+        SSO_CAP
+    }
+}
+
+fn data_mut(this: *mut c_void) -> *mut u8 {
+    current_data(this).cast_mut()
+}
+
+fn set_size(this: *mut c_void, len: usize) {
+    // SAFETY: a string object; `len` fits its capacity.
+    unsafe {
+        if is_long(this) {
+            this.cast::<usize>().add(1).write(len);
+        } else {
+            bytes_mut(this)
+                .add(23)
+                .write(u8::try_from(len).unwrap_or(0));
+        }
+    }
+}
+
+fn allocate(count: usize) -> *mut u8 {
+    // SAFETY: plain allocation.
+    let p = unsafe { malloc(count) }.cast::<u8>();
+    if p.is_null() {
+        trace::force_note(b"[kh-libsystem] basic_string OOM\n");
+        // SAFETY: never returns.
+        unsafe { crate::kh_core::process::exit_now(1) };
+    }
+    p
+}
+
+/// Move the string to a buffer of `usable` chars, with `[pos, pos + n_del)`
+/// replaced by `n_add` chars that `write` fills in. The old buffer is read
+/// before it is freed, so `write` may copy from it.
+fn reallocate(
+    this: *mut c_void,
+    usable: usize,
+    pos: usize,
+    n_del: usize,
+    n_add: usize,
+    write: impl FnOnce(*mut u8),
+) {
+    let len = current_len(this);
+    let tail = len.saturating_sub(pos).saturating_sub(n_del);
+    let new_len = pos + n_add + tail;
+    let count = usable.saturating_add(1);
+    let p = allocate(count);
+    let old = current_data(this);
+    // SAFETY: `count > new_len`; the ranges lie inside the two buffers.
+    unsafe {
+        ptr::copy_nonoverlapping(old, p, pos);
+        write(p.add(pos));
+        ptr::copy_nonoverlapping(old.add(pos + n_del), p.add(pos + n_add), tail);
+        p.add(new_len).write(0);
+        if is_long(this) {
+            free(long_data(this).cast());
+        }
+        this.cast::<*mut u8>().write(p);
+        this.cast::<usize>().add(1).write(new_len);
+        this.cast::<usize>().add(2).write(count | LONG_FLAG);
+    }
+}
+
+/// What `splice` puts into the string.
+#[derive(Clone, Copy)]
+enum Source {
+    /// Chars that may lie inside the string itself.
+    Chars(*const u8),
+    Fill(u8),
+}
+
+/// Replace `n_del` chars at `pos` with `n_add` chars. The buffer stays where it
+/// is while the result fits the capacity: programs keep pointers into it.
+fn splice(this: *mut c_void, pos: usize, n_del: usize, source: Source, n_add: usize) {
     if this.is_null() {
         return;
     }
-    // If `s` aliases this string's current buffer, copy first — `dispose`
-    // would free the source (self-assign / append-from-self / grow edge cases).
-    let alias = !s.is_null() && len > 0 && !this.is_null() && {
-        let data = current_data(this);
-        let dlen = current_len(this);
-        let s_addr = s.addr();
-        let d_addr = data.addr();
-        !data.is_null() && s_addr >= d_addr && s_addr < d_addr.saturating_add(dlen.max(1))
+    let len = current_len(this);
+    let pos = pos.min(len);
+    let n_del = n_del.min(len - pos);
+    let tail = len - pos - n_del;
+    let new_len = (pos + tail).saturating_add(n_add);
+    let cap = capacity(this);
+
+    // A source inside the string would move under our feet: keep a copy.
+    let copy = match source {
+        Source::Chars(from) if !from.is_null() && n_add != 0 && new_len <= cap => {
+            let start = current_data(this).addr();
+            let overlaps = from.addr() < start + cap + 1 && from.addr() + n_add > start;
+            overlaps.then(|| {
+                let copy = allocate(n_add);
+                // SAFETY: `n_add` readable chars.
+                unsafe { ptr::copy_nonoverlapping(from, copy, n_add) };
+                copy
+            })
+        }
+        _ => None,
     };
-    if alias {
-        let tmp = unsafe { malloc(len.saturating_add(1)) }.cast::<u8>();
-        if tmp.is_null() {
-            trace::force_note(b"[kh-libsystem] assign alias OOM\n");
-            unsafe {
-                crate::kh_core::process::exit_now(1);
+    let write = |to: *mut u8| {
+        // SAFETY: room for `n_add` chars at `to`.
+        unsafe {
+            match source {
+                Source::Fill(ch) => ptr::write_bytes(to, ch, n_add),
+                Source::Chars(from) if from.is_null() => ptr::write_bytes(to, 0, n_add),
+                Source::Chars(from) => {
+                    ptr::copy(copy.map_or(from, <*mut u8>::cast_const), to, n_add);
+                }
             }
         }
+    };
+
+    if new_len <= cap {
+        let p = data_mut(this);
+        // SAFETY: the result and its NUL fit the buffer.
         unsafe {
-            ptr::copy_nonoverlapping(s, tmp, len);
-            tmp.add(len).write(0);
+            if n_add != n_del {
+                ptr::copy(p.add(pos + n_del), p.add(pos + n_add), tail);
+            }
+            write(p.add(pos));
+            p.add(new_len).write(0);
         }
-        dispose(this);
-        if len <= SSO_CAP {
-            set_short(this, tmp, len);
-        } else {
-            set_long(this, tmp, len);
-        }
-        unsafe {
-            free(tmp.cast());
-        }
-        return;
+        set_size(this, new_len);
+    } else {
+        let usable = recommend(new_len.max(cap.saturating_mul(2)));
+        reallocate(this, usable, pos, n_del, n_add, write);
     }
-    dispose(this);
+    if let Some(copy) = copy {
+        // SAFETY: allocated above.
+        unsafe { free(copy.cast()) };
+    }
+}
+
+/// Make a string out of uninitialized storage.
+fn construct(this: *mut c_void, s: *const u8, len: usize) {
     if len <= SSO_CAP {
         set_short(this, s, len);
     } else {
         set_long(this, s, len);
     }
+}
+
+fn assign_bytes(this: *mut c_void, s: *const u8, len: usize) {
+    splice(this, 0, usize::MAX, Source::Chars(s), len);
 }
 
 /// Length of a freestanding `basic_string` (for `std::filesystem::path`).
@@ -315,6 +422,14 @@ pub(crate) unsafe extern "C" fn string_dtor(this: *mut c_void) {
     dispose(this);
 }
 
+/// `__init(char const*, size_t)`: construct from `n` chars.
+#[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEPKcm")]
+pub(crate) unsafe extern "C" fn string_init(this: *mut c_void, s: *const c_char, n: usize) {
+    if !this.is_null() {
+        construct(this, s.cast(), n);
+    }
+}
+
 /// `append(char const*, size_t)`
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm")]
 pub(crate) unsafe extern "C" fn string_append_ptr_len(
@@ -322,31 +437,7 @@ pub(crate) unsafe extern "C" fn string_append_ptr_len(
     s: *const c_char,
     n: usize,
 ) -> *mut c_void {
-    if this.is_null() || n == 0 {
-        return this;
-    }
-    let old = current_len(this);
-    let new_len = old.saturating_add(n);
-    let tmp = unsafe { malloc(new_len.saturating_add(1)) }.cast::<u8>();
-    if tmp.is_null() {
-        trace::force_note(b"[kh-libsystem] string append OOM\n");
-        unsafe {
-            crate::kh_core::process::exit_now(1);
-        }
-    }
-    unsafe {
-        if old > 0 {
-            ptr::copy_nonoverlapping(current_data(this), tmp, old);
-        }
-        if !s.is_null() {
-            ptr::copy_nonoverlapping(s.cast::<u8>(), tmp.add(old), n);
-        }
-        tmp.add(new_len).write(0);
-    }
-    assign_bytes(this, tmp, new_len);
-    unsafe {
-        free(tmp.cast());
-    }
+    splice(this, usize::MAX, 0, Source::Chars(s.cast()), n);
     this
 }
 
@@ -366,36 +457,20 @@ pub(crate) unsafe extern "C" fn string_append_n_char(
     n: usize,
     ch: c_char,
 ) -> *mut c_void {
-    let n = n.min(1 << 20);
-    if n == 0 {
-        return this;
-    }
-    let fill = unsafe { malloc(n) }.cast::<u8>();
-    if fill.is_null() {
-        return this;
-    }
-    unsafe {
-        ptr::write_bytes(fill, ch as u8, n);
-        let _ = string_append_ptr_len(this, fill.cast(), n);
-        free(fill.cast());
-    }
+    splice(this, usize::MAX, 0, Source::Fill(ch as u8), n);
     this
 }
 
 /// `push_back(char)`
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc")]
 pub(crate) unsafe extern "C" fn string_push_back(this: *mut c_void, ch: c_char) {
-    let b = [ch as u8];
-    unsafe {
-        let _ = string_append_ptr_len(this, b.as_ptr().cast(), 1);
-    }
+    splice(this, usize::MAX, 0, Source::Fill(ch as u8), 1);
 }
 
 /// `operator=(char)`
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc")]
 pub(crate) unsafe extern "C" fn string_assign_char(this: *mut c_void, ch: c_char) -> *mut c_void {
-    let b = [ch as u8];
-    assign_bytes(this, b.as_ptr(), 1);
+    splice(this, 0, usize::MAX, Source::Fill(ch as u8), 1);
     this
 }
 
@@ -408,64 +483,15 @@ pub(crate) unsafe extern "C" fn string_copy_assign(
     if this.is_null() || other.is_null() || core::ptr::eq(this, other.cast_mut()) {
         return this;
     }
-    let len = current_len(other);
-    assign_bytes(this, current_data(other), len);
+    assign_bytes(this, current_data(other), current_len(other));
     this
 }
 
-/// `reserve(size_t)`
+/// `reserve(size_t)`: only ever grows.
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm")]
 pub(crate) unsafe extern "C" fn string_reserve(this: *mut c_void, res: usize) {
-    if this.is_null() {
-        return;
-    }
-    let len = current_len(this);
-    if res <= SSO_CAP && !is_long(this) {
-        return;
-    }
-    // `long_cap` is allocation size; usable capacity is alloc - 1 (host).
-    if is_long(this) && long_cap(this).saturating_sub(1) >= res {
-        return;
-    }
-    let need = res.max(len);
-    let tmp = unsafe { malloc(len.saturating_add(1)) }.cast::<u8>();
-    if tmp.is_null() {
-        return;
-    }
-    unsafe {
-        if len > 0 {
-            ptr::copy_nonoverlapping(current_data(this), tmp, len);
-        }
-    }
-    dispose(this);
-    if need > SSO_CAP {
-        // set_long sizes for `len` with spare; if res needs more, allocate directly.
-        if res > len {
-            let cap = recommend_long_alloc(res);
-            let p = unsafe { malloc(cap) }.cast::<u8>();
-            if p.is_null() {
-                unsafe {
-                    free(tmp.cast());
-                }
-                return;
-            }
-            unsafe {
-                if len > 0 {
-                    ptr::copy_nonoverlapping(tmp, p, len);
-                }
-                p.add(len).write(0);
-                this.cast::<*mut u8>().write(p);
-                this.cast::<usize>().add(1).write(len);
-                this.cast::<usize>().add(2).write(cap | LONG_FLAG);
-            }
-        } else {
-            set_long(this, tmp, len);
-        }
-    } else {
-        set_short(this, tmp, len);
-    }
-    unsafe {
-        free(tmp.cast());
+    if !this.is_null() && res > capacity(this) {
+        reallocate(this, recommend(res), current_len(this), 0, 0, |_| {});
     }
 }
 
@@ -633,37 +659,10 @@ pub(crate) unsafe extern "C" fn string_resize(this: *mut c_void, n: usize, ch: c
         return;
     }
     let old = current_len(this);
-    if n == old {
-        return;
-    }
     if n < old {
-        let tmp = unsafe { malloc(n.saturating_add(1)) }.cast::<u8>();
-        if tmp.is_null() {
-            return;
-        }
-        unsafe {
-            if n > 0 {
-                ptr::copy_nonoverlapping(current_data(this), tmp, n);
-            }
-        }
-        assign_bytes(this, tmp, n);
-        unsafe {
-            free(tmp.cast());
-        }
-        return;
-    }
-    let add = n.saturating_sub(old).min(1 << 20);
-    if add == 0 {
-        return;
-    }
-    let fill = unsafe { malloc(add) }.cast::<u8>();
-    if fill.is_null() {
-        return;
-    }
-    unsafe {
-        ptr::write_bytes(fill, ch as u8, add);
-        let _ = string_append_ptr_len(this, fill.cast(), add);
-        free(fill.cast());
+        splice(this, n, old - n, Source::Fill(0), 0);
+    } else {
+        splice(this, old, 0, Source::Fill(ch as u8), n - old);
     }
 }
 
@@ -710,8 +709,8 @@ pub(crate) unsafe extern "C" fn string_ctor_substr(
         return;
     }
     let take = n.min(olen.saturating_sub(pos));
-    let src = unsafe { current_data(other).add(pos) };
-    assign_bytes(this, src, take);
+    // SAFETY: `pos` is inside the source.
+    construct(this, unsafe { current_data(other).add(pos) }, take);
 }
 
 /// Same substring ctor, complete-object C1 alias (some TUs).
@@ -736,36 +735,7 @@ pub(crate) unsafe extern "C" fn string_insert_ptr_len(
     s: *const c_char,
     n: usize,
 ) -> *mut c_void {
-    if this.is_null() {
-        return this;
-    }
-    let old = current_len(this);
-    let pos = pos.min(old);
-    let new_len = old.saturating_add(n);
-    let tmp = unsafe { malloc(new_len.saturating_add(1)) }.cast::<u8>();
-    if tmp.is_null() {
-        return this;
-    }
-    unsafe {
-        if pos > 0 {
-            ptr::copy_nonoverlapping(current_data(this), tmp, pos);
-        }
-        if n > 0 && !s.is_null() {
-            ptr::copy_nonoverlapping(s.cast::<u8>(), tmp.add(pos), n);
-        }
-        if old > pos {
-            ptr::copy_nonoverlapping(
-                current_data(this).add(pos),
-                tmp.add(pos.saturating_add(n)),
-                old.saturating_sub(pos),
-            );
-        }
-        tmp.add(new_len).write(0);
-    }
-    assign_bytes(this, tmp, new_len);
-    unsafe {
-        free(tmp.cast());
-    }
+    splice(this, pos, 0, Source::Chars(s.cast()), n);
     this
 }
 
@@ -787,19 +757,7 @@ pub(crate) unsafe extern "C" fn string_insert_n_char(
     n: usize,
     ch: c_char,
 ) -> *mut c_void {
-    let n = n.min(1 << 20);
-    if n == 0 {
-        return this;
-    }
-    let fill = unsafe { malloc(n) }.cast::<u8>();
-    if fill.is_null() {
-        return this;
-    }
-    unsafe {
-        ptr::write_bytes(fill, ch as u8, n);
-        let _ = string_insert_ptr_len(this, pos, fill.cast(), n);
-        free(fill.cast());
-    }
+    splice(this, pos, 0, Source::Fill(ch as u8), n);
     this
 }
 
@@ -843,33 +801,7 @@ pub(crate) unsafe extern "C" fn string_erase(
     pos: usize,
     n: usize,
 ) -> *mut c_void {
-    if this.is_null() {
-        return this;
-    }
-    let old = current_len(this);
-    if pos >= old || n == 0 {
-        return this;
-    }
-    let end = pos.saturating_add(n).min(old);
-    let keep_tail = old.saturating_sub(end);
-    let new_len = pos.saturating_add(keep_tail);
-    let tmp = unsafe { malloc(new_len.saturating_add(1)) }.cast::<u8>();
-    if tmp.is_null() {
-        return this;
-    }
-    unsafe {
-        if pos > 0 {
-            ptr::copy_nonoverlapping(current_data(this), tmp, pos);
-        }
-        if keep_tail > 0 {
-            ptr::copy_nonoverlapping(current_data(this).add(end), tmp.add(pos), keep_tail);
-        }
-        tmp.add(new_len).write(0);
-    }
-    assign_bytes(this, tmp, new_len);
-    unsafe {
-        free(tmp.cast());
-    }
+    splice(this, pos, n, Source::Fill(0), 0);
     this
 }
 
@@ -882,10 +814,8 @@ pub(crate) unsafe extern "C" fn string_replace_ptr_len(
     s: *const c_char,
     n2: usize,
 ) -> *mut c_void {
-    unsafe {
-        let _ = string_erase(this, pos, n1);
-        string_insert_ptr_len(this, pos, s, n2)
-    }
+    splice(this, pos, n1, Source::Chars(s.cast()), n2);
+    this
 }
 
 /// `replace(size_t, size_t, char const*)`
@@ -944,7 +874,7 @@ impl StringRep {
         let p = out.bytes.as_mut_ptr().cast::<c_void>();
         zero_rep(p);
         if !data.is_null() && len > 0 {
-            assign_bytes(p, data, len);
+            construct(p, data, len);
         }
         out
     }

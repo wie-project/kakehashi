@@ -262,8 +262,10 @@ mod linux {
 
         // Prefer freestanding KhThread.tsd (offset 56) when present; else guest
         // trampoline will install TLS itself and boundary will mrs it.
+        // `jump_to_guest_args` switches to it as its last step: host code on
+        // guest TPIDR writes `errno` into the guest heap.
         if let Some(tsd) = guest_tsd_from_pthread(start.pthread) {
-            crate::tls::enter_guest_tls(tsd);
+            crate::tls::set_guest_tls(tsd);
         }
 
         // SAFETY: trap handlers installed by `run_micro` before create; entry/stack

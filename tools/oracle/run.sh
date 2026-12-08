@@ -17,12 +17,16 @@ trap 'rm -rf "$BUILD"' EXIT
 
 names=("$@")
 if [[ ${#names[@]} -eq 0 ]]; then
-  for f in "$SRC"/*.c; do names+=("$(basename "$f" .c)"); done
+  for f in "$SRC"/*.c "$SRC"/*.cpp; do names+=("$(basename "${f%.*}")"); done
 fi
 
 for n in "${names[@]}"; do
   mkdir -p "$OUT/$n"
-  clang -O0 -Wall -o "$BUILD/$n" "$SRC/$n.c"
+  if [[ -f "$SRC/$n.cpp" ]]; then
+    clang++ -std=c++20 -O0 -Wall -o "$BUILD/$n" "$SRC/$n.cpp"
+  else
+    clang -O0 -Wall -o "$BUILD/$n" "$SRC/$n.c"
+  fi
   "$BUILD/$n" > "$OUT/$n/darwin.json"
   echo "recorded tests/golden/$n/darwin.json ($(sw_vers -productVersion), $(uname -m))"
 done

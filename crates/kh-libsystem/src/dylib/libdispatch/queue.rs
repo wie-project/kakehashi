@@ -806,10 +806,7 @@ unsafe fn apply(total: usize, queue: *mut Queue, body: &dyn Fn(usize)) {
     }
     // SAFETY: a queue, or NULL for "any".
     unsafe {
-        if queue.is_null() {
-            // `DISPATCH_APPLY_AUTO` runs in order: see `compat/FINDINGS.md`.
-            (0..total).for_each(body);
-        } else if (*queue).concurrent {
+        if queue.is_null() || (*queue).concurrent {
             apply_parallel(total, body);
         } else {
             sync_with(queue, false, || (0..total).for_each(body));

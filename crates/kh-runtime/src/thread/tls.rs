@@ -108,6 +108,12 @@ pub fn install_main_guest_tls() -> u64 {
     }
 }
 
+/// Records the guest TLS block of this thread for the next [`enter_guest_tls`]
+/// without switching to it. Host code keeps running on host TLS.
+pub fn set_guest_tls(guest_tpidr: u64) {
+    host_slot::with_tls_init(|m| m.guest_tpidr = guest_tpidr);
+}
+
 /// Switches `TPIDR_EL0` to `guest_tpidr` and records it in the host slot.
 ///
 /// `guest_tpidr` must point at a live guest TLS block (or 0 to skip). Host
@@ -115,10 +121,12 @@ pub fn install_main_guest_tls() -> u64 {
 ///
 /// Publishes host/alt mirrors into the guest block (A1 fast enter).
 pub fn enter_guest_tls(guest_tpidr: u64) {
-    if guest_tpidr == 0 {
+    let host = cpu::read_tpidr_el0();
+    // Already switched: nothing below may run on the guest value (it locks the
+    // slot map, and a contended lock writes `errno` relative to `TPIDR_EL0`).
+    if guest_tpidr == 0 || host == guest_tpidr {
         return;
     }
-    let host = cpu::read_tpidr_el0();
     let alt = host_slot::with_alt_mut(|cell| cell.map_or(0, |s| s.top));
     // Still on host TPIDR here — ensure slot exists, then msr guest.
     host_slot::with_tls_init(|m| {
