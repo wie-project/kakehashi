@@ -6,7 +6,7 @@
 #   soft-stub: `source` must hold the written reason.			
 # `unreviewed` is the initial state of everything that existed before the registry.			
 # Checked by scripts/check-compat-registry.sh. See docs/legal-method.md.			
-_CCDigest	unreviewed		
+_CCDigest	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. MD5, SHA-1 and SHA-256; other algorithms return kCCUnimplemented	oracle:digest
 _CCRandomGenerateBytes	unreviewed		
 _CFArrayAppendValue	unreviewed		
 _CFArrayCreateMutable	unreviewed		
@@ -358,10 +358,10 @@ _catclose	soft-stub	trivial body const
 _catgets	unreviewed		
 _catopen	unreviewed		
 _ccdigest_final	unreviewed		
-_ccdigest_init	unreviewed		
-_ccdigest_update	soft-stub	ccdigest_update soft no-op; UUID under kh is non-cryptographic	
-_ccsha1_di	unreviewed		
-_ccsha256_di	unreviewed		
+_ccdigest_init	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
+_ccdigest_update	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
+_ccsha1_di	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
+_ccsha256_di	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
 _cfgetispeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfgetospeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfmakeraw	real	man:cfmakeraw(3); oracle:tty. Flag masks recorded on macOS (lflag masked as 32-bit, VMIN=1, VTIME=0)	oracle:tty
