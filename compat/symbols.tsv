@@ -64,13 +64,13 @@ _SecPolicyCreateSSL	unreviewed
 _SecTrustCreateWithCertificates	unreviewed		
 _SecTrustEvaluateWithError	unreviewed		
 _SecTrustSetOCSPResponse	soft-stub	trivial body const	
-__Block_copy	unreviewed		
-__Block_object_assign	soft-stub	_Block_object_assign — soft no-op	
-__Block_object_dispose	soft-stub	_Block_object_dispose — soft no-op	
-__Block_release	soft-stub	_Block_release — soft no-op	
+__Block_copy	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
+__Block_object_assign	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
+__Block_object_dispose	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
+__Block_release	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
 __DefaultRuneLocale	unreviewed		
-__NSConcreteGlobalBlock	unreviewed		
-__NSConcreteStackBlock	unreviewed		
+__NSConcreteGlobalBlock	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
+__NSConcreteStackBlock	real	man:Block_copy(3); oracle:dispatch. Blocks ABI as described by clang; arm64e copies sign invoke for their new address	oracle:dispatch
 __NSGetArgc	unreviewed		
 __NSGetArgv	unreviewed		
 __NSGetEnviron	unreviewed		
@@ -288,7 +288,20 @@ ___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___vsprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-__dispatch_queue_attr_concurrent	unreviewed		
+__dispatch_main_q	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+__dispatch_queue_attr_concurrent	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+__dispatch_source_type_data_add	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+__dispatch_source_type_data_or	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+__dispatch_source_type_data_replace	unreviewed		
+__dispatch_source_type_mach_recv	soft-stub	Sources of this type are created and never fire	
+__dispatch_source_type_mach_send	soft-stub	Sources of this type are created and never fire	
+__dispatch_source_type_memorypressure	soft-stub	Sources of this type are created and never fire	
+__dispatch_source_type_proc	soft-stub	Sources of this type are created and never fire	
+__dispatch_source_type_read	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+__dispatch_source_type_signal	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+__dispatch_source_type_timer	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+__dispatch_source_type_vnode	soft-stub	Sources of this type are created and never fire	
+__dispatch_source_type_write	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
 __dyld_get_image_header	soft-stub	Soft: null header	
 __dyld_get_image_name	soft-stub	Soft: null name	
 __dyld_image_count	soft-stub	Soft: report 0 images no dyld shared-cache walk under kh	
@@ -425,22 +438,74 @@ _digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character table
 _dirfd	real	oracle:fdio. Descriptor of the stream	oracle:fdio
 _dirname	real	oracle:paths	oracle:paths
 _dirname_r	real	oracle:paths	oracle:paths
-_dispatch_apply	unreviewed		
-_dispatch_get_global_queue	unreviewed		
-_dispatch_group_async	unreviewed		
-_dispatch_group_create	unreviewed		
-_dispatch_group_wait	soft-stub	dispatch_group_wait → 0 done	
+_dispatch_activate	real	man:dispatch_queue_attr_make_with_qos_class(3); oracle:dispatch. The QoS class is accepted and not used	oracle:dispatch
+_dispatch_after	real	man:dispatch_after(3); oracle:dsource. 	oracle:dsource
+_dispatch_after_f	real	man:dispatch_after(3); oracle:dsource. 	oracle:dsource
+_dispatch_apply	partial	man:dispatch_apply(3); oracle:dispatch. Parallel on global and concurrent queues, in order on serial ones; DISPATCH_APPLY_AUTO also runs in order (see FINDINGS)	oracle:dispatch
+_dispatch_apply_f	unreviewed		
+_dispatch_assert_queue$V2	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_assert_queue_not$V2	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_async	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_async_and_wait	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_async_f	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_barrier_async	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_barrier_async_f	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_barrier_sync	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_barrier_sync_f	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_block_create	partial	man:dispatch_block_create(3); oracle:dispatch. Returns a copy of the block; flags are ignored, no cancel or wait	oracle:dispatch
+_dispatch_get_context	real	man:dispatch_set_context(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_get_current_queue	unreviewed		
+_dispatch_get_global_queue	real	man:dispatch_get_global_queue(3); oracle:dispatch. One queue per quality of service; priorities are not passed to the host	oracle:dispatch
+_dispatch_get_specific	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_group_async	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_async_f	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_create	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_enter	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_leave	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_notify	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_notify_f	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_group_wait	real	man:dispatch_group_create(3); oracle:dispatch. An unbalanced leave traps	oracle:dispatch
+_dispatch_main	real	man:dispatch_main(3); oracle:dispatch. Runs queued main work, then workers serve the main queue	oracle:dispatch
 _dispatch_once	real	man:dispatch_once(3); oracle:locks. 	oracle:locks
 _dispatch_once_f	real	man:dispatch_once(3); oracle:locks. 	oracle:locks
-_dispatch_queue_create	unreviewed		
-_dispatch_release	partial	man:dispatch_release(3); oracle:locks. Frees semaphores; queues and groups are still tokens	oracle:locks
-_dispatch_retain	partial	man:dispatch_retain(3). Counts semaphore references only	
+_dispatch_queue_attr_make_initially_inactive	real	man:dispatch_queue_attr_make_with_qos_class(3); oracle:dispatch. The QoS class is accepted and not used	oracle:dispatch
+_dispatch_queue_attr_make_with_autorelease_frequency	unreviewed		
+_dispatch_queue_attr_make_with_qos_class	real	man:dispatch_queue_attr_make_with_qos_class(3); oracle:dispatch. The QoS class is accepted and not used	oracle:dispatch
+_dispatch_queue_create	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_queue_create_with_target$V2	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_queue_get_label	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_queue_get_specific	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_queue_set_specific	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_release	real	man:dispatch_object(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_resume	real	man:dispatch_object(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_retain	unreviewed		
 _dispatch_semaphore_create	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
 _dispatch_semaphore_signal	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
 _dispatch_semaphore_wait	real	man:dispatch_semaphore_create(3); oracle:locks. 	oracle:locks
-_dispatch_sync	unreviewed		
+_dispatch_set_context	real	man:dispatch_object(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_set_finalizer_f	real	man:dispatch_object(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_set_target_queue	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch
+_dispatch_source_cancel	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_create	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_get_data	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_get_handle	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_get_mask	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_merge_data	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_set_cancel_handler	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_set_cancel_handler_f	unreviewed		
+_dispatch_source_set_event_handler	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_set_event_handler_f	unreviewed		
+_dispatch_source_set_registration_handler	unreviewed		
+_dispatch_source_set_registration_handler_f	unreviewed		
+_dispatch_source_set_timer	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_source_testcancel	real	man:dispatch_source_create(3); oracle:dsource. Timer, read, write, signal and data sources; a signal whose default action would kill the process is not counted	oracle:dsource
+_dispatch_suspend	real	man:dispatch_object(3); oracle:dispatch. 	oracle:dispatch
+_dispatch_sync	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
+_dispatch_sync_f	real	man:dispatch_async(3); oracle:dispatch. Serial and concurrent order, barriers; dispatch_sync runs on the caller and traps on deadlock	oracle:dispatch
 _dispatch_time	real	man:dispatch_time(3); oracle:locks. Values are opaque and differ from macOS	oracle:locks
 _dispatch_walltime	real	man:dispatch_time(3); oracle:locks. Values are opaque and differ from macOS	oracle:locks
+_dispatch_workloop_create	unreviewed		
+_dispatch_workloop_create_inactive	unreviewed		
 _dladdr	soft-stub	C dladdr → 0 not found	
 _dlclose	soft-stub	C dlclose → 0 images stay mapped for the process	
 _dlerror	unreviewed		
@@ -781,8 +846,8 @@ _opterr	unreviewed
 _optind	unreviewed		
 _optopt	unreviewed		
 _optreset	unreviewed		
-_os_lock_lock	soft-stub	os_lock_lock — soft no-op single-threaded linker path	
-_os_lock_unlock	soft-stub	os_lock_unlock — soft no-op	
+_os_lock_lock	unreviewed		
+_os_lock_unlock	unreviewed		
 _os_log_create	unreviewed		
 _os_signpost_enabled	soft-stub	os_signpost_enabled → false	
 _os_signpost_id_make_with_pointer	unreviewed		

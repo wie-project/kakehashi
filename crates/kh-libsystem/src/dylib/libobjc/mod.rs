@@ -224,8 +224,3 @@ pub(crate) unsafe extern "C" fn os_signpost_emit_with_name_impl(
     _size: u32,
 ) {
 }
-
-/// `_dispatch_queue_attr_concurrent` data (modern ld import).
-#[unsafe(no_mangle)]
-#[used]
-pub(crate) static mut _dispatch_queue_attr_concurrent: usize = 1;

@@ -1,0 +1,11 @@
+{
+  "dsource": [
+    {"scenario": "after", "output": "now\nearly\nlate\nwaited 1\nfunction after\n"},
+    {"scenario": "timer", "output": "not resumed 1\ncancel handler\nfired 3 data at least one 1 waited 1\ntestcancel 1\nstays 3\none shot 1\nrearmed 2\n"},
+    {"scenario": "coalesce", "output": "timer expirations added up 1\nadd 5\nor 5\nzero fires 0\nadd 7\n"},
+    {"scenario": "read", "output": "handle 1 mask 0\nquiet 1\navail 6 read 4 'abcd'\navail 2 read 2 'ef'\nquiet 1\navail 0 read 0 ''\ncancelled\n"},
+    {"scenario": "write", "output": "writable 1\ngot x\n"},
+    {"scenario": "signal", "output": "handle 30\ncount 1\nwhile busy at least one 1 at most two 1\nafter cancel 1\n"},
+    {"scenario": "main-timer", "output": "tick 1 main_np 0\ntick 2 main_np 0\ntick 3 main_np 0\n"}
+  ]
+}

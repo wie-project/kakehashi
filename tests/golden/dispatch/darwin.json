@@ -1,0 +1,20 @@
+{
+  "dispatch": [
+    {"scenario": "blocks", "output": "counters 12 14 102\nafter release 16\nshared 4\nglobal stays 1\nstack moves 1 heap stays 1\n"},
+    {"scenario": "serial", "output": "order ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMN\nmost at once 1 off thread 40 on main 0\nsync on caller 1\nidle sync on caller 1\n"},
+    {"scenario": "concurrent", "output": "met 0 0\nbarrier saw 8, later 8 of 8 after it\nsync 1\n"},
+    {"scenario": "global", "output": "0: 1 com.apple.root.default-qos\n2: 1 com.apple.root.user-initiated-qos\n-2: 1 com.apple.root.utility-qos\n-32768: 1 com.apple.root.background-qos\n33: 1 com.apple.root.user-interactive-qos\n25: 1 com.apple.root.user-initiated-qos\n21: 1 com.apple.root.default-qos\n17: 1 com.apple.root.utility-qos\n9: 1 com.apple.root.background-qos\n99: 0 -\nsame 1\nasync off thread 1 main 0\nworker blocks int 1 term 1 segv 0\nsync on caller 1\nblocked blocks finished 24\n"},
+    {"scenario": "labels", "output": "main com.apple.main-thread\nqueue com.example.q anonymous ''\ncurrent com.apple.main-thread\ninside com.example.q\nget A other 1\noutside 1\ninside A\nasync A\nspecific gone A\ncontext ctx\nfinalizer ctx\n"},
+    {"scenario": "functions", "output": "two 2\nfour 4\nfive 5\nblock_create 25\n"},
+    {"scenario": "suspend", "output": "suspended ran 0\nonce resumed ran 0\ntwice resumed ran 1\ninactive ran 1\nactivated ran 2\nqos attr stays concurrent 0\n"},
+    {"scenario": "target", "output": "total 20 most at once 1\n"},
+    {"scenario": "group", "output": "empty wait 0\nwait 0 done 20\nbusy 1 waited 1\nnot yet 1\nnotified 0 saw 100\nnotify empty 0\nfunctions 2\n"},
+    {"scenario": "apply", "output": "global once 200\nparallel 0\nserial 01234567 off thread 0\nauto 2 2 2\n"},
+    {"scenario": "nested", "output": "other\nfirst\nsecond\n"},
+    {"scenario": "main-queue", "output": "before dispatch_main\none, same thread 1 main_np 1\nsync from worker, main_np 0\ntargeted, main_np 0\n"},
+    {"scenario": "sync-self", "output": "", "signal": 5},
+    {"scenario": "sync-main-from-main", "output": "", "signal": 5},
+    {"scenario": "group-unbalanced", "output": "", "signal": 5},
+    {"scenario": "assert-queue-fails", "output": "", "signal": 5}
+  ]
+}

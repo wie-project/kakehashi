@@ -8,8 +8,9 @@
 //! `libc++.1.dylib` (aliased to this dylib in the bottle).
 
 use core::ffi::{c_char, c_int, c_void};
+use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
-use crate::dylib::libsystem_pthread;
+use crate::dylib::libsystem_pthread::{self, futex};
 use crate::kh_core::heap::{allocate_aligned, free, malloc};
 use crate::kh_core::helpers::KH_HELPER_TLV_COPY;
 use crate::kh_core::process::exit_now;
@@ -406,54 +407,87 @@ pub(crate) unsafe extern "C" fn unwind_resume(_exception_object: *mut c_void) ->
 //       __cxa_guard_release(&guard);
 //     }
 //   }
-// On Darwin arm64 the object is 64-bit; bit 0 set ⇒ complete. We do not
-// implement a real recursive mutex yet — enough for single-threaded static
-// init (clang --version); concurrent init of the same guard is undefined here.
+// The 64-bit guard: the first byte is non-zero once initialized (the inline
+// check), the second half is the word other threads wait on.
 
-const GUARD_COMPLETE: u64 = 1;
-const GUARD_PENDING: u64 = 1 << 8;
+const IDLE: u32 = 0;
+const RUNNING: u32 = 1;
+/// Running, and finishing must wake somebody.
+const AWAITED: u32 = 2;
+
+/// The "done" byte and the waiting word of a guard.
+unsafe fn guard_parts<'a>(guard: *mut u64) -> Option<(&'a AtomicU8, &'a AtomicU32)> {
+    if guard.is_null() {
+        return None;
+    }
+    // SAFETY: an 8-byte aligned static guard object.
+    unsafe {
+        Some((
+            &*guard.cast::<AtomicU8>(),
+            &*guard.cast::<AtomicU32>().add(1),
+        ))
+    }
+}
 
 /// `___cxa_guard_acquire` → nlist `___cxa_guard_acquire`.
 ///
 /// Returns 1 if the caller must run the initializer, 0 if already complete.
+/// Other threads wait while one initializes.
 #[unsafe(export_name = "__cxa_guard_acquire")]
 pub(crate) unsafe extern "C" fn cxa_guard_acquire(guard: *mut u64) -> c_int {
-    if guard.is_null() {
-        return 0;
-    }
     // SAFETY: guest passes a valid static guard object.
-    let g = unsafe { &mut *guard };
-    if (*g & GUARD_COMPLETE) != 0 {
+    let Some((done, state)) = (unsafe { guard_parts(guard) }) else {
         return 0;
+    };
+    loop {
+        if done.load(Ordering::Acquire) != 0 {
+            return 0;
+        }
+        match state.compare_exchange(IDLE, RUNNING, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => {
+                // The initializer may have finished in between.
+                if done.load(Ordering::Acquire) != 0 {
+                    finish_guard(state);
+                    return 0;
+                }
+                return 1;
+            }
+            Err(current) => {
+                if current == AWAITED
+                    || state
+                        .compare_exchange(RUNNING, AWAITED, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                {
+                    futex::park(state, AWAITED, 0);
+                }
+            }
+        }
     }
-    // Mark pending so a nested re-enter of the same guard is visible in traces.
-    *g |= GUARD_PENDING;
-    trace::note(b"[kh-libsystem] ___cxa_guard_acquire\n");
-    1
+}
+
+fn finish_guard(state: &AtomicU32) {
+    if state.swap(IDLE, Ordering::AcqRel) == AWAITED {
+        futex::wake_all(state);
+    }
 }
 
 /// `___cxa_guard_release` → nlist `___cxa_guard_release`.
 #[unsafe(export_name = "__cxa_guard_release")]
 pub(crate) unsafe extern "C" fn cxa_guard_release(guard: *mut u64) {
-    if guard.is_null() {
-        return;
-    }
     // SAFETY: same guard object as acquire.
-    let g = unsafe { &mut *guard };
-    *g = GUARD_COMPLETE;
-    trace::note(b"[kh-libsystem] ___cxa_guard_release\n");
+    if let Some((done, state)) = unsafe { guard_parts(guard) } {
+        done.store(1, Ordering::Release);
+        finish_guard(state);
+    }
 }
 
-/// `___cxa_guard_abort` → nlist `___cxa_guard_abort` (init threw / failed).
+/// `___cxa_guard_abort` → nlist `___cxa_guard_abort` (the initializer threw).
 #[unsafe(export_name = "__cxa_guard_abort")]
 pub(crate) unsafe extern "C" fn cxa_guard_abort(guard: *mut u64) {
-    if guard.is_null() {
-        return;
+    // SAFETY: a later caller may try again.
+    if let Some((_, state)) = unsafe { guard_parts(guard) } {
+        finish_guard(state);
     }
-    // SAFETY: clear pending so a later thread may retry.
-    let g = unsafe { &mut *guard };
-    *g = 0;
-    trace::note(b"[kh-libsystem] ___cxa_guard_abort\n");
 }
 
 /// `__tlv_atexit` → nlist `__tlv_atexit`: run `dtor(obj)` when the calling thread

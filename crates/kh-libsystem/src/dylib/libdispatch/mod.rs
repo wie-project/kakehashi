@@ -1,165 +1,354 @@
-//! libdispatch (GCD). Semaphores, `dispatch_once` and `dispatch_time` follow
-//! `tests/golden/locks`; queues and groups still run blocks on the calling
-//! thread.
+//! libdispatch (GCD). Behaviour follows `tests/golden/locks`, `dispatch` and
+//! `dsource`.
+//!
+//! One lock guards all queue, group and source state. Queues hand ready work to
+//! a pool of worker threads; one event thread serves timers, descriptors and
+//! signals.
 
-#![allow(unused_imports)]
+// Objects are shared through raw pointers, like the C handles they are; the
+// static lists are reached through `&raw` so no reference outlives the lock,
+// and the exported symbols keep their C names.
 #![allow(
-    static_mut_refs,
-    non_snake_case,
     clippy::arithmetic_side_effects,
     clippy::as_conversions,
-    clippy::cast_lossless,
-    clippy::cast_possible_truncation,
-    clippy::cast_possible_wrap,
-    clippy::cast_ptr_alignment,
-    clippy::cast_sign_loss,
+    clippy::deref_addrof,
     clippy::indexing_slicing,
-    clippy::items_after_statements,
-    clippy::manual_c_str_literals,
-    clippy::many_single_char_names,
-    clippy::missing_safety_doc,
-    clippy::not_unsafe_ptr_arg_deref,
-    clippy::too_many_arguments,
-    clippy::used_underscore_binding
+    // Timer periods are whole numbers.
+    clippy::integer_division,
+    // The closure of `dispatch_apply` outlives its helpers by waiting.
+    clippy::transmute_ptr_to_ptr,
+    clippy::used_underscore_items
 )]
 
-use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicI32, AtomicU32, AtomicU64, Ordering};
+pub(crate) mod group;
+pub(crate) mod pool;
+pub(crate) mod queue;
+pub(crate) mod source;
+pub(crate) mod sync;
 
+use alloc::boxed::Box;
+use core::ffi::c_void;
+use core::sync::atomic::{AtomicU32, Ordering};
+
+use crate::dylib::libsystem_blocks::{block_copy, block_release};
 use crate::dylib::libsystem_pthread::futex::{self, Deadline};
-use crate::dylib::libsystem_pthread::semaphore::{Semaphore, Wait};
-use crate::kh_core::heap::{free, malloc};
+use crate::kh_core::sys::strip_ptrauth_ia;
 
-type DispatchApplyFn = Option<unsafe extern "C" fn(*mut c_void, usize)>;
+const MAGIC: u32 = 0x4B48_4451;
 
-type DispatchFn = Option<unsafe extern "C" fn(*mut c_void)>;
-
-/// Opaque queue / group tokens (non-null unique soft pointers).
-static DISPATCH_MAIN_Q: AtomicI32 = AtomicI32::new(1);
-static DISPATCH_GROUP_TOKEN: AtomicI32 = AtomicI32::new(1);
-
-#[inline]
-fn soft_token(counter: &AtomicI32) -> *mut c_void {
-    let n = counter.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
-    // Non-null fake pointer in PAGEZERO-ish high half of low 32-bit? Prefer
-    // high bit set so ptr_usable checks that need PAGEZERO still pass if used.
-    ((0x1_0000_0000_usize).wrapping_add(n as usize)) as *mut c_void
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Queue,
+    Group,
+    Semaphore,
+    Source,
 }
 
-/// `dispatch_get_global_queue` → soft queue token.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_get_global_queue(
-    _identifier: isize,
-    _flags: usize,
-) -> *mut c_void {
-    soft_token(&DISPATCH_MAIN_Q)
+/// What every dispatch object starts with.
+pub(crate) struct Header {
+    magic: u32,
+    kind: Kind,
+    /// 0 for the static queues, which live forever.
+    references: AtomicU32,
+    pub(crate) suspend: u32,
+    /// Created suspended; the first resume or activate starts it.
+    pub(crate) inactive: bool,
+    pub(crate) context: *mut c_void,
+    finalizer: usize,
+    /// Queue that runs this object's work (NULL: the pool).
+    pub(crate) target: *mut queue::Queue,
 }
 
-/// `dispatch_queue_create` → soft queue token.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_queue_create(
-    _label: *const c_char,
-    _attr: *const c_void,
-) -> *mut c_void {
-    soft_token(&DISPATCH_MAIN_Q)
+impl Header {
+    pub(crate) const fn new(kind: Kind, references: u32) -> Self {
+        Self {
+            magic: MAGIC,
+            kind,
+            references: AtomicU32::new(references),
+            suspend: 0,
+            inactive: false,
+            context: core::ptr::null_mut(),
+            finalizer: 0,
+            target: core::ptr::null_mut(),
+        }
+    }
 }
 
-/// `dispatch_sync` — run block immediately.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_sync(queue: *mut c_void, block: *mut c_void) {
-    let _ = queue;
-    // Block layout: invoke function pointer at +16 on Darwin arm64 ABI-ish;
-    // we only support direct function pointers passed as the block body via
-    // clang's block literal: call through a known soft path.
-    // Prefer treating `block` as a function pointer taking no args (common
-    // for pure C blocks after invoke slot). If null, no-op.
+static LOCK: AtomicU32 = AtomicU32::new(0);
+
+/// Take the lock that guards dispatch state.
+pub(crate) fn lock() -> futex::Guard<'static> {
+    futex::lock(&LOCK)
+}
+
+/// A flag one thread waits on.
+pub(crate) struct Event(AtomicU32);
+
+impl Event {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicU32::new(0))
+    }
+
+    pub(crate) fn set(&self) {
+        self.0.store(1, Ordering::Release);
+        futex::wake_all(&self.0);
+    }
+
+    pub(crate) fn wait(&self) {
+        while self.0.load(Ordering::Acquire) == 0 {
+            futex::park(&self.0, 0, 0);
+        }
+    }
+}
+
+/// A block or function a program handed over.
+#[derive(Clone, Copy)]
+pub(crate) enum Callback {
+    Block(*mut c_void),
+    Function(usize),
+    /// A function that brought its own context.
+    Bound(usize, *mut c_void),
+}
+
+impl Callback {
+    /// A heap copy of `block`.
+    pub(crate) unsafe fn copy(block: *mut c_void) -> Self {
+        Self::Block(unsafe { block_copy(block) })
+    }
+
+    pub(crate) fn function(function: Option<unsafe extern "C" fn(*mut c_void)>) -> Self {
+        Self::Function(function.map_or(0, |f| strip_ptrauth_ia(f as usize)))
+    }
+
+    /// Fix the context a function will get.
+    pub(crate) fn bound(
+        function: Option<unsafe extern "C" fn(*mut c_void)>,
+        context: *mut c_void,
+    ) -> Self {
+        let address = function.map_or(0, |f| strip_ptrauth_ia(f as usize));
+        Self::Bound(address, context)
+    }
+
+    /// Call it; a function without its own context gets `context`.
+    pub(crate) unsafe fn call(self, context: *mut c_void) {
+        let (address, context) = match self {
+            Self::Block(block) => return unsafe { invoke(block) },
+            Self::Function(address) => (address, context),
+            Self::Bound(address, own) => (address, own),
+        };
+        if address != 0 {
+            // SAFETY: the stripped address of a `dispatch_function_t`.
+            unsafe {
+                let function: unsafe extern "C" fn(*mut c_void) = core::mem::transmute(address);
+                function(context);
+            }
+        }
+    }
+
+    /// Give up the reference [`Callback::copy`] took.
+    pub(crate) unsafe fn drop(self) {
+        if let Self::Block(block) = self {
+            unsafe { block_release(block) };
+        }
+    }
+}
+
+/// Code address of the `invoke` slot of a block.
+pub(crate) unsafe fn invoke_address(block: *mut c_void) -> usize {
+    // SAFETY: block literals keep `invoke` at offset 16.
+    strip_ptrauth_ia(unsafe { block.cast::<usize>().add(2).read() })
+}
+
+/// Run a `void (^)(void)` block.
+pub(crate) unsafe fn invoke(block: *mut c_void) {
     if block.is_null() {
         return;
     }
-    // SAFETY: soft — guest block invoke. Clang block layout: `invoke` at +16.
+    // SAFETY: a block's invoke function takes the block itself.
     unsafe {
-        let invoke = block_invoke_ptr(block);
-        if !invoke.is_null() {
-            let f: DispatchFn = core::mem::transmute(invoke);
-            if let Some(func) = f {
-                func(block);
-            }
+        let address = invoke_address(block);
+        if address != 0 {
+            let function: unsafe extern "C" fn(*mut c_void) = core::mem::transmute(address);
+            function(block);
         }
     }
 }
 
-/// Read the `invoke` function pointer from a Darwin block object (+16).
-#[inline]
-unsafe fn block_invoke_ptr(block: *mut c_void) -> *mut c_void {
-    // SAFETY: soft layout; unaligned-safe read of pointer-sized field.
+/// Misuse that libdispatch answers with a crash (`SIGTRAP`).
+pub(crate) fn trap() -> ! {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `brk #1` (what `__builtin_trap` emits) does not return.
     unsafe {
-        let slot = block.cast::<u8>().add(16);
-        let mut raw = [0_u8; 8];
-        core::ptr::copy_nonoverlapping(slot, raw.as_mut_ptr(), 8);
-        // arm64e guests store the invoke pointer signed; calling it unsigned-ly
-        // would fault, so drop the signature.
-        crate::kh_core::sys::strip_ptrauth_ia(usize::from_ne_bytes(raw)) as *mut c_void
+        core::arch::asm!("brk #1", options(noreturn));
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    // SAFETY: never returns.
+    unsafe {
+        crate::kh_core::process::abort()
     }
 }
 
-/// `dispatch_group_create` → soft group token.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_group_create() -> *mut c_void {
-    soft_token(&DISPATCH_GROUP_TOKEN)
+/// The header of `object`, if it is a dispatch object.
+unsafe fn header<'a>(object: *mut c_void) -> Option<&'a mut Header> {
+    // SAFETY: caller passes a dispatch object or NULL.
+    unsafe { object.cast::<Header>().as_mut() }.filter(|h| h.magic == MAGIC)
 }
 
-/// `dispatch_group_async` — run block immediately (soft).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_group_async(
-    group: *mut c_void,
-    queue: *mut c_void,
-    block: *mut c_void,
-) {
-    let _ = group;
-    unsafe {
-        dispatch_sync(queue, block);
+pub(crate) unsafe fn retain(object: *mut c_void) {
+    if let Some(h) = unsafe { header(object) }
+        && h.references.load(Ordering::Relaxed) != 0
+    {
+        h.references.fetch_add(1, Ordering::Relaxed);
     }
 }
 
-/// `dispatch_group_wait` → 0 (done).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_group_wait(group: *mut c_void, _timeout: u64) -> isize {
-    let _ = group;
-    0
-}
-
-/// `dispatch_apply` — run serially `iterations` times.
-///
-/// Real GCD accepts `queue == NULL` (global concurrent). Soft ignores the
-/// queue and always runs on the calling thread so modern Apple `ld`
-/// `checkUndefines` still populates its local undef vector (it drives the
-/// collect via `dispatch_apply` + a stack block).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_apply(
-    iterations: usize,
-    queue: *mut c_void,
-    block: *mut c_void,
-) {
-    let _ = queue;
-    if block.is_null() || iterations == 0 {
-        return;
-    }
-    // Cap runaway iteration counts from corrupted options (soft).
-    let iters = iterations.min(1 << 20);
-    // Block invoke for apply takes (block, index).
+/// Drop a reference. Must not be called with the lock held: the last one runs
+/// the finalizer.
+pub(crate) unsafe fn release(object: *mut c_void) {
+    // SAFETY: objects are boxes of the type their kind names.
     unsafe {
-        let invoke = block_invoke_ptr(block);
-        if invoke.is_null() {
+        let Some(h) = header(object) else {
+            return;
+        };
+        if h.references.load(Ordering::Relaxed) == 0
+            || h.references.fetch_sub(1, Ordering::AcqRel) != 1
+        {
             return;
         }
-        let f: DispatchApplyFn = core::mem::transmute(invoke);
-        if let Some(func) = f {
-            let mut idx = 0_usize;
-            while idx < iters {
-                func(block, idx);
-                idx = idx.saturating_add(1);
-            }
+        h.magic = 0;
+        let (kind, context, finalizer) = (h.kind, h.context, h.finalizer);
+        match kind {
+            Kind::Queue => queue::destroy(object.cast()),
+            Kind::Group => drop(Box::from_raw(object.cast::<group::Group>())),
+            Kind::Semaphore => drop(Box::from_raw(object.cast::<sync::SemaphoreObject>())),
+            Kind::Source => source::destroy(object.cast()),
         }
+        if !context.is_null() {
+            Callback::Function(finalizer).call(context);
+        }
+    }
+}
+
+/// Give back a queue reference while the lock is held, right after something
+/// else took one (so it cannot be the last).
+pub(crate) unsafe fn release_locked_queue(queue: *mut queue::Queue) {
+    if let Some(h) = unsafe { header(queue.cast()) }
+        && h.references.load(Ordering::Relaxed) > 1
+    {
+        h.references.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// `dispatch_retain`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_retain(object: *mut c_void) {
+    unsafe { retain(object) };
+}
+
+/// `dispatch_release`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_release(object: *mut c_void) {
+    unsafe { release(object) };
+}
+
+/// `dispatch_set_context`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_set_context(object: *mut c_void, context: *mut c_void) {
+    if let Some(h) = unsafe { header(object) } {
+        h.context = context;
+    }
+}
+
+/// `dispatch_get_context`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_get_context(object: *mut c_void) -> *mut c_void {
+    unsafe { header(object) }.map_or(core::ptr::null_mut(), |h| h.context)
+}
+
+/// `dispatch_set_finalizer_f`: runs with the context when the object dies.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_set_finalizer_f(
+    object: *mut c_void,
+    finalizer: Option<unsafe extern "C" fn(*mut c_void)>,
+) {
+    if let Some(h) = unsafe { header(object) } {
+        h.finalizer = finalizer.map_or(0, |f| strip_ptrauth_ia(f as usize));
+    }
+}
+
+/// Let a suspended or inactive object go on.
+unsafe fn resume(object: *mut c_void, activate_only: bool) {
+    // SAFETY: state changes under the lock.
+    unsafe {
+        let _held = lock();
+        let Some(h) = header(object) else {
+            return;
+        };
+        if h.inactive {
+            h.inactive = false;
+        } else if activate_only {
+            return;
+        }
+        h.suspend = h.suspend.saturating_sub(1);
+        if h.suspend != 0 {
+            return;
+        }
+        match h.kind {
+            Kind::Queue => queue::pump(object.cast()),
+            Kind::Source => source::resumed(object.cast()),
+            Kind::Group | Kind::Semaphore => {}
+        }
+    }
+}
+
+/// `dispatch_suspend`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_suspend(object: *mut c_void) {
+    // SAFETY: state changes under the lock.
+    unsafe {
+        let _held = lock();
+        if let Some(h) = header(object)
+            && h.references.load(Ordering::Relaxed) != 0
+        {
+            h.suspend = h.suspend.saturating_add(1);
+        }
+    }
+}
+
+/// `dispatch_resume`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_resume(object: *mut c_void) {
+    unsafe { resume(object, false) };
+}
+
+/// `dispatch_activate`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_activate(object: *mut c_void) {
+    unsafe { resume(object, true) };
+}
+
+/// `dispatch_set_target_queue`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn dispatch_set_target_queue(
+    object: *mut c_void,
+    target: *mut queue::Queue,
+) {
+    // SAFETY: both are dispatch objects (or a NULL target).
+    unsafe {
+        let old = {
+            let _held = lock();
+            let Some(h) = header(object) else {
+                return;
+            };
+            // The static queues keep their place.
+            if h.references.load(Ordering::Relaxed) == 0 {
+                return;
+            }
+            let new = queue::as_target(target, h.kind == Kind::Source);
+            retain(new.cast());
+            core::mem::replace(&mut h.target, new)
+        };
+        release(old.cast());
     }
 }
 
@@ -168,7 +357,7 @@ pub(crate) unsafe extern "C" fn dispatch_apply(
 // `dispatch_time_t` is opaque to programs: 0 is now, all ones is forever, an
 // uptime in nanoseconds otherwise, with the top bit marking a wall clock time.
 
-const FOREVER: u64 = u64::MAX;
+pub(crate) const FOREVER: u64 = u64::MAX;
 const WALL: u64 = 1 << 63;
 
 fn shifted(base: u64, delta: i64) -> u64 {
@@ -199,159 +388,10 @@ pub(crate) unsafe extern "C" fn dispatch_walltime(when: *const i64, delta: i64) 
     WALL | shifted(base, delta)
 }
 
-fn deadline(when: u64) -> Deadline {
+pub(crate) fn deadline(when: u64) -> Deadline {
     match when {
         FOREVER => Deadline::Never,
         _ if when & WALL != 0 => Deadline::Wall(when & !WALL),
         _ => Deadline::Uptime(when),
-    }
-}
-
-// ── semaphores ──────────────────────────────────────────────────────────────
-
-/// A `dispatch_semaphore_t`. Live ones are listed so that `dispatch_release`
-/// can tell them from the queue and group tokens.
-struct Object {
-    semaphore: Semaphore,
-    references: AtomicU32,
-    next: *mut Object,
-}
-
-static mut OBJECTS: *mut Object = core::ptr::null_mut();
-static OBJECTS_LOCK: AtomicU32 = AtomicU32::new(0);
-
-/// Run `f` on the link that points to `object`, if it is listed.
-unsafe fn with_object(object: *mut c_void, f: impl FnOnce(*mut *mut Object)) {
-    // SAFETY: the list is only touched under the lock.
-    unsafe {
-        let _held = futex::lock(&OBJECTS_LOCK);
-        let mut link = &raw mut OBJECTS;
-        while !(*link).is_null() {
-            if (*link).cast::<c_void>() == object {
-                f(link);
-                return;
-            }
-            link = &raw mut (**link).next;
-        }
-    }
-}
-
-/// `dispatch_semaphore_create`; NULL for a negative value.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_create(value: isize) -> *mut c_void {
-    if value < 0 {
-        return core::ptr::null_mut();
-    }
-    // SAFETY: fresh allocation, listed under the lock.
-    unsafe {
-        let object = malloc(size_of::<Object>()).cast::<Object>();
-        if object.is_null() {
-            return core::ptr::null_mut();
-        }
-        let semaphore = Semaphore::new();
-        semaphore.set(u32::try_from(value).unwrap_or(u32::MAX));
-        let _held = futex::lock(&OBJECTS_LOCK);
-        object.write(Object {
-            semaphore,
-            references: AtomicU32::new(1),
-            next: OBJECTS,
-        });
-        OBJECTS = object;
-        object.cast()
-    }
-}
-
-/// `dispatch_semaphore_signal`: non-zero when a thread was woken.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_signal(object: *mut c_void) -> isize {
-    // SAFETY: a semaphore from `dispatch_semaphore_create`, or NULL.
-    unsafe { object.cast::<Object>().as_ref() }.map_or(0, |o| isize::from(o.semaphore.signal()))
-}
-
-/// `dispatch_semaphore_wait`: 0 once a unit is taken, non-zero on timeout.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_semaphore_wait(
-    object: *mut c_void,
-    timeout: u64,
-) -> isize {
-    // SAFETY: a semaphore from `dispatch_semaphore_create`, or NULL.
-    unsafe { object.cast::<Object>().as_ref() }.map_or(0, |o| {
-        isize::from(o.semaphore.wait(deadline(timeout)) != Wait::Taken)
-    })
-}
-
-/// `dispatch_retain` (counted for semaphores only).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_retain(object: *mut c_void) {
-    // SAFETY: listed objects are live.
-    unsafe {
-        with_object(object, |link| {
-            (**link).references.fetch_add(1, Ordering::Relaxed);
-        });
-    }
-}
-
-/// `dispatch_release` (semaphores are freed; queues and groups are tokens).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_release(object: *mut c_void) {
-    // SAFETY: listed objects are live; the last reference unlinks and frees.
-    unsafe {
-        with_object(object, |link| {
-            let found = *link;
-            if (*found).references.fetch_sub(1, Ordering::AcqRel) == 1 {
-                *link = (*found).next;
-                free(found.cast());
-            }
-        });
-    }
-}
-
-// ── once ────────────────────────────────────────────────────────────────────
-
-const RUNNING: u64 = 1;
-/// The value the inline check in the headers looks for.
-const DONE: u64 = u64::MAX;
-
-/// Run `init` once for `predicate`; later callers wait until it has run.
-unsafe fn run_once(predicate: *mut isize, init: impl FnOnce()) {
-    // SAFETY: guest `dispatch_once_t`, 8 bytes; its low half is the futex word.
-    unsafe {
-        let Some(state) = predicate.cast::<AtomicU64>().as_ref() else {
-            return;
-        };
-        let word = &*predicate.cast::<AtomicU32>();
-        loop {
-            match state.compare_exchange(0, RUNNING, Ordering::AcqRel, Ordering::Acquire) {
-                Ok(_) => break,
-                Err(DONE) => return,
-                Err(_) => futex::park(word, 1, 0),
-            }
-        }
-        init();
-        state.store(DONE, Ordering::Release);
-        futex::wake_all(word);
-    }
-}
-
-/// `dispatch_once`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_once(predicate: *mut isize, block: *mut c_void) {
-    unsafe { run_once(predicate, || dispatch_sync(core::ptr::null_mut(), block)) };
-}
-
-/// `dispatch_once_f`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn dispatch_once_f(
-    predicate: *mut isize,
-    context: *mut c_void,
-    function: Option<unsafe extern "C" fn(*mut c_void)>,
-) {
-    unsafe {
-        run_once(predicate, || {
-            if let Some(function) = function {
-                // arm64e guests pass the function signed.
-                crate::kh_core::sys::strip_fn1(function)(context);
-            }
-        });
     }
 }

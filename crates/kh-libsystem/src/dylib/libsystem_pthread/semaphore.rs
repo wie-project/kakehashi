@@ -76,38 +76,36 @@ impl Semaphore {
         }
     }
 
-    fn changed(&self) {
-        self.seq.fetch_add(1, Ordering::Release);
+    /// Change state and tell the sleepers. Every write happens under the lock: a
+    /// waiter may take the unit and free the semaphore as soon as it is out.
+    fn publish<R>(&self, change: impl FnOnce() -> R) -> R {
+        let result = {
+            let _held = futex::lock(&self.guard);
+            let result = change();
+            self.seq.fetch_add(1, Ordering::Release);
+            result
+        };
+        // Only the address is used from here on.
         futex::wake_all(&self.seq);
+        result
     }
 
     /// Add one unit; `true` when a thread was waiting for it.
     pub(crate) fn signal(&self) -> bool {
-        let wanted = {
-            let _held = futex::lock(&self.guard);
+        self.publish(|| {
             let count = self.count.load(Ordering::Relaxed);
             self.count.store(count.saturating_add(1), Ordering::Relaxed);
             self.waiters.load(Ordering::Relaxed) > count
-        };
-        self.changed();
-        wanted
+        })
     }
 
     /// Release the threads waiting now; nothing is stored.
     fn signal_all(&self) {
-        self.advance(&self.epoch);
+        self.publish(|| self.epoch.fetch_add(1, Ordering::Release));
     }
 
     fn destroy(&self) {
-        self.advance(&self.life);
-    }
-
-    fn advance(&self, counter: &AtomicU32) {
-        {
-            let _held = futex::lock(&self.guard);
-            counter.fetch_add(1, Ordering::Release);
-        }
-        self.changed();
+        self.publish(|| self.life.fetch_add(1, Ordering::Release));
     }
 }
 

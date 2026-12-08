@@ -27,6 +27,12 @@ pub const BRK_TRAP_IMM: u32 = 0x0F00;
 const SVC_MASK: u32 = 0xFFE0_001F;
 const SVC_BASE: u32 = 0xD400_0001;
 
+/// A `brk` the program compiled in itself, not one of ours.
+#[cfg(any(test, all(target_arch = "aarch64", target_os = "linux")))]
+const fn is_program_trap(instruction: u32) -> bool {
+    instruction & 0xFFE0_001F == 0xD420_0000 && (instruction >> 5) & 0xFFFF != BRK_TRAP_IMM
+}
+
 /// AArch64 `brk #imm16`: `0xD4200000 | (imm16 << 5)`.
 const fn brk_encoding(imm16: u32) -> u32 {
     0xD420_0000 | ((imm16 & 0xFFFF) << 5)
@@ -1084,6 +1090,22 @@ unsafe extern "C" fn trap_sigaction(
     let uctx = unsafe { &mut *ctx.cast::<libc::ucontext_t>() };
     let m = &mut uctx.uc_mcontext;
     let pc = m.pc;
+
+    // Only our patched immediate is a call. Any other `brk` is the program's own
+    // trap (`__builtin_trap`): drop the handler and let it fault again, so the
+    // process dies of `SIGTRAP`.
+    // SAFETY: `pc` is the address of the instruction that just trapped.
+    let instruction = unsafe {
+        std::ptr::with_exposed_provenance::<u32>(usize::try_from(pc).unwrap_or(0)).read()
+    };
+    if is_program_trap(instruction) {
+        crate::host::disable_core_dumps();
+        // SAFETY: restoring the default action of the signal being handled.
+        unsafe {
+            libc::signal(libc::SIGTRAP, libc::SIG_DFL);
+        }
+        return;
+    }
     // Only pull the regs dispatch needs; avoid extra loads on the hot path.
     let x0 = m.regs[0];
     let x1 = m.regs[1];
@@ -1244,6 +1266,9 @@ mod tests {
         assert!(is_svc(svc80));
         assert!(!is_svc(0xD503_201F));
         assert!(!is_svc(brk_encoding(BRK_TRAP_IMM)));
+        assert!(is_program_trap(brk_encoding(1)));
+        assert!(!is_program_trap(brk_encoding(BRK_TRAP_IMM)));
+        assert!(!is_program_trap(0xD400_0001)); // svc #0
     }
 
     #[test]
