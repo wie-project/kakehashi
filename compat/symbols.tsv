@@ -320,8 +320,8 @@ _analytics_send_event_lazy	soft-stub	_analytics_send_event_lazy → soft success
 _arc4random	real	oracle:memenv. Varies between calls	oracle:memenv
 _arc4random_buf	real	oracle:memenv. Fills the buffer	oracle:memenv
 _arc4random_uniform	real	oracle:memenv. Within range, 0 and 1 give 0	oracle:memenv
-_asctime	unreviewed		
-_asctime_r	unreviewed		
+_asctime	real	oracle:datetime	oracle:datetime
+_asctime_r	real	oracle:datetime	oracle:datetime
 _asprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _atexit	real	man:atexit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
 _atof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
@@ -363,7 +363,7 @@ _clearerr	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K file
 _clock	real	oracle:memenv. Process CPU time in microseconds	oracle:memenv
 _clock_getres	real	oracle:memenv. Positive resolution, EINVAL for unknown ids	oracle:memenv
 _clock_gettime	real	oracle:memenv. CLOCK_REALTIME, MONOTONIC, MONOTONIC_RAW, UPTIME_RAW, process and thread CPU time with Darwin ids, EINVAL for unknown ids	oracle:memenv
-_clock_gettime_nsec_np	unreviewed		
+_clock_gettime_nsec_np	real	oracle:datetime	oracle:datetime
 _clonefile	unreviewed		
 _clonefileat	unreviewed		
 _close	real	oracle:fdio. EBADF for bad and already closed descriptors	oracle:fdio
@@ -380,8 +380,8 @@ _crypt	unreviewed
 _csops	unreviewed		
 _csops_audittoken	unreviewed		
 _ctermid	real	oracle:procid. /dev/tty	oracle:procid
-_ctime	unreviewed		
-_ctime_r	unreviewed		
+_ctime	real	oracle:datetime	oracle:datetime
+_ctime_r	real	oracle:datetime	oracle:datetime
 _curl_easy_cleanup	unreviewed		
 _curl_easy_duphandle	unreviewed		
 _curl_easy_getinfo	unreviewed		
@@ -404,6 +404,7 @@ _curl_multi_timeout	unreviewed
 _curl_slist_append	unreviewed		
 _curl_slist_free_all	unreviewed		
 _curl_version_info	unreviewed		
+_daylight	real	oracle:datetime	oracle:datetime
 _deflate	unreviewed		
 _deflateBound	unreviewed		
 _deflateEnd	unreviewed		
@@ -411,7 +412,7 @@ _deflateInit2_	unreviewed
 _deflateInit_	unreviewed		
 _deflateReset	unreviewed		
 _deflateSetHeader	unreviewed		
-_difftime	unreviewed		
+_difftime	real	oracle:datetime	oracle:datetime
 _digittoint	real	man:digittoint(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _dirfd	real	oracle:fdio. Descriptor of the stream	oracle:fdio
 _dirname	unreviewed		
@@ -467,6 +468,7 @@ _fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the 
 _fdopendir	real	oracle:fdio. Takes ownership of the descriptor, ENOTDIR for a file	oracle:fdio
 _feof	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ferror	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
+_fflagstostr	real	oracle:lsfmt	oracle:lsfmt
 _fflush	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ffs	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _ffsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
@@ -584,11 +586,12 @@ _getutxent	soft-stub	trivial body const
 _getwc	unreviewed		
 _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
 _getxattr	soft-stub	no extended attributes: ENOATTR	
-_gmtime	unreviewed		
-_gmtime_r	unreviewed		
+_gmtime	real	oracle:datetime	oracle:datetime
+_gmtime_r	real	oracle:datetime	oracle:datetime
 _grantpt	real	man:grantpt(3); oracle:tty	oracle:tty
-_group_from_gid	soft-stub	gid as a number (no group database)	
+_group_from_gid	real	oracle:lsfmt. Name from the group database, else the number	oracle:lsfmt
 _host_statistics	unreviewed		
+_humanize_number	real	oracle:lsfmt. Auto and fixed scales, truncation to the buffer	oracle:lsfmt
 _iconv	unreviewed		
 _iconv_close	unreviewed		
 _iconv_open	unreviewed		
@@ -666,8 +669,8 @@ _linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	orac
 _listen	unreviewed		
 _listxattr	soft-stub	empty list	
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
-_localtime	unreviewed		
-_localtime_r	unreviewed		
+_localtime	real	oracle:datetime. Zone from TZ (zoneinfo name or POSIX rule) or /etc/localtime	oracle:datetime
+_localtime_r	real	oracle:datetime	oracle:datetime
 _log10	unreviewed		
 _log2	unreviewed		
 _login_tty	real	man:login_tty(3); oracle:tty	oracle:tty
@@ -676,12 +679,12 @@ _lrand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
 _lseek	real	oracle:fdio. SEEK_SET/CUR/END and Darwin SEEK_HOLE/SEEK_DATA, EINVAL for negative results and bad whence, ESPIPE, ENXIO, /dev/null reports the requested offset	oracle:fdio
 _lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _lutimes	real	oracle:fsops. Sets times on the link itself	oracle:fsops
-_mach_absolute_time	unreviewed		
-_mach_continuous_time	unreviewed		
+_mach_absolute_time	real	oracle:datetime	oracle:datetime
+_mach_continuous_time	real	oracle:datetime	oracle:datetime
 _mach_host_self	soft-stub	mach_host_self → soft port 1	
 _mach_task_self	unreviewed		
 _mach_task_self_	unreviewed		
-_mach_timebase_info	unreviewed		
+_mach_timebase_info	real	oracle:datetime	oracle:datetime
 _makecontext	soft-stub	C makecontext → no-op	
 _malloc	real	oracle:memenv. Non-NULL and distinct for size 0, 16-byte alignment, ENOMEM for huge sizes, 64 MiB blocks, 2000-block stress	oracle:memenv
 _malloc_size	real	oracle:memenv. At least the requested size, 0 for NULL and foreign pointers	oracle:memenv
@@ -722,7 +725,7 @@ _mkfifo	real	oracle:fsstat. Errno per failure kind, field relations and struct l
 _mkpath_np	unreviewed		
 _mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
 _mktemp	real	man:mktemp(3); oracle:errmsg. Replaces trailing X, name must not exist	oracle:errmsg
-_mktime	unreviewed		
+_mktime	real	oracle:datetime. Out of range fields normalize; skipped and repeated local times; EOVERFLOW	oracle:datetime
 _mlock	soft-stub	soft success; pages stay resident on host	
 _mmap	unreviewed		
 _modf	unreviewed		
@@ -960,10 +963,11 @@ _strcspn	real	oracle:strmem. Return values, truncation, padding and empty/edge i
 _strdup	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strerror	real	man:strerror(3); oracle:errmsg. Full Darwin table 0..107 recorded on macOS; "Unknown error: N" otherwise	oracle:errmsg
 _strerror_r	real	man:strerror_r(3); oracle:errmsg. Same table; ERANGE for a short buffer, EINVAL for unknown numbers	oracle:errmsg
-_strftime	unreviewed		
+_strftime	real	oracle:datetime. All conversions, padding flags, E/O, LC_TIME layouts	oracle:datetime
 _strlcat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strlcpy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strlen	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strmode	real	oracle:lsfmt	oracle:lsfmt
 _strncasecmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strncat	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strncmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS; strcmp-family magnitudes are not claimed (sign only)	oracle:strmem
@@ -972,6 +976,7 @@ _strndup	real	oracle:strmem. Return values, truncation, padding and empty/edge i
 _strnlen	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strnstr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strpbrk	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
+_strptime	real	oracle:datetime. Field ranges, %z/%Z conversion, derived weekday and year day	oracle:datetime
 _strrchr	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strsep	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _strsignal	real	man:strsignal(3). Darwin texts include the number ("Hangup: 1"); "Unknown signal: N" otherwise; oracle:sigmisc	oracle:sigmisc
@@ -985,6 +990,7 @@ _strtok_r	real	oracle:strmem. Return values, truncation, padding and empty/edge 
 _strtol	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtold	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _strtoll	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
+_strtonum	real	oracle:lsfmt	oracle:lsfmt
 _strtoq	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtoul	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
 _strtoull	real	oracle:strnum. Bases 0/2-36, 0x prefix only before a hex digit, sign, white space, ERANGE clamp, EINVAL (no digits, bad base; end = start), negative unsigned wraps	oracle:strnum
@@ -1012,9 +1018,12 @@ _tgetflag	unreviewed
 _tgetnum	unreviewed		
 _tgetstr	unreviewed		
 _tgoto	unreviewed		
-_time	unreviewed		
+_time	real	oracle:datetime	oracle:datetime
+_timegm	real	oracle:datetime	oracle:datetime
+_timelocal	real	oracle:datetime	oracle:datetime
 _times	real	oracle:procid. ticks of 1/100 s from getrusage, monotonic return	oracle:procid
-_timespec_get	unreviewed		
+_timespec_get	real	oracle:datetime	oracle:datetime
+_timezone	real	oracle:datetime	oracle:datetime
 _tmpfile	real	man:tmpfile(3); oracle:errmsg. mkstemp in /var/tmp (fallback /tmp), unlinked, fdopen "w+"	oracle:errmsg
 _tmpnam	real	man:tmpnam(3); oracle:tmpkey,errmsg. /var/tmp/tmp.<n>.XXXXXX with a per-process counter; static buffer when null	oracle:tmpkey,errmsg
 _toascii	real	man:toascii(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
@@ -1027,6 +1036,8 @@ _tputs	unreviewed
 _truncate	real	oracle:fsops. Grow zero-fills, shrink keeps data; EISDIR, EINVAL for a negative length; follows symlinks	oracle:fsops
 _ttyname	real	oracle:procid. EBADF/ENOTTY; a tty is always named /dev/tty	oracle:procid
 _ttyname_r	real	oracle:procid. returns the error number	oracle:procid
+_tzname	real	oracle:datetime	oracle:datetime
+_tzset	real	oracle:datetime. Reloads when TZ changes; unknown zones are UTC	oracle:datetime
 _umask	real	oracle:fsops. Previous mask returned (low 12 bits kept as on macOS), applies to mkdir/open/mkfifo, not to chmod	oracle:fsops
 _uname	real	oracle:procid. Darwin / arm64 / 24.0.0 strings	oracle:procid
 _uncompress	unreviewed		
@@ -1037,7 +1048,7 @@ _unlinkat	real	oracle:fsat. AT_REMOVEDIR, EPERM for a directory without it, ENOT
 _unlockpt	real	man:unlockpt(3); oracle:tty	oracle:tty
 _unsetenv	real	oracle:memenv. Removes the variable, EINVAL for empty names and names with =	oracle:memenv
 _uselocale	soft-stub	no thread locales; return null	
-_user_from_uid	soft-stub	uid as a number (no user database); ls -l	
+_user_from_uid	real	oracle:lsfmt. Name from the passwd database, else the number	oracle:lsfmt
 _usleep	real	oracle:memenv. Returns 0	oracle:memenv
 _utime	real	oracle:fsat. struct utimbuf and NULL, ENOENT, ENOTDIR	oracle:fsat
 _utimensat	real	oracle:fsops. AT_FDCWD and dirfd forms, nanoseconds, AT_SYMLINK_NOFOLLOW, EBADF; unknown flag bits are ignored, out-of-range nanoseconds are not claimed	oracle:fsops
@@ -1077,6 +1088,7 @@ _wcschr	unreviewed
 _wcscmp	unreviewed		
 _wcscoll	unreviewed		
 _wcscpy	unreviewed		
+_wcsftime	real	oracle:datetime	oracle:datetime
 _wcslen	unreviewed		
 _wcsncmp	unreviewed		
 _wcsncpy	unreviewed		

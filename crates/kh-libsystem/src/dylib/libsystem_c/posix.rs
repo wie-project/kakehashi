@@ -80,11 +80,6 @@ fn ret_i64(ret: isize) -> i64 {
     }
 }
 
-#[inline]
-fn trunc_i64_to_c_int(v: i64) -> c_int {
-    c_int::try_from(v).unwrap_or(if v < 0 { c_int::MIN } else { c_int::MAX })
-}
-
 // ── I/O ─────────────────────────────────────────────────────────────────────
 
 /// Impl for C `open` (varargs wrapper in `open_varargs.c` — mode is stack-passed).
@@ -4043,14 +4038,15 @@ pub(crate) unsafe extern "C" fn clock() -> i64 {
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn clock_gettime_nsec_np(clock_id: c_int) -> u64 {
     let mut ts = [0_u8; 16];
-    if unsafe {
+    let ret = unsafe {
         sys::syscall2(
             266,
             u64::from(clock_id.cast_unsigned()),
             ptr_u64(ts.as_mut_ptr().cast()),
         )
-    } < 0
-    {
+    };
+    if ret < 0 {
+        apply_ret(ret);
         return 0;
     }
     let sec = u64::from_le_bytes([ts[0], ts[1], ts[2], ts[3], ts[4], ts[5], ts[6], ts[7]]);
@@ -4060,19 +4056,11 @@ pub(crate) unsafe extern "C" fn clock_gettime_nsec_np(clock_id: c_int) -> u64 {
 
 /// Darwin `mach_absolute_time` → nlist `_mach_absolute_time`.
 ///
-/// Returns nanoseconds-as-ticks. Pair with [`mach_timebase_info`] (1/1) so
-/// `ticks * numer / denom` is wall-ish ns. Observed: Apple `ld-classic` (G4).
+/// Nanoseconds of the monotonic uptime clock; pair with [`mach_timebase_info`]
+/// (1/1).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mach_absolute_time() -> u64 {
-    let mut tv = [0_u8; 16];
-    let ret = unsafe { sys::syscall2(SYS_GETTIMEOFDAY, ptr_u64(tv.as_mut_ptr().cast()), 0) };
-    if ret < 0 {
-        return 0;
-    }
-    let sec = u64::from_le_bytes([tv[0], tv[1], tv[2], tv[3], tv[4], tv[5], tv[6], tv[7]]);
-    let usec = u64::from(u32::from_le_bytes([tv[8], tv[9], tv[10], tv[11]]));
-    sec.saturating_mul(1_000_000_000)
-        .saturating_add(usec.saturating_mul(1_000))
+    unsafe { clock_gettime_nsec_np(CLOCK_UPTIME_RAW) }
 }
 
 /// Darwin `mach_timebase_info` → nlist `_mach_timebase_info`.
@@ -4093,11 +4081,15 @@ pub(crate) unsafe extern "C" fn mach_timebase_info(info: *mut u32) -> c_int {
     0
 }
 
-/// Darwin `mach_continuous_time` → nlist `_mach_continuous_time` (same as absolute).
+/// Darwin `mach_continuous_time` → nlist `_mach_continuous_time`: keeps
+/// counting while the machine sleeps.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mach_continuous_time() -> u64 {
-    unsafe { mach_absolute_time() }
+    unsafe { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }
 }
+
+const CLOCK_MONOTONIC_RAW: c_int = 4;
+const CLOCK_UPTIME_RAW: c_int = 8;
 
 /// C `qsort` → nlist `_qsort` (**heapsort**, O(n log n) worst case).
 ///
@@ -4292,11 +4284,34 @@ unsafe fn id_text(id: u32) -> *mut c_char {
     buf.cast()
 }
 
-/// C `user_from_uid` → nlist `_user_from_uid`: there is no user database, so a
-/// uid is shown as its number (`NULL` when `nouser` is set), as for an unknown
-/// user. `ls -l` calls this.
+/// Room for one `getpwuid_r` / `getgrgid_r` record.
+const NAME_REC: usize = 1024;
+static mut USER_REC: [u8; NAME_REC] = [0; NAME_REC];
+static mut GROUP_REC: [u8; NAME_REC] = [0; NAME_REC];
+
+/// Larger than `struct passwd` and `struct group`; both start with the name.
+type Record = [u64; 16];
+
+/// C `user_from_uid` → nlist `_user_from_uid`: the user name, or for an unknown
+/// uid its number (`NULL` when `nouser` is set). Own storage, so a `struct
+/// passwd` the caller holds is left alone. `ls -l` calls this.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn user_from_uid(uid: u32, nouser: c_int) -> *mut c_char {
+    let mut rec: Record = [0; 16];
+    let mut found: *mut c_void = core::ptr::null_mut();
+    // SAFETY: record and string buffer are large enough for `getpwuid_r`.
+    let rc = unsafe {
+        super::ident::getpwuid_r(
+            uid,
+            rec.as_mut_ptr().cast(),
+            (&raw mut USER_REC).cast(),
+            NAME_REC,
+            (&raw mut found).cast(),
+        )
+    };
+    if rc == 0 && !found.is_null() {
+        return core::ptr::with_exposed_provenance_mut(usize::try_from(rec[0]).unwrap_or(0));
+    }
     if nouser != 0 {
         return core::ptr::null_mut();
     }
@@ -4306,6 +4321,21 @@ pub(crate) unsafe extern "C" fn user_from_uid(uid: u32, nouser: c_int) -> *mut c
 /// C `group_from_gid` → nlist `_group_from_gid` (see [`user_from_uid`]).
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn group_from_gid(gid: u32, nogroup: c_int) -> *mut c_char {
+    let mut rec: Record = [0; 16];
+    let mut found: *mut c_void = core::ptr::null_mut();
+    // SAFETY: record and string buffer are large enough for `getgrgid_r`.
+    let rc = unsafe {
+        super::ident::getgrgid_r(
+            gid,
+            rec.as_mut_ptr().cast(),
+            (&raw mut GROUP_REC).cast(),
+            NAME_REC,
+            (&raw mut found).cast(),
+        )
+    };
+    if rc == 0 && !found.is_null() {
+        return core::ptr::with_exposed_provenance_mut(usize::try_from(rec[0]).unwrap_or(0));
+    }
     if nogroup != 0 {
         return core::ptr::null_mut();
     }
@@ -4801,395 +4831,6 @@ pub(crate) unsafe extern "C" fn timespec_get(ts: *mut c_void, base: c_int) -> c_
         p.add(1).write(nsec);
     }
     base
-}
-
-/// C `gmtime` / `localtime` → static tm (epoch stub).
-#[repr(C)]
-struct Tm {
-    sec: c_int,
-    min: c_int,
-    hour: c_int,
-    mday: c_int,
-    mon: c_int,
-    year: c_int,
-    wday: c_int,
-    yday: c_int,
-    isdst: c_int,
-    gmtoff: i64,
-    zone: *const c_char,
-}
-
-static mut TM_BUF: Tm = Tm {
-    sec: 0,
-    min: 0,
-    hour: 0,
-    mday: 1,
-    mon: 0,
-    year: 70,
-    wday: 4,
-    yday: 0,
-    isdst: 0,
-    gmtoff: 0,
-    zone: core::ptr::null(),
-};
-
-static mut ZONE: [u8; 4] = *b"UTC\0";
-
-/// C `gmtime` → nlist `_gmtime`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn gmtime(clock: *const i64) -> *mut c_void {
-    unsafe { fill_tm(clock).cast() }
-}
-
-/// C `localtime` → nlist `_localtime`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn localtime(clock: *const i64) -> *mut c_void {
-    unsafe { fill_tm(clock).cast() }
-}
-
-/// C `gmtime_r` → nlist `_gmtime_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn gmtime_r(clock: *const i64, result: *mut c_void) -> *mut c_void {
-    if result.is_null() {
-        return core::ptr::null_mut();
-    }
-    unsafe {
-        fill_tm_into(clock, result.cast());
-        result
-    }
-}
-
-/// C `localtime_r` → nlist `_localtime_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn localtime_r(clock: *const i64, result: *mut c_void) -> *mut c_void {
-    unsafe { gmtime_r(clock, result) }
-}
-
-/// C `difftime` → nlist `_difftime`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn difftime(time1: f64, time0: f64) -> f64 {
-    time1 - time0
-}
-
-/// POSIX `asctime` buffer: `"Www Mmm dd hh:mm:ss yyyy\n"` + NUL (26+1).
-static mut CTIME_BUF: [c_char; 32] = [0; 32];
-
-const WEEKDAYS: [&[u8; 3]; 7] = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
-const MONTHS: [&[u8; 3]; 12] = [
-    b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep", b"Oct", b"Nov", b"Dec",
-];
-
-#[allow(clippy::integer_division)]
-fn write_two_digits(dst: &mut [u8], tens_idx: usize, v: c_int, space_pad_tens: bool) {
-    let n = v.max(0);
-    let tens = n / 10;
-    let ones = n % 10;
-    if let Some(slot) = dst.get_mut(tens_idx) {
-        *slot = if space_pad_tens && tens == 0 {
-            b' '
-        } else {
-            b'0'.wrapping_add(u8::try_from(tens).unwrap_or(0))
-        };
-    }
-    if let Some(slot) = dst.get_mut(tens_idx.saturating_add(1)) {
-        *slot = b'0'.wrapping_add(u8::try_from(ones).unwrap_or(0));
-    }
-}
-
-/// `"Www Mmm dd hh:mm:ss yyyy\n\0"` into `dst` (needs 27 bytes).
-unsafe fn write_asctime(tm: &Tm, dst: *mut c_char) {
-    let mut buf = *b"Thu Jan  1 00:00:00 1970\n\0";
-    let w = usize::try_from(tm.wday.rem_euclid(7)).unwrap_or(0);
-    let mo = usize::try_from(tm.mon.rem_euclid(12)).unwrap_or(0);
-    if let (Some(day), Some(slot)) = (WEEKDAYS.get(w), buf.get_mut(0..3)) {
-        slot.copy_from_slice(*day);
-    }
-    if let (Some(mon), Some(slot)) = (MONTHS.get(mo), buf.get_mut(4..7)) {
-        slot.copy_from_slice(*mon);
-    }
-    write_two_digits(&mut buf, 8, tm.mday, true);
-    write_two_digits(&mut buf, 11, tm.hour, false);
-    write_two_digits(&mut buf, 14, tm.min, false);
-    write_two_digits(&mut buf, 17, tm.sec, false);
-    let year = tm.year.saturating_add(1900).max(0);
-    let y = u32::try_from(year).unwrap_or(1970);
-    #[allow(clippy::integer_division)]
-    {
-        if let Some(slot) = buf.get_mut(20) {
-            *slot = b'0'.wrapping_add(u8::try_from((y / 1000) % 10).unwrap_or(1));
-        }
-        if let Some(slot) = buf.get_mut(21) {
-            *slot = b'0'.wrapping_add(u8::try_from((y / 100) % 10).unwrap_or(9));
-        }
-        if let Some(slot) = buf.get_mut(22) {
-            *slot = b'0'.wrapping_add(u8::try_from((y / 10) % 10).unwrap_or(7));
-        }
-        if let Some(slot) = buf.get_mut(23) {
-            *slot = b'0'.wrapping_add(u8::try_from(y % 10).unwrap_or(0));
-        }
-    }
-    unsafe {
-        core::ptr::copy_nonoverlapping(buf.as_ptr().cast::<c_char>(), dst, buf.len());
-    }
-}
-
-/// C `asctime` → nlist `_asctime`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn asctime(tm: *const c_void) -> *mut c_char {
-    if tm.is_null() {
-        return core::ptr::null_mut();
-    }
-    unsafe {
-        write_asctime(&*tm.cast::<Tm>(), CTIME_BUF.as_mut_ptr());
-        CTIME_BUF.as_mut_ptr()
-    }
-}
-
-/// C `asctime_r` → nlist `_asctime_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn asctime_r(tm: *const c_void, buf: *mut c_char) -> *mut c_char {
-    if tm.is_null() || buf.is_null() {
-        return core::ptr::null_mut();
-    }
-    unsafe {
-        write_asctime(&*tm.cast::<Tm>(), buf);
-        buf
-    }
-}
-
-/// C `ctime` → nlist `_ctime` (otool `-l` timestamps).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn ctime(clock: *const i64) -> *mut c_char {
-    unsafe { asctime(fill_tm(clock).cast()) }
-}
-
-/// C `ctime_r` → nlist `_ctime_r`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn ctime_r(clock: *const i64, buf: *mut c_char) -> *mut c_char {
-    if buf.is_null() {
-        return core::ptr::null_mut();
-    }
-    let mut tmp = Tm {
-        sec: 0,
-        min: 0,
-        hour: 0,
-        mday: 1,
-        mon: 0,
-        year: 70,
-        wday: 4,
-        yday: 0,
-        isdst: 0,
-        gmtoff: 0,
-        zone: core::ptr::null(),
-    };
-    unsafe {
-        fill_tm_into(clock, core::ptr::addr_of_mut!(tmp));
-        write_asctime(&tmp, buf);
-        buf
-    }
-}
-
-unsafe fn fill_tm(clock: *const i64) -> *mut Tm {
-    unsafe {
-        fill_tm_into(clock, core::ptr::addr_of_mut!(TM_BUF));
-        core::ptr::addr_of_mut!(TM_BUF)
-    }
-}
-
-unsafe fn fill_tm_into(clock: *const i64, out: *mut Tm) {
-    let t = if clock.is_null() {
-        0
-    } else {
-        unsafe { clock.read() }
-    };
-    // Very rough breakdown (enough for bind + trivial callers / HTTP dates).
-    let days = t.div_euclid(86_400);
-    let sod = t.rem_euclid(86_400);
-    unsafe {
-        (*out).sec = trunc_i64_to_c_int(sod.rem_euclid(60));
-        (*out).min = trunc_i64_to_c_int(sod.div_euclid(60).rem_euclid(60));
-        (*out).hour = trunc_i64_to_c_int(sod.div_euclid(3_600));
-        (*out).mday = trunc_i64_to_c_int(days.rem_euclid(28).saturating_add(1));
-        (*out).mon = 0;
-        (*out).year = trunc_i64_to_c_int(70_i64.saturating_add(days.div_euclid(365)));
-        (*out).wday = trunc_i64_to_c_int(days.saturating_add(4).rem_euclid(7));
-        (*out).yday = trunc_i64_to_c_int(days.rem_euclid(365));
-        (*out).isdst = 0;
-        (*out).gmtoff = 0;
-        (*out).zone = core::ptr::addr_of!(ZONE).cast();
-    }
-}
-
-fn strftime_push(out: &mut [u8; 128], oi: &mut usize, b: u8) -> bool {
-    if oi.saturating_add(1) >= out.len() {
-        return false;
-    }
-    let Some(slot) = out.get_mut(*oi) else {
-        return false;
-    };
-    *slot = b;
-    *oi = oi.saturating_add(1);
-    true
-}
-
-fn strftime_push_str(out: &mut [u8; 128], oi: &mut usize, bytes: &[u8]) -> bool {
-    for &b in bytes {
-        if b == 0 {
-            break;
-        }
-        if !strftime_push(out, oi, b) {
-            return false;
-        }
-    }
-    true
-}
-
-fn strftime_push_u(out: &mut [u8; 128], oi: &mut usize, mut v: u32, width: usize) -> bool {
-    let mut buf = [b'0'; 8];
-    let mut i = 8_usize;
-    if v == 0 {
-        i = i.saturating_sub(1);
-    } else {
-        while v > 0 && i > 0 {
-            i = i.saturating_sub(1);
-            let digit = u8::try_from(v % 10).unwrap_or(0);
-            if let Some(slot) = buf.get_mut(i) {
-                *slot = b'0'.wrapping_add(digit);
-            }
-            v /= 10;
-        }
-    }
-    let digits = 8_usize.saturating_sub(i);
-    let pad = width.saturating_sub(digits);
-    for _ in 0..pad {
-        if !strftime_push(out, oi, b'0') {
-            return false;
-        }
-    }
-    let Some(slice) = buf.get(i..) else {
-        return false;
-    };
-    strftime_push_str(out, oi, slice)
-}
-
-/// C `strftime` → nlist `_strftime` (subset for HTTP / logs).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn strftime(
-    s: *mut c_char,
-    max: usize,
-    format: *const c_char,
-    tm: *const c_void,
-) -> usize {
-    // Darwin PAGEZERO is 4 GiB; refuse low/unrebased buffers.
-    if s.is_null()
-        || s.addr() < crate::dylib::libsystem_c::stdio::PAGEZERO_END
-        || max == 0
-        || format.is_null()
-        || format.addr() < crate::dylib::libsystem_c::stdio::PAGEZERO_END
-        || tm.is_null()
-        || tm.addr() < crate::dylib::libsystem_c::stdio::PAGEZERO_END
-    {
-        return 0;
-    }
-    let max = max.min(4096);
-    let t = unsafe { &*tm.cast::<Tm>() };
-    let mut out = [0_u8; 128];
-    let mut oi = 0_usize;
-    let mut fi = 0_usize;
-    // SAFETY: format is a guest C string (checked above).
-    unsafe {
-        loop {
-            let c = format.add(fi).read().cast_unsigned();
-            if c == 0 {
-                break;
-            }
-            fi = fi.saturating_add(1);
-            if c != b'%' {
-                if !strftime_push(&mut out, &mut oi, c) {
-                    return 0;
-                }
-                continue;
-            }
-            let spec = format.add(fi).read().cast_unsigned();
-            if spec == 0 {
-                break;
-            }
-            fi = fi.saturating_add(1);
-            let ok = match spec {
-                b'%' => strftime_push(&mut out, &mut oi, b'%'),
-                b'Y' => strftime_push_u(
-                    &mut out,
-                    &mut oi,
-                    u32::try_from(t.year.saturating_add(1900)).unwrap_or(0),
-                    4,
-                ),
-                b'm' => strftime_push_u(
-                    &mut out,
-                    &mut oi,
-                    u32::try_from(t.mon.saturating_add(1)).unwrap_or(1),
-                    2,
-                ),
-                b'd' | b'e' => {
-                    strftime_push_u(&mut out, &mut oi, u32::try_from(t.mday).unwrap_or(1), 2)
-                }
-                b'H' => strftime_push_u(&mut out, &mut oi, u32::try_from(t.hour).unwrap_or(0), 2),
-                b'M' => strftime_push_u(&mut out, &mut oi, u32::try_from(t.min).unwrap_or(0), 2),
-                b'S' => strftime_push_u(&mut out, &mut oi, u32::try_from(t.sec).unwrap_or(0), 2),
-                b'a' => {
-                    let days = [b"Sun", b"Mon", b"Tue", b"Wed", b"Thu", b"Fri", b"Sat"];
-                    let idx = usize::try_from(t.wday.rem_euclid(7)).unwrap_or(0);
-                    strftime_push_str(&mut out, &mut oi, days.get(idx).copied().unwrap_or(b"???"))
-                }
-                b'b' | b'h' => {
-                    let mons = [
-                        b"Jan", b"Feb", b"Mar", b"Apr", b"May", b"Jun", b"Jul", b"Aug", b"Sep",
-                        b"Oct", b"Nov", b"Dec",
-                    ];
-                    let idx = usize::try_from(t.mon.rem_euclid(12)).unwrap_or(0);
-                    strftime_push_str(&mut out, &mut oi, mons.get(idx).copied().unwrap_or(b"???"))
-                }
-                b'Z' => strftime_push_str(&mut out, &mut oi, b"UTC"),
-                b'z' => strftime_push_str(&mut out, &mut oi, b"+0000"),
-                b'T' => strftime_push_str(&mut out, &mut oi, b"T"),
-                _ => strftime_push(&mut out, &mut oi, spec),
-            };
-            if !ok {
-                return 0;
-            }
-        }
-    }
-    if oi.saturating_add(1) > max {
-        return 0;
-    }
-    unsafe {
-        let mut i = 0_usize;
-        while i < oi {
-            let b = out.get(i).copied().unwrap_or(0);
-            s.add(i).write(b.cast_signed());
-            i = i.saturating_add(1);
-        }
-        s.add(oi).write(0);
-    }
-    oi
-}
-
-/// C `mktime` → nlist `_mktime`.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn mktime(tm: *mut c_void) -> i64 {
-    if tm.is_null() {
-        return -1;
-    }
-    unsafe {
-        let t = &*tm.cast::<Tm>();
-        let year_off = i64::from(t.year.wrapping_sub(70));
-        let days = year_off
-            .saturating_mul(365)
-            .saturating_add(i64::from(t.yday));
-        days.saturating_mul(86_400)
-            .saturating_add(i64::from(t.hour).saturating_mul(3_600))
-            .saturating_add(i64::from(t.min).saturating_mul(60))
-            .saturating_add(i64::from(t.sec))
-    }
 }
 
 // ── heap ────────────────────────────────────────────────────────────────────

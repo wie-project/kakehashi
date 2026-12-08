@@ -179,6 +179,7 @@ pub fn materialize(root: &Path) -> io::Result<()> {
     // work without mknod (containers often lack CAP_MKNOD). Needed by Apple
     // `git` (`/dev/null`) and many other CLI tools.
     ensure_dev_nodes(root)?;
+    ensure_timezone_links(root)?;
     // Git SSH remotes: guest `execvp("ssh")` → host OpenSSH (not in CLT).
     // Guest `/bin/sh` comes from the user-copied macOS prefix (`bin/`).
     ensure_host_ssh_bridge(root)?;
@@ -272,6 +273,37 @@ pub fn ensure_dev_nodes(root: &Path) -> io::Result<()> {
         // From `dev/X` → `../Volumes/linux/dev/X` → host `/dev/X`.
         let target = format!("../{VOLUMES_LINUX}/dev/{name}");
         std::os::unix::fs::symlink(target, &link_path)?;
+    }
+    Ok(())
+}
+
+/// Time zone data comes from the Linux host: the zone database and the
+/// machine's local zone.
+const TIMEZONE_LINKS: &[(&str, &str)] = &[
+    (
+        "usr/share/zoneinfo",
+        "../../Volumes/linux/usr/share/zoneinfo",
+    ),
+    ("private/etc/localtime", "../../Volumes/linux/etc/localtime"),
+];
+
+/// Ensure guest `/usr/share/zoneinfo` and `/etc/localtime` reach the host data.
+///
+/// Idempotent. A real file or directory from a copied macOS prefix is kept; a
+/// symlink pointing elsewhere (macOS targets `/var/db/timezone`) is replaced.
+pub(super) fn ensure_timezone_links(root: &Path) -> io::Result<()> {
+    for (rel, target) in TIMEZONE_LINKS {
+        let link = root.join(rel);
+        if let Ok(meta) = link.symlink_metadata() {
+            if !meta.file_type().is_symlink() || fs::read_link(&link)? == Path::new(target) {
+                continue;
+            }
+            fs::remove_file(&link)?;
+        }
+        if let Some(parent) = link.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        std::os::unix::fs::symlink(target, &link)?;
     }
     Ok(())
 }
@@ -617,6 +649,9 @@ mod tests {
         // Idempotent ensure after materialize.
         ensure_libcxx_symlink(&root).expect("ensure again");
         ensure_dev_nodes(&root).expect("dev nodes again");
+        ensure_timezone_links(&root).expect("zone links again");
+        let zones = fs::read_link(root.join("etc/localtime")).expect("localtime");
+        assert_eq!(zones, Path::new("../../Volumes/linux/etc/localtime"));
         ensure_host_ssh_bridge(&root).expect("ssh bridge again");
 
         fs::remove_dir_all(&root).expect("cleanup");

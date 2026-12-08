@@ -305,6 +305,7 @@ fn refresh_bottle(path: &Path, opts: &CreateOptions<'_>) -> Result<CreateResult,
     layout::ensure_libiconv_symlink(path)?;
     layout::ensure_security_framework_alias(path)?;
     layout::ensure_dev_nodes(path)?;
+    layout::ensure_timezone_links(path)?;
     layout::ensure_host_ssh_bridge(path)?;
     layout::ensure_clt_m4_shims(path)?;
     let libsystem = install_libsystem_for_create(path, opts)?;

@@ -542,6 +542,11 @@ const ABMONTHS: [&[u8]; 12] = [
     b"Oct\0", b"Nov\0", b"Dec\0",
 ];
 
+/// The NUL-terminated `nl_langinfo` string of the current locale.
+pub(crate) fn langinfo_bytes(item: c_int) -> &'static [u8] {
+    c_locale_nl(item)
+}
+
 fn c_locale_nl(item: c_int) -> &'static [u8] {
     if item == CODESET {
         return super::locale_state::codeset();

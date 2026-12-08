@@ -1,5 +1,6 @@
 //! `libsystem_c` — C library surface (stdio, string, POSIX, net, …).
 
+pub(crate) mod bsd_fmt;
 pub(crate) mod ctype_narrow;
 pub(crate) mod dl;
 pub(crate) mod dns_name;
@@ -20,10 +21,13 @@ pub(crate) mod regex;
 pub(crate) mod simple;
 pub(crate) mod stdio;
 pub(crate) mod stdio_buf;
+pub(crate) mod strftime;
 pub(crate) mod string;
 pub(crate) mod string_bsd;
 pub(crate) mod strtod;
 pub(crate) mod strtoint;
+pub(crate) mod time;
 pub(crate) mod tty;
 pub(crate) mod utf8;
 pub(crate) mod wide_ctype;
+pub(crate) mod zone;

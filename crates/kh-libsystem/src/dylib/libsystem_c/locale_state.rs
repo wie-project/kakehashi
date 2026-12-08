@@ -297,7 +297,35 @@ pub(crate) fn langinfo(item: c_int) -> Option<&'static [u8]> {
     };
     let row = LANGINFO.get(idx)?;
     let slot = usize::try_from(item).ok()?.checked_sub(1)?;
-    row.get(slot).copied()
+    (slot < ITEMS).then(|| row.get(slot).copied()).flatten()
+}
+
+/// `nl_langinfo` items in a table row; the `strftime` extras follow them.
+const ITEMS: usize = 57;
+
+fn time_extra(slot: usize) -> Option<&'static [u8]> {
+    let s = LANGINFO.get(TIME_IDX.load(Ordering::Relaxed))?.get(slot)?;
+    s.strip_suffix(&[0])
+}
+
+/// The month name used on its own (`%OB`); `None` selects the `C` data.
+pub(crate) fn standalone_month(mon: c_int) -> Option<&'static [u8]> {
+    time_extra(ITEMS + usize::try_from(mon).ok().filter(|&m| m < 12)?).filter(|s| !s.is_empty())
+}
+
+/// The `%+` layout of `LC_TIME`; `None` selects the `C` one.
+pub(crate) fn date_fmt() -> Option<&'static [u8]> {
+    time_extra(ITEMS + 12).filter(|s| !s.is_empty())
+}
+
+/// What `%p` prints, which may be nothing; `None` selects the `C` data.
+pub(crate) fn am_pm(pm: bool) -> Option<&'static [u8]> {
+    time_extra(ITEMS + 13 + usize::from(pm))
+}
+
+/// The `%r` layout, which may be empty; `None` selects the `C` data.
+pub(crate) fn ampm_fmt() -> Option<&'static [u8]> {
+    time_extra(ITEMS + 15)
 }
 static MON_IDX_INFO: AtomicUsize = AtomicUsize::new(NONE);
 
