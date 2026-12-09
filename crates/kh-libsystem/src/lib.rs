@@ -77,6 +77,9 @@ fn panic_handler(_info: &core::panic::PanicInfo<'_>) -> ! {
     }
 }
 
-/// Required when linking freestanding against `libcore`; we never unwind.
+/// Required when linking freestanding against `libcore`. Rust frames have no
+/// cleanups worth running here, so the C++ unwinder is told to keep going.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_eh_personality() {}
+pub extern "C" fn rust_eh_personality() -> i32 {
+    8 // _URC_CONTINUE_UNWIND
+}

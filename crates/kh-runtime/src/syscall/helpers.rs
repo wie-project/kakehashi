@@ -313,6 +313,13 @@ pub(crate) const KH_HELPER_TLS_WRAP: u32 = KH_HELPER_BASE | 0x19;
 /// `2` seek), `x2` = position for seek. Returns the position (tell) or `-errno`.
 pub(crate) const KH_HELPER_DIRCTL: u32 = KH_HELPER_BASE | 0x1A;
 
+/// Find the unwind sections of the image that contains a code address.
+///
+/// `x0` = pc, `x1` = out VA of seven `u64`: `[base, text_lo, text_hi,
+/// unwind_info, unwind_info_len, eh_frame, eh_frame_len]`. Returns `1` when an
+/// image contains `pc`, `0` otherwise.
+pub(crate) const KH_HELPER_UNWIND_IMAGE: u32 = KH_HELPER_BASE | 0x1B;
+
 const CSTR_MAX: usize = 1 << 20;
 const NAME_MAX: usize = 255;
 const GAI_REC: usize = 48;
@@ -353,6 +360,7 @@ pub(crate) fn dispatch_helper(args: SyscallArgs) -> SyscallResult {
         KH_HELPER_SPAWN => super::process::handle_spawn_helper(args),
         KH_HELPER_MAIN_STACK => handle_main_stack(args),
         KH_HELPER_TLV_COPY => handle_tlv_copy(args),
+        KH_HELPER_UNWIND_IMAGE => handle_unwind_image(args),
         KH_HELPER_ARGV => handle_argv(args),
         KH_HELPER_TLS_WRAP => handle_tls_wrap(args),
         _ => SyscallResult::err("kh_helper", EINVAL),
@@ -1062,6 +1070,31 @@ fn handle_tlv_copy(args: SyscallArgs) -> SyscallResult {
     }
     guest_write(out, &buf);
     SyscallResult::ok(name, total)
+}
+
+fn handle_unwind_image(args: SyscallArgs) -> SyscallResult {
+    let name = "kh_unwind_image";
+    let out = args.x1;
+    if out == 0 || !registry_check_range(out, 56, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let Some(img) = crate::process::unwind_image_for_pc(args.x0) else {
+        return SyscallResult::ok(name, 0);
+    };
+    let mut buf = Vec::with_capacity(56);
+    for v in [
+        img.base,
+        img.text_lo,
+        img.text_hi,
+        img.unwind_info,
+        img.unwind_info_len,
+        img.eh_frame,
+        img.eh_frame_len,
+    ] {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    guest_write(out, &buf);
+    SyscallResult::ok(name, 1)
 }
 
 fn handle_main_stack(args: SyscallArgs) -> SyscallResult {

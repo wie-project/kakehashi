@@ -4,6 +4,10 @@
     {"scenario": "stoi", "output": "empty: stoi: no conversion\nalpha: stoi: no conversion\nbig: stoi: out of range\nneg big: stoi: out of range\nedge: stoi: out of range\n"},
     {"scenario": "new", "output": "big: std::bad_alloc\nbig array: std::bad_alloc\nbig with handler: std::bad_alloc\nhandler calls 1\nhandler reset 1\n"},
     {"scenario": "weak", "output": "bad weak: bad_weak_ptr\n"},
-    {"scenario": "catch", "output": "const char* literal\nconst char*\nint 42\nenum 0\nside\nbase\nmid\nbad_alloc std::bad_alloc\nruntime rt\nwchar\nrethrown 2\nrethrow 7\ncast ref: std::bad_cast\nunwound\nafter unwind\n"}
+    {"scenario": "catch", "output": "const char* literal\nconst char*\nint 42\nenum 0\nside\nbase\nmid\nbad_alloc std::bad_alloc\nruntime rt\nwchar\nrethrown 2\nrethrow 7\ncast ref: std::bad_cast\nunwound\nafter unwind\n"},
+    {"scenario": "unwind", "output": "~0 ~1 ~2 ~3 ~4 ~5 \ncaught bottom\n~99 mix 2\n~99 \nkept 17\nby value 7 live 3 copies 1\nby ref 7\nafter live 1\ncatch all\nreplaced inner\nnested 2\nrethrown 1\nuncaught 0\nin dtor uncaught 1\nthrough qsort: from comparator\n"},
+    {"scenario": "convert", "output": "virtual base 1\nvA\nptr to vbase 1 same 1\nvoid* 1\nconst int* 4\nconst int* not caught as int*\nnullptr_t\nlong 5\nfloat 3.5\nexception_ptr saved\n"},
+    {"scenario": "library", "output": "stol: stol: no conversion\nstoul big: stoul: out of range\nstod: stod: no conversion\nstod range: stod: out of range\nstoll: stoll: no conversion\nresize: basic_string\nvec at: vector\nvec reserve: vector\nfunction: std::bad_function_call\noptional: bad_optional_access\ntypeid: std::bad_typeid\njoin twice: thread::join failed: Invalid argument\nrelock: unique_lock::lock: already locked: Resource deadlock avoided\nunlock: unique_lock::unlock: not locked: Operation not permitted\nbad random: ok\nsystem_error: open: No such file or directory\nthread caught 5\n"},
+    {"scenario": "terminate", "output": "terminate handler ran\nchild exited 0\nuncaught signal 6\nnoexcept signal 6\n"}
   ]
 }

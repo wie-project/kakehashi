@@ -342,7 +342,41 @@ fn register_dyld_images(session: &LoadSession) {
             .map(|e| (e.name.clone(), e.value.wrapping_add(slide)));
         kh_runtime::dyld_register_image(img.path.clone(), img.install_name.clone(), exports);
         register_image_tlv_template(img, slide);
+        register_image_unwind(img, slide);
     }
+}
+
+/// Give the runtime this image's code range and unwind sections, so the
+/// guest's exception unwinder can find the frame layout for a return address.
+fn register_image_unwind(img: &crate::session::ProcessImage, slide: u64) {
+    let Some(macho) = img.image.as_ref() else {
+        return;
+    };
+    let mut out = kh_runtime::process::UnwindImage::default();
+    for seg in &macho.segments {
+        if seg.name == "__TEXT" {
+            out.base = seg.vmaddr.wrapping_add(slide);
+        }
+        for s in &seg.sections {
+            let va = s.addr.wrapping_add(slide);
+            match (seg.name.as_str(), s.name.as_str()) {
+                ("__TEXT", "__text") => {
+                    out.text_lo = va;
+                    out.text_hi = va.saturating_add(s.size);
+                }
+                ("__TEXT", "__unwind_info") => {
+                    out.unwind_info = va;
+                    out.unwind_info_len = s.size;
+                }
+                ("__TEXT", "__eh_frame") => {
+                    out.eh_frame = va;
+                    out.eh_frame_len = s.size;
+                }
+                _ => {}
+            }
+        }
+    }
+    kh_runtime::process::register_unwind_image(out);
 }
 
 fn register_image_tlv_template(img: &crate::session::ProcessImage, slide: u64) {

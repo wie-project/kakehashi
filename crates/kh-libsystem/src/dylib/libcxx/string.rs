@@ -25,7 +25,6 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 
 use crate::kh_core::heap::{free, malloc};
-use crate::kh_core::trace;
 
 const REP_SIZE: usize = 24;
 /// Max payload chars in short mode (room for NUL in 23-byte buffer).
@@ -140,10 +139,7 @@ fn set_long(this: *mut c_void, s: *const u8, len: usize) {
     let cap = recommend_long_alloc(len);
     let p = unsafe { malloc(cap) }.cast::<u8>();
     if p.is_null() {
-        trace::force_note(b"[kh-libsystem] basic_string OOM\n");
-        unsafe {
-            crate::kh_core::process::exit_now(1);
-        }
+        throw_bad_alloc();
     }
     unsafe {
         if len > 0 && !s.is_null() {
@@ -217,9 +213,7 @@ fn allocate(count: usize) -> *mut u8 {
     // SAFETY: plain allocation.
     let p = unsafe { malloc(count) }.cast::<u8>();
     if p.is_null() {
-        trace::force_note(b"[kh-libsystem] basic_string OOM\n");
-        // SAFETY: never returns.
-        unsafe { crate::kh_core::process::exit_now(1) };
+        throw_bad_alloc();
     }
     p
 }
@@ -264,6 +258,44 @@ enum Source {
     Fill(u8),
 }
 
+/// Longest string `max_size()` allows.
+const MAX_SIZE: usize = (usize::MAX - 16) >> 1;
+
+unsafe extern "C" {
+    /// `throw std::bad_alloc()` (libcxxabi/c/cxx_classes.cpp).
+    fn __kh_throw_bad_alloc() -> !;
+    /// `throw std::length_error(msg)` (libcxxabi/c/cxx_classes.cpp).
+    fn __kh_throw_length_error(msg: *const c_char) -> !;
+    /// `throw std::out_of_range(msg)` (libcxxabi/c/cxx_classes.cpp).
+    fn __kh_throw_out_of_range(msg: *const c_char) -> !;
+}
+
+fn throw_bad_alloc() -> ! {
+    // SAFETY: C++ helper that throws.
+    unsafe { __kh_throw_bad_alloc() }
+}
+
+/// `throw std::length_error("basic_string")` when `len + extra` is beyond `max_size()`.
+fn check_len(len: usize, extra: usize) {
+    if extra > MAX_SIZE.saturating_sub(len).saturating_sub(1) {
+        // SAFETY: C++ helper that throws.
+        unsafe { __kh_throw_length_error(c"basic_string".as_ptr()) }
+    }
+}
+
+/// `throw std::out_of_range("basic_string")`.
+fn throw_out_of_range() -> ! {
+    // SAFETY: C++ helper that throws.
+    unsafe { __kh_throw_out_of_range(c"basic_string".as_ptr()) }
+}
+
+/// Positions past the end are `out_of_range`.
+fn check_pos(this: *const c_void, pos: usize) {
+    if !this.is_null() && pos > current_len(this) {
+        throw_out_of_range();
+    }
+}
+
 /// Replace `n_del` chars at `pos` with `n_add` chars. The buffer stays where it
 /// is while the result fits the capacity: programs keep pointers into it.
 fn splice(this: *mut c_void, pos: usize, n_del: usize, source: Source, n_add: usize) {
@@ -274,6 +306,7 @@ fn splice(this: *mut c_void, pos: usize, n_del: usize, source: Source, n_add: us
     let pos = pos.min(len);
     let n_del = n_del.min(len - pos);
     let tail = len - pos - n_del;
+    check_len(pos + tail, n_add);
     let new_len = (pos + tail).saturating_add(n_add);
     let cap = capacity(this);
 
@@ -512,6 +545,9 @@ pub(crate) unsafe extern "C" fn string_copy_assign(
 /// `reserve(size_t)`: only ever grows.
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm")]
 pub(crate) unsafe extern "C" fn string_reserve(this: *mut c_void, res: usize) {
+    if res > MAX_SIZE {
+        check_len(0, res);
+    }
     if !this.is_null() && res > capacity(this) {
         reallocate(this, recommend(res), current_len(this), 0, 0, |_| {});
     }
@@ -540,6 +576,7 @@ pub(crate) unsafe extern "C" fn string_grow_by(
     if this.is_null() {
         return;
     }
+    check_len(old_cap, delta_cap);
     let n_copy = n_copy.min(old_sz);
     let after_del = old_sz.saturating_sub(n_copy).saturating_sub(n_del);
     // Host `__grow_by` (SDK string ~2560):
@@ -559,10 +596,7 @@ pub(crate) unsafe extern "C" fn string_grow_by(
     let old_ptr = current_data(this);
     let p = unsafe { malloc(alloc_count) }.cast::<u8>();
     if p.is_null() {
-        trace::force_note(b"[kh-libsystem] __grow_by OOM\n");
-        unsafe {
-            crate::kh_core::process::exit_now(1);
-        }
+        throw_bad_alloc();
     }
     unsafe {
         if n_copy > 0 && !old_ptr.is_null() {
@@ -625,6 +659,7 @@ pub(crate) unsafe extern "C" fn string_grow_by_and_replace(
     if this.is_null() {
         return;
     }
+    check_len(old_cap, delta_cap);
     let n_copy = n_copy.min(old_sz);
     let after_del = old_sz.saturating_sub(n_copy).saturating_sub(n_del);
     let new_sz = n_copy.saturating_add(n_add).saturating_add(after_del);
@@ -638,10 +673,7 @@ pub(crate) unsafe extern "C" fn string_grow_by_and_replace(
     let old_ptr = current_data(this);
     let p = unsafe { malloc(alloc_count) }.cast::<u8>();
     if p.is_null() {
-        trace::force_note(b"[kh-libsystem] __grow_by_and_replace OOM\n");
-        unsafe {
-            crate::kh_core::process::exit_now(1);
-        }
+        throw_bad_alloc();
     }
     unsafe {
         if n_copy > 0 && !old_ptr.is_null() {
@@ -696,10 +728,7 @@ pub(crate) unsafe extern "C" fn string_at(this: *mut c_void, pos: usize) -> *mut
     }
     let len = current_len(this);
     if pos >= len {
-        trace::force_note(b"[kh-libsystem] basic_string::at OOB\n");
-        unsafe {
-            crate::kh_core::process::exit_now(1);
-        }
+        throw_out_of_range();
     }
     unsafe { current_data(this).add(pos).cast_mut().cast() }
 }
@@ -727,8 +756,8 @@ pub(crate) unsafe extern "C" fn string_ctor_substr(
         return;
     }
     let olen = current_len(other);
-    if pos >= olen {
-        return;
+    if pos > olen {
+        throw_out_of_range();
     }
     let take = n.min(olen.saturating_sub(pos));
     // SAFETY: `pos` is inside the source.
@@ -757,6 +786,7 @@ pub(crate) unsafe extern "C" fn string_insert_ptr_len(
     s: *const c_char,
     n: usize,
 ) -> *mut c_void {
+    check_pos(this, pos);
     splice(this, pos, 0, Source::Chars(s.cast()), n);
     this
 }
@@ -823,6 +853,7 @@ pub(crate) unsafe extern "C" fn string_erase(
     pos: usize,
     n: usize,
 ) -> *mut c_void {
+    check_pos(this, pos);
     splice(this, pos, n, Source::Fill(0), 0);
     this
 }
@@ -836,6 +867,7 @@ pub(crate) unsafe extern "C" fn string_replace_ptr_len(
     s: *const c_char,
     n2: usize,
 ) -> *mut c_void {
+    check_pos(this, pos);
     splice(this, pos, n1, Source::Chars(s.cast()), n2);
     this
 }
@@ -863,8 +895,8 @@ pub(crate) unsafe extern "C" fn string_append_substr(
         return this;
     }
     let olen = current_len(other);
-    if pos >= olen {
-        return this;
+    if pos > olen {
+        throw_out_of_range();
     }
     let take = n.min(olen.saturating_sub(pos));
     let src = unsafe { current_data(other).add(pos) };
@@ -1023,105 +1055,6 @@ pub(crate) unsafe extern "C" fn to_string_ull(v: u64) -> StringRep {
 #[unsafe(export_name = "_ZNSt3__19to_stringEx")]
 pub(crate) unsafe extern "C" fn to_string_ll(v: i64) -> StringRep {
     string_from_i64(v)
-}
-
-/// `std::stoi(string const&, size_t* idx, int base)` — Apple `ld-classic` (G4).
-///
-/// Mangled: `_ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi`
-#[unsafe(export_name = "_ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi")]
-pub(crate) unsafe extern "C" fn stoi_string(s: *const c_void, idx: *mut usize, base: i32) -> i32 {
-    if s.is_null() {
-        return 0;
-    }
-    let data = current_data(s);
-    let len = current_len(s);
-    let (val, consumed) = parse_i32_prefix(data, len, base);
-    if !idx.is_null() {
-        unsafe {
-            idx.write(consumed);
-        }
-    }
-    val
-}
-
-/// Parse a C++ `stoi`-style integer prefix from `data[0..len]`.
-fn parse_i32_prefix(data: *const u8, len: usize, base: i32) -> (i32, usize) {
-    if data.is_null() || len == 0 {
-        return (0, 0);
-    }
-    let mut i = 0_usize;
-    // skip whitespace
-    while i < len {
-        let b = unsafe { data.add(i).read() };
-        if !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c') {
-            break;
-        }
-        i = i.saturating_add(1);
-    }
-    let start = i;
-    let mut neg = false;
-    if i < len {
-        let b = unsafe { data.add(i).read() };
-        if b == b'+' || b == b'-' {
-            neg = b == b'-';
-            i = i.saturating_add(1);
-        }
-    }
-    let mut base_u = base;
-    if base_u == 0 {
-        if i < len && unsafe { data.add(i).read() } == b'0' {
-            if i + 1 < len {
-                let n = unsafe { data.add(i + 1).read() };
-                if n == b'x' || n == b'X' {
-                    base_u = 16;
-                    i = i.saturating_add(2);
-                } else {
-                    base_u = 8;
-                }
-            } else {
-                base_u = 8;
-            }
-        } else {
-            base_u = 10;
-        }
-    } else if base_u == 16
-        && i + 1 < len
-        && unsafe { data.add(i).read() } == b'0'
-        && matches!(unsafe { data.add(i + 1).read() }, b'x' | b'X')
-    {
-        i = i.saturating_add(2);
-    }
-    if !(2..=36).contains(&base_u) {
-        return (0, start);
-    }
-    let radix = base_u as u32;
-    let mut acc: i64 = 0;
-    let mut any = false;
-    while i < len {
-        let b = unsafe { data.add(i).read() };
-        let digit = match b {
-            b'0'..=b'9' => u32::from(b - b'0'),
-            b'a'..=b'z' => u32::from(b - b'a') + 10,
-            b'A'..=b'Z' => u32::from(b - b'A') + 10,
-            _ => break,
-        };
-        if digit >= radix {
-            break;
-        }
-        any = true;
-        acc = acc
-            .saturating_mul(i64::from(radix))
-            .saturating_add(i64::from(digit));
-        i = i.saturating_add(1);
-    }
-    if !any {
-        return (0, start);
-    }
-    if neg {
-        acc = -acc;
-    }
-    let clamped = acc.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-    (clamped, i)
 }
 
 /// `std::__1::__next_prime(size_t)` — bucket count helper for unordered_* .

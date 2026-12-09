@@ -77,22 +77,41 @@ __NSGetEnviron	unreviewed
 __NSGetExecutablePath	unreviewed		
 __NSGetProgname	hard-stub		
 __Unwind_DeleteException	unreviewed		
-__Unwind_RaiseException	unreviewed		
-__Unwind_Resume	unreviewed		
+__Unwind_GetCFA	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetDataRelBase	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetGR	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetIP	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetIPInfo	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetLanguageSpecificData	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetRegionStart	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_GetTextRelBase	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_RaiseException	real	oracle:cxxexc	oracle:cxxexc
+__Unwind_Resume	real	oracle:cxxexc	oracle:cxxexc
+__Unwind_Resume_or_Rethrow	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_SetGR	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+__Unwind_SetIP	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 __ZNKSt10bad_typeid4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNKSt11logic_error4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
+__ZNKSt12bad_any_cast4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt13bad_exception4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNKSt13runtime_error4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
+__ZNKSt18bad_variant_access4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNKSt19bad_optional_access4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt20bad_array_new_length4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNKSt3__110error_code7messageEv	real	oracle:cxxbase	oracle:cxxbase
 __ZNKSt3__112bad_weak_ptr4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
-__ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	unreviewed		
+__ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	real	oracle:cxxexc	oracle:cxxexc
 __ZNKSt3__113random_device7entropyEv	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
 __ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	unreviewed		
 __ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	unreviewed		
 __ZNKSt3__114error_category23default_error_conditionEi	unreviewed		
 __ZNKSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE3strEv	unreviewed		
+__ZNKSt3__117bad_function_call4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	soft-stub	std::__1::__shared_weak_count::__get_deletertype_info const& soft null	
+__ZNKSt3__120__vector_base_commonILb1EE20__throw_length_errorEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNKSt3__120__vector_base_commonILb1EE20__throw_out_of_rangeEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNKSt3__121__basic_string_commonILb1EE20__throw_length_errorEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNKSt3__121__basic_string_commonILb1EE20__throw_out_of_rangeEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt3__14__fs10filesystem4path10__filenameEv	unreviewed		
 __ZNKSt3__14__fs10filesystem4path13__parent_pathEv	unreviewed		
 __ZNKSt3__14__fs10filesystem4path16__root_directoryEv	unreviewed		
@@ -127,6 +146,11 @@ __ZNSt11range_errorC2ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp (freest
 __ZNSt11range_errorD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt11range_errorD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt11range_errorD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZNSt12bad_any_castC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt12bad_any_castC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt12bad_any_castD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt12bad_any_castD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt12bad_any_castD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt12domain_errorC1EPKc	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt12domain_errorC1ERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt12domain_errorC1ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -159,6 +183,12 @@ __ZNSt13bad_exceptionC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freesta
 __ZNSt13bad_exceptionD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt13bad_exceptionD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt13bad_exceptionD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZNSt13exception_ptr31__from_native_exception_pointerEPv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt13exception_ptrC1ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt13exception_ptrC2ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt13exception_ptrD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt13exception_ptrD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt13exception_ptraSERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt13runtime_errorC1EPKc	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt13runtime_errorC1ERKNSt3__112basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt13runtime_errorC1ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
@@ -196,6 +226,16 @@ __ZNSt16invalid_argumentC2ERKS_	real	C++ class in libcxxabi/c/cxx_classes.cpp (f
 __ZNSt16invalid_argumentD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt16invalid_argumentD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt16invalid_argumentD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZNSt18bad_variant_accessC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt18bad_variant_accessC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt18bad_variant_accessD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt18bad_variant_accessD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt18bad_variant_accessD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt19bad_optional_accessC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt19bad_optional_accessC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt19bad_optional_accessD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt19bad_optional_accessD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt19bad_optional_accessD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt20bad_array_new_lengthC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNSt20bad_array_new_lengthC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt20bad_array_new_lengthD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -297,6 +337,11 @@ __ZNSt3__115recursive_mutexD1Ev	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__115recursive_mutexD2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync. Same code as the probed members, not called by the probe itself	oracle:cxxsync
 __ZNSt3__115system_categoryEv	real	oracle:cxxbase	oracle:cxxbase
 __ZNSt3__116generic_categoryEv	real	oracle:cxxbase	oracle:cxxbase
+__ZNSt3__117bad_function_callC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt3__117bad_function_callC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt3__117bad_function_callD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt3__117bad_function_callD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt3__117bad_function_callD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt3__118condition_variable10notify_allEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__118condition_variable10notify_oneEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__118condition_variable15__do_timed_waitERNS_11unique_lockINS_5mutexEEENS_6chrono10time_pointINS5_12system_clockENS5_8durationIxNS_5ratioILl1ELl1000000000EEEEEEE	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
@@ -318,13 +363,19 @@ __ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE	un
 __ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_	unreviewed		
 __ZNSt3__14__fs10filesystem8__removeERKNS1_4pathEPNS_10error_codeE	unreviewed		
 __ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE	unreviewed		
+__ZNSt3__14stodERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt3__14stofERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	oracle:cxxbase	oracle:cxxbase
+__ZNSt3__14stolERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZNSt3__15ctypeIcE2idE	unreviewed		
 __ZNSt3__15mutex4lockEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__15mutex6unlockEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__15mutex8try_lockEv	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
 __ZNSt3__15mutexD1Ev	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__15mutexD2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync. Same code as the probed members, not called by the probe itself	oracle:cxxsync
+__ZNSt3__15stoldERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZNSt3__15stollERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZNSt3__15stoulERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_	unreviewed		
 __ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_	unreviewed		
 __ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_	unreviewed		
@@ -338,6 +389,7 @@ __ZNSt3__16localeC1ERKS0_	unreviewed
 __ZNSt3__16localeC1Ev	unreviewed		
 __ZNSt3__16localeC2ERKS0_	unreviewed		
 __ZNSt3__16localeD1Ev	unreviewed		
+__ZNSt3__16stoullERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt3__16thread20hardware_concurrencyEv	soft-stub	std::thread::hardware_concurrency → __ZNSt3__16thread20hardware_concurrencyEv	
 __ZNSt3__16thread4joinEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__16thread6detachEv	real	oracle:cxxsync	oracle:cxxsync
@@ -384,6 +436,10 @@ __ZSt13get_terminatev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestandin
 __ZSt13set_terminatePFvvE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZSt15get_new_handlerv	real	oracle:cxxbase	oracle:cxxbase
 __ZSt15set_new_handlerPFvvE	real	oracle:cxxbase	oracle:cxxbase
+__ZSt17current_exceptionv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZSt17rethrow_exceptionSt13exception_ptr	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+__ZSt18uncaught_exceptionv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZSt19uncaught_exceptionsv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZSt7nothrow	real	oracle:cxxbase	oracle:cxxbase
 __ZSt9terminatev	real	oracle:cxxbase	oracle:cxxbase
 __ZTIDi	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -393,6 +449,7 @@ __ZTIDu	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium lay
 __ZTINSt3__112bad_weak_ptrE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTINSt3__112system_errorE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTINSt3__114error_categoryE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTINSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZTINSt3__119__shared_weak_countE	real	oracle:cxxbase	oracle:cxxbase
 __ZTIPDi	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPDn	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -418,7 +475,7 @@ __ZTIPKo	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium la
 __ZTIPKs	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPKt	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPKv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
-__ZTIPKw	unreviewed		
+__ZTIPKw	real	oracle:cxxexc	oracle:cxxexc
 __ZTIPKx	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPKy	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPa	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -443,6 +500,7 @@ __ZTIPy	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium lay
 __ZTISt10bad_typeid	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt11logic_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTISt11range_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTISt12bad_any_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZTISt12domain_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt12length_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt12out_of_range	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
@@ -451,6 +509,8 @@ __ZTISt13runtime_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestandi
 __ZTISt14overflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt15underflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt16invalid_argument	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTISt18bad_variant_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZTISt19bad_optional_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZTISt20bad_array_new_length	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTISt8bad_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTISt9bad_alloc	real	oracle:cxxbase	oracle:cxxbase
@@ -478,9 +538,11 @@ __ZTIy	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layo
 __ZTSNSt3__112bad_weak_ptrE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSNSt3__112system_errorE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSNSt3__114error_categoryE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTSNSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZTSSt10bad_typeid	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt11logic_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt11range_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTSSt12bad_any_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZTSSt12domain_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt12length_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt12out_of_range	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -489,6 +551,8 @@ __ZTSSt13runtime_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestandi
 __ZTSSt14overflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt15underflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt16invalid_argument	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
+__ZTSSt18bad_variant_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZTSSt19bad_optional_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZTSSt20bad_array_new_length	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt8bad_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt9bad_alloc	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -498,7 +562,7 @@ __ZTTNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEE	unreviewed
 __ZTTNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed		
 __ZTTNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
 __ZTTNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
-__ZTVN10__cxxabiv116__enum_type_infoE	unreviewed		
+__ZTVN10__cxxabiv116__enum_type_infoE	real	oracle:cxxexc	oracle:cxxexc
 __ZTVN10__cxxabiv117__array_type_infoE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVN10__cxxabiv117__class_type_infoE	real	oracle:cxxbase	oracle:cxxbase
 __ZTVN10__cxxabiv119__pointer_type_infoE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
@@ -515,12 +579,14 @@ __ZTVNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEE	unreviewed
 __ZTVNSt3__114error_categoryE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVNSt3__115basic_streambufIcNS_11char_traitsIcEEEE	unreviewed		
 __ZTVNSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
+__ZTVNSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZTVNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
 __ZTVNSt3__119__shared_weak_countE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
 __ZTVSt10bad_typeid	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt11logic_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt11range_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
+__ZTVSt12bad_any_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZTVSt12domain_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVSt12length_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVSt12out_of_range	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
@@ -529,6 +595,8 @@ __ZTVSt13runtime_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestandi
 __ZTVSt14overflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVSt15underflow_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVSt16invalid_argument	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
+__ZTVSt18bad_variant_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZTVSt19bad_optional_access	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZTVSt20bad_array_new_length	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt8bad_cast	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt9bad_alloc	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -558,20 +626,32 @@ ___chkstk_darwin	unreviewed
 ___cospi	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 ___cospif	real	oracle:libm	oracle:libm
 ___cospil	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
-___cxa_allocate_exception	unreviewed		
+___cxa_allocate_exception	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_atexit	real	Itanium C++ ABI 3.3.5; oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
-___cxa_begin_catch	unreviewed		
+___cxa_bad_cast	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+___cxa_bad_typeid	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+___cxa_begin_catch	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_call_unexpected	unreviewed		
+___cxa_current_exception_type	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+___cxa_current_primary_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+___cxa_decrement_exception_refcount	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_demangle	unreviewed		
-___cxa_end_catch	unreviewed		
+___cxa_end_catch	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_finalize	real	Itanium C++ ABI 3.3.5; oracle:atexit. Runs and removes one library's handlers (all when null)	oracle:atexit
-___cxa_free_exception	unreviewed		
+___cxa_free_exception	real	oracle:cxxexc	oracle:cxxexc
+___cxa_get_exception_ptr	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
+___cxa_get_globals	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+___cxa_get_globals_fast	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_guard_abort	unreviewed		
 ___cxa_guard_acquire	unreviewed		
 ___cxa_guard_release	unreviewed		
+___cxa_increment_exception_refcount	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_pure_virtual	unreviewed		
-___cxa_rethrow	unreviewed		
-___cxa_throw	unreviewed		
+___cxa_rethrow	real	oracle:cxxexc	oracle:cxxexc
+___cxa_rethrow_primary_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+___cxa_throw	real	oracle:cxxexc	oracle:cxxexc
+___cxa_uncaught_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
+___cxa_uncaught_exceptions	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___darwin_check_fd_set_overflow	real	header:sys/_select.h; oracle:tty. FD_SET/FD_ISSET only act when this returns 1	oracle:tty
 ___dynamic_cast	unreviewed		
 ___error	unreviewed		
@@ -580,7 +660,7 @@ ___exp10f	real	oracle:libm	oracle:libm
 ___exp10l	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___fpclassifyd	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 ___fpclassifyf	real	oracle:libm	oracle:libm
-___gxx_personality_v0	unreviewed		
+___gxx_personality_v0	real	oracle:cxxexc	oracle:cxxexc
 ___isfinited	real	oracle:libm	oracle:libm
 ___isfinitef	real	oracle:libm	oracle:libm
 ___isinfd	real	oracle:libm	oracle:libm
@@ -589,6 +669,16 @@ ___isnand	real	oracle:libm	oracle:libm
 ___isnanf	real	oracle:libm	oracle:libm
 ___isnormald	real	oracle:libm	oracle:libm
 ___isnormalf	real	oracle:libm	oracle:libm
+___kh_terminate_message	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_throw_bad_alloc	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_throw_bad_array_new_length	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_throw_invalid_argument	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_throw_length_error	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_throw_out_of_range	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_unwind_image	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_unwind_install	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_unwind_raise	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
+___kh_unwind_resume	real	internal helper between the freestanding C++ and Rust parts, not a macOS symbol	oracle:cxxexc
 ___maskrune	real	man:maskrune(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 ___mb_cur_max	unreviewed		
 ___memcpy_chk	unreviewed		

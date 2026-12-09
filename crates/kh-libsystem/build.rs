@@ -28,6 +28,7 @@ fn main() {
         build.file(f);
     }
     build
+        .flag("-funwind-tables")
         .flag("-ffreestanding")
         .flag("-fno-builtin")
         .flag("-fno-builtin-printf")
@@ -46,6 +47,7 @@ fn main() {
     let cxx_files = [
         "src/dylib/libcxxabi/c/cxx_classes.cpp",
         "src/dylib/libcxxabi/c/cxx_sync.cpp",
+        "src/dylib/libcxxabi/c/cxx_unwind.cpp",
     ];
     for f in cxx_files {
         println!("cargo:rerun-if-changed={f}");
@@ -59,6 +61,7 @@ fn main() {
         .flag("-ffreestanding")
         .flag("-nostdinc++")
         .flag("-fno-exceptions")
+        .flag("-funwind-tables")
         .flag("-fno-stack-protector")
         .flag("-fno-builtin")
         .warnings(false)
@@ -73,6 +76,11 @@ fn main() {
     // Itanium names the C++ classes define: std:: (including the __1 inline
     // namespace), their vtables, typeinfo and typeinfo names.
     for pat in [
+        "__Unwind_*",
+        "___cxa_*",
+        "___gxx_personality_v0",
+        "___kh_*",
+        "__ZSt*",
         "__ZNSt*",
         "__ZNKSt*",
         "__ZTVSt*",

@@ -17,9 +17,6 @@ use crate::kh_core::process::exit_now;
 use crate::kh_core::sys;
 use crate::kh_core::trace;
 
-/// Soft `std::exception::what()` function pointer type (Itanium vtable slot).
-type ExceptionWhatFn = unsafe extern "C" fn(*mut c_void) -> *const u8;
-
 /// `std::nothrow` → nlist `__ZSt7nothrow` (empty tag object).
 ///
 /// Observed: Apple `libtapi` / `ld-classic` (G4).
@@ -77,9 +74,15 @@ unsafe fn alloc_with_handler(size: usize) -> Option<*mut c_void> {
 
 /// Out of memory with no handler: libc++abi throws `std::bad_alloc`.
 fn alloc_failed() -> ! {
-    trace::force_note(b"[kh-libsystem] operator new: out of memory (std::bad_alloc)\n");
-    // SAFETY: terminal.
-    unsafe { exit_now(1) }
+    // SAFETY: C++ helper that throws.
+    unsafe { __kh_throw_bad_alloc() }
+}
+
+unsafe extern "C" {
+    /// `throw std::bad_alloc()` (libcxxabi/c/cxx_classes.cpp).
+    fn __kh_throw_bad_alloc() -> !;
+    /// Prints what the default terminate handler says (cxx_unwind.cpp).
+    fn __kh_terminate_message();
 }
 
 /// `void* operator new(size_t)` → nlist `__Znwm`.
@@ -451,35 +454,6 @@ pub unsafe extern "C" fn tlv_bootstrap_entry() {
 
 // ── libunwind ───────────────────────────────────────────────────────────────
 
-/// Itanium `_URC_END_OF_STACK` — search found no handler.
-const URC_END_OF_STACK: c_int = 5;
-
-/// `_Unwind_RaiseException` → nlist `__Unwind_RaiseException`.
-///
-/// Spec: Itanium C++ ABI §1.3. `__cxa_throw` must call this after filling the
-/// language header. Compact-unwind walk is not implemented yet, so search
-/// reports end-of-stack and the caller terminates. The export itself is
-/// required: guests that import it must not bind the missing-symbol trampoline
-/// (hard exit 127).
-#[unsafe(export_name = "_Unwind_RaiseException")]
-pub(crate) unsafe extern "C" fn unwind_raise_exception(_exception_object: *mut c_void) -> c_int {
-    trace::note(b"[kh-libsystem] __Unwind_RaiseException (no handler)\n");
-    URC_END_OF_STACK
-}
-
-/// `_Unwind_DeleteException` → nlist `__Unwind_DeleteException`.
-#[unsafe(export_name = "_Unwind_DeleteException")]
-pub(crate) unsafe extern "C" fn unwind_delete_exception(_exception_object: *mut c_void) {}
-
-/// `_Unwind_Resume` → nlist `__Unwind_Resume` (never returns).
-#[unsafe(export_name = "_Unwind_Resume")]
-pub(crate) unsafe extern "C" fn unwind_resume(_exception_object: *mut c_void) -> ! {
-    trace::note(b"[kh-libsystem] __Unwind_Resume (stub abort)\n");
-    unsafe {
-        exit_now(1);
-    }
-}
-
 // ── libc++abi exception surface (stubs) ─────────────────────────────────────
 
 // ── static local / guard variables (Itanium C++ ABI) ────────────────────────
@@ -729,121 +703,6 @@ pub(crate) unsafe extern "C" fn cxa_pure_virtual() -> ! {
     }
 }
 
-/// `___cxa_allocate_exception` → nlist `___cxa_allocate_exception`.
-#[unsafe(export_name = "__cxa_allocate_exception")]
-pub(crate) unsafe extern "C" fn cxa_allocate_exception(size: usize) -> *mut c_void {
-    trace::note_size(b"___cxa_allocate_exception", size);
-    // SAFETY: bump heap; real ABI needs a header — guests that only allocate
-    // without throw can survive; throw path aborts.
-    unsafe { malloc(size.saturating_add(64).max(64)) }
-}
-
-/// `___cxa_free_exception` → nlist `___cxa_free_exception`.
-#[unsafe(export_name = "__cxa_free_exception")]
-pub(crate) unsafe extern "C" fn cxa_free_exception(ptr: *mut c_void) {
-    trace::note_ptr(b"___cxa_free_exception", ptr.addr());
-    unsafe {
-        free(ptr);
-    }
-}
-
-/// `___cxa_throw` → nlist `___cxa_throw` (no unwind; abort).
-///
-/// Dumps typeinfo name + a best-effort message so G4 (ld-classic/libtapi) can
-/// show *why* a throw happened (TBD parse, string, etc.). Real catch/unwind is
-/// still out of scope — freestanding aborts after the note.
-///
-/// Message sources (first hit wins):
-/// 1. `throw "literal"` / pointer-to-C-string object
-/// 2. Inline C-string object bytes
-/// 3. Virtual `what()` for `std::exception` hierarchy (vtable slot after dtor)
-#[unsafe(export_name = "__cxa_throw")]
-pub(crate) unsafe extern "C" fn cxa_throw(
-    exception: *mut c_void,
-    tinfo: *mut c_void,
-    _dest: Option<unsafe extern "C" fn(*mut c_void)>,
-) -> ! {
-    // Prefer a host-visible line on stderr so nested `kh run` / clang drivers
-    // surface the throw even when the guest already printed a partial report.
-    // Keep the [kh-libsystem] prefix for log grepping.
-    trace::force_note(b"[kh-libsystem] ___cxa_throw (stub abort)");
-    // Itanium `std::type_info`: vptr @0, `const char* __type_name` @8.
-    if !tinfo.is_null() {
-        // SAFETY: guest typeinfo from the throwing image; name is a C string.
-        let name_ptr = unsafe { tinfo.cast::<*const u8>().add(1).read() };
-        if !name_ptr.is_null() {
-            trace::force_note(b" type=");
-            force_note_cstr(name_ptr, 160);
-        }
-    }
-    if !exception.is_null() {
-        let mut printed = false;
-        // `throw "literal"` / `throwf`: object is often a `char const*` value.
-        // SAFETY: exception blob written by throw site after allocate_exception.
-        let as_ptr = unsafe { exception.cast::<*const u8>().read() };
-        if cstr_looks_printable(as_ptr, 200) {
-            trace::force_note(b" msg=");
-            force_note_cstr(as_ptr, 200);
-            printed = true;
-        } else if cstr_looks_printable(exception.cast::<u8>(), 200) {
-            trace::force_note(b" msg=");
-            force_note_cstr(exception.cast::<u8>(), 200);
-            printed = true;
-        }
-        if !printed {
-            // Best-effort `std::exception::what()`: Apple arm64 libc++ places
-            // complete-object vptr at [exception+0]; after primary dtor the next
-            // slot is typically `what() const` → `char const*`.
-            // SAFETY: only call if the vtable pointer looks like a guest code/data
-            // address (non-null, 8-byte aligned).
-            if let Some(p) = unsafe { try_exception_what(exception) }
-                && cstr_looks_printable(p, 200)
-            {
-                trace::force_note(b" what=");
-                force_note_cstr(p, 200);
-            }
-        }
-    }
-    // Return address helps map to libtapi / ld-classic text.
-    let ra = return_addr();
-    if ra != 0 {
-        trace::force_note(b" ra=0x");
-        force_note_hex(ra);
-    }
-    trace::force_note(b"\n");
-    // Itanium: raise, then terminate if no handler was installed.
-    let _ = unsafe { unwind_raise_exception(exception) };
-    unsafe {
-        exit_now(1);
-    }
-}
-
-/// Try `exception->vtable[1]()` as `const char* what() const` (Itanium-ish).
-///
-/// Returns `None` if the layout does not look like a vtable-bearing object.
-unsafe fn try_exception_what(exception: *mut c_void) -> Option<*const u8> {
-    if exception.is_null() {
-        return None;
-    }
-    // SAFETY: guest exception object; first word is usually the vptr.
-    let vptr = unsafe { exception.cast::<*const usize>().read() };
-    if vptr.is_null() || (vptr.addr() & 7) != 0 {
-        return None;
-    }
-    // Slot 0 = dtor, slot 1 = what() on std::exception / runtime_error.
-    // SAFETY: vtable lives in the throwing image's r/o data.
-    let what_fn = unsafe { vptr.add(1).read() };
-    if what_fn == 0 || (what_fn & 3) != 0 {
-        return None;
-    }
-    // SAFETY: soft call into guest vtable; may SEGV if wrong — only used on
-    // the throw-abort diagnostic path after other probes failed.
-    let f: ExceptionWhatFn =
-        unsafe { core::mem::transmute(crate::kh_core::sys::strip_ptrauth_ia(what_fn)) };
-    let p = unsafe { f(exception) };
-    if p.is_null() { None } else { Some(p) }
-}
-
 /// `___cxa_demangle` → nlist `___cxa_demangle` (Itanium ABI / libc++abi).
 ///
 /// Soft demangler for freestanding guests (modern `ld` binds this from the
@@ -959,28 +818,6 @@ unsafe fn cstr_len_capped(p: *const c_char, max: usize) -> usize {
     n
 }
 
-/// Best-effort return address of the throw site (LR at entry to this stub).
-#[inline]
-fn return_addr() -> usize {
-    #[cfg(target_arch = "aarch64")]
-    {
-        let mut lr: usize;
-        // SAFETY: read link register only; diagnostics.
-        unsafe {
-            core::arch::asm!(
-                "mov {0}, x30",
-                out(reg) lr,
-                options(nostack, nomem, preserves_flags)
-            );
-        }
-        lr
-    }
-    #[cfg(not(target_arch = "aarch64"))]
-    {
-        0
-    }
-}
-
 fn force_note_cstr(p: *const u8, max: usize) {
     if p.is_null() {
         return;
@@ -1016,105 +853,6 @@ fn force_note_cstr(p: *const u8, max: usize) {
     clippy::as_conversions,
     clippy::cast_possible_truncation
 )]
-fn force_note_hex(mut v: usize) {
-    let mut tmp = [0_u8; 16];
-    let mut i = 0_usize;
-    if v == 0 {
-        trace::force_note(b"0");
-        return;
-    }
-    while v > 0 && i < tmp.len() {
-        let d = (v & 0xf) as u8;
-        let ch = if d < 10 { b'0' + d } else { b'a' + (d - 10) };
-        if let Some(slot) = tmp.get_mut(i) {
-            *slot = ch;
-        }
-        i = i.saturating_add(1);
-        v >>= 4;
-    }
-    // reverse
-    let mut out = [0_u8; 16];
-    let mut j = 0_usize;
-    while i > 0 && j < out.len() {
-        i = i.saturating_sub(1);
-        if let (Some(dst), Some(src)) = (out.get_mut(j), tmp.get(i)) {
-            *dst = *src;
-        }
-        j = j.saturating_add(1);
-    }
-    if let Some(slice) = out.get(..j) {
-        trace::force_note(slice);
-    }
-}
-
-fn cstr_looks_printable(p: *const u8, max: usize) -> bool {
-    if p.is_null() {
-        return false;
-    }
-    let mut n = 0_usize;
-    let mut any = false;
-    while n < max {
-        // SAFETY: bounded probe; null-terminated or stop at max.
-        let b = unsafe { p.add(n).read() };
-        if b == 0 {
-            return any && n >= 3;
-        }
-        if !((0x20..0x7f).contains(&b) || b == b'\t' || b == b'\n') {
-            return false;
-        }
-        any = true;
-        n = n.saturating_add(1);
-    }
-    any
-}
-
-/// `___cxa_begin_catch` → nlist `___cxa_begin_catch`.
-#[unsafe(export_name = "__cxa_begin_catch")]
-pub(crate) unsafe extern "C" fn cxa_begin_catch(exception: *mut c_void) -> *mut c_void {
-    trace::note(b"[kh-libsystem] ___cxa_begin_catch\n");
-    exception
-}
-
-/// `___cxa_end_catch` → nlist `___cxa_end_catch`.
-#[unsafe(export_name = "__cxa_end_catch")]
-pub(crate) unsafe extern "C" fn cxa_end_catch() {
-    trace::note(b"[kh-libsystem] ___cxa_end_catch\n");
-}
-
-/// `___cxa_rethrow` → nlist `___cxa_rethrow`.
-#[unsafe(export_name = "__cxa_rethrow")]
-pub(crate) unsafe extern "C" fn cxa_rethrow() -> ! {
-    trace::note(b"[kh-libsystem] ___cxa_rethrow (stub abort)\n");
-    unsafe {
-        exit_now(1);
-    }
-}
-
-/// `___cxa_call_unexpected` → nlist `___cxa_call_unexpected`.
-#[unsafe(export_name = "__cxa_call_unexpected")]
-pub(crate) unsafe extern "C" fn cxa_call_unexpected(_exception: *mut c_void) -> ! {
-    trace::note(b"[kh-libsystem] ___cxa_call_unexpected\n");
-    unsafe {
-        exit_now(1);
-    }
-}
-
-/// `___gxx_personality_v0` → nlist `___gxx_personality_v0`.
-///
-/// Returns `_URC_CONTINUE_UNWIND` (8) so a real unwind would keep going; we
-/// never run a real unwinder.
-#[unsafe(export_name = "__gxx_personality_v0")]
-pub(crate) unsafe extern "C" fn gxx_personality_v0(
-    _version: c_int,
-    _actions: c_int,
-    _exception_class: u64,
-    _exception_object: *mut c_void,
-    _context: *mut c_void,
-) -> c_int {
-    trace::note(b"[kh-libsystem] ___gxx_personality_v0\n");
-    8
-}
-
 /// `std::set_terminate` → nlist `__ZSt13set_terminatePFvvE` (returns old).
 #[unsafe(export_name = "_ZSt13set_terminatePFvvE")]
 pub(crate) unsafe extern "C" fn set_terminate(
@@ -1128,9 +866,11 @@ pub(crate) unsafe extern "C" fn set_terminate(
 
 /// The default terminate handler: libc++abi aborts.
 unsafe extern "C" fn default_terminate() {
-    trace::force_note(b"[kh-libsystem] terminating\n");
-    // SAFETY: terminal.
-    unsafe { exit_now(134) }
+    // SAFETY: C++ helper; `abort` ends the process with SIGABRT like libc++abi.
+    unsafe {
+        __kh_terminate_message();
+        crate::kh_core::process::abort()
+    }
 }
 
 /// `std::get_terminate` → nlist `__ZSt13get_terminatev`.
@@ -1156,19 +896,6 @@ pub(crate) unsafe extern "C" fn std_terminate() -> ! {
     }
     // SAFETY: terminal.
     unsafe { exit_now(134) }
-}
-
-/// `__cxa_bad_cast` / `__cxa_bad_typeid`: throw the matching exception once the
-/// unwinder exists; until then they end the process.
-#[unsafe(export_name = "__cxa_bad_cast")]
-pub(crate) unsafe extern "C" fn cxa_bad_cast() -> ! {
-    trace::force_note(b"[kh-libsystem] std::bad_cast\n");
-    unsafe { std_terminate() }
-}
-#[unsafe(export_name = "__cxa_bad_typeid")]
-pub(crate) unsafe extern "C" fn cxa_bad_typeid() -> ! {
-    trace::force_note(b"[kh-libsystem] std::bad_typeid\n");
-    unsafe { std_terminate() }
 }
 
 // ── stack cookie / Darwin chkstk ────────────────────────────────────────────
@@ -1265,5 +992,21 @@ pub(crate) unsafe extern "C" fn kh_missing_symbol_named(name: *const core::ffi::
     // SAFETY: never returns.
     unsafe {
         exit_now(127);
+    }
+}
+
+/// Unwind sections of the image containing `pc` (see `cxx_unwind.cpp`).
+///
+/// `out` receives seven `u64`: `[base, text_lo, text_hi, unwind_info, len,
+/// eh_frame, len]`. Returns 1 when an image contains `pc`.
+#[unsafe(export_name = "__kh_unwind_image")]
+pub(crate) unsafe extern "C" fn kh_unwind_image(pc: u64, out: *mut u64) -> isize {
+    // SAFETY: runtime helper writes the seven words.
+    unsafe {
+        crate::kh_core::sys::helper2(
+            crate::kh_core::helpers::KH_HELPER_UNWIND_IMAGE,
+            pc,
+            u64::try_from(out.addr()).unwrap_or(0),
+        )
     }
 }

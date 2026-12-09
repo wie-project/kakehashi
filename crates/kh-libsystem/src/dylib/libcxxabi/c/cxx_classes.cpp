@@ -14,12 +14,22 @@ void free(void *);
 size_t strlen(const char *);
 void *memcpy(void *, const void *, size_t);
 char *strerror(int);
+long strtol(const char *, char **, int);
+unsigned long strtoul(const char *, char **, int);
+long long strtoll(const char *, char **, int);
+unsigned long long strtoull(const char *, char **, int);
+double strtod(const char *, char **);
+float strtof(const char *, char **);
+int *__error(void);
 int snprintf(char *, size_t, const char *, ...);
 void *__cxa_allocate_exception(size_t);
 [[noreturn]] void __cxa_throw(void *, const void *, void (*)(void *));
 }
 
 inline void *operator new(size_t, void *p) noexcept { return p; }
+extern "C" [[noreturn]] void __kh_throw_out_of_range(const char *);
+extern "C" [[noreturn]] void __kh_throw_invalid_argument(const char *);
+extern "C" [[noreturn]] void __kh_throw_length_error(const char *);
 
 // ── type_info and the typeinfo objects of the fundamental types ─────────────
 
@@ -210,6 +220,36 @@ class bad_typeid : public exception {
 bad_typeid::bad_typeid() noexcept {}
 bad_typeid::~bad_typeid() noexcept {}
 const char *bad_typeid::what() const noexcept { return "std::bad_typeid"; }
+
+class bad_optional_access : public exception {
+ public:
+  bad_optional_access() noexcept;
+  ~bad_optional_access() noexcept override;
+  const char *what() const noexcept override;
+};
+bad_optional_access::bad_optional_access() noexcept {}
+bad_optional_access::~bad_optional_access() noexcept {}
+const char *bad_optional_access::what() const noexcept { return "bad_optional_access"; }
+
+class bad_variant_access : public exception {
+ public:
+  bad_variant_access() noexcept;
+  ~bad_variant_access() noexcept override;
+  const char *what() const noexcept override;
+};
+bad_variant_access::bad_variant_access() noexcept {}
+bad_variant_access::~bad_variant_access() noexcept {}
+const char *bad_variant_access::what() const noexcept { return "bad_variant_access"; }
+
+class bad_any_cast : public bad_cast {
+ public:
+  bad_any_cast() noexcept;
+  ~bad_any_cast() noexcept override;
+  const char *what() const noexcept override;
+};
+bad_any_cast::bad_any_cast() noexcept {}
+bad_any_cast::~bad_any_cast() noexcept {}
+const char *bad_any_cast::what() const noexcept { return "bad any cast"; }
 
 // logic_error and runtime_error keep one pointer to a shared, counted message.
 class logic_error : public exception {
@@ -492,6 +532,16 @@ system_error::system_error(int ev, const error_category &c, const char *w)
 system_error::system_error(int ev, const error_category &c) : system_error(error_code{ev, &c}) {}
 system_error::~system_error() noexcept {}
 
+class bad_function_call : public exception {
+ public:
+  bad_function_call() noexcept;
+  ~bad_function_call() noexcept override;
+  const char *what() const noexcept override;
+};
+bad_function_call::bad_function_call() noexcept {}
+bad_function_call::~bad_function_call() noexcept {}
+const char *bad_function_call::what() const noexcept { return "std::bad_function_call"; }
+
 class bad_weak_ptr : public exception {
  public:
   bad_weak_ptr() noexcept;
@@ -543,6 +593,121 @@ inline namespace __1 {
   void *p = __cxa_allocate_exception(sizeof(system_error));
   new (p) system_error(error_code{ev, &g_system}, what_arg);
   __cxa_throw(p, &typeid(system_error), destroy_system_error);
+}
+}  // namespace __1
+}  // namespace std
+
+// ── throwing helpers for the Rust side and for libc++ members ───────────────
+
+namespace {
+template <class T>
+void destroy_exc(void *p) {
+  static_cast<T *>(p)->~T();
+}
+template <class T, class... A>
+[[noreturn]] void raise(A... a) {
+  void *p = __cxa_allocate_exception(sizeof(T));
+  new (p) T(a...);
+  __cxa_throw(p, &typeid(T), destroy_exc<T>);
+}
+}  // namespace
+
+extern "C" {
+[[noreturn]] void __kh_throw_bad_alloc() { raise<std::bad_alloc>(); }
+[[noreturn]] void __kh_throw_bad_array_new_length() { raise<std::bad_array_new_length>(); }
+[[noreturn]] void __kh_throw_out_of_range(const char *m) { raise<std::out_of_range, const char *>(m); }
+[[noreturn]] void __kh_throw_invalid_argument(const char *m) { raise<std::invalid_argument, const char *>(m); }
+[[noreturn]] void __kh_throw_length_error(const char *m) { raise<std::length_error, const char *>(m); }
+[[noreturn]] void __cxa_bad_cast() { raise<std::bad_cast>(); }
+[[noreturn]] void __cxa_bad_typeid() { raise<std::bad_typeid>(); }
+}
+
+namespace std {
+inline namespace __1 {
+template <bool>
+struct __basic_string_common {
+  [[noreturn]] void __throw_length_error() const;
+  [[noreturn]] void __throw_out_of_range() const;
+};
+template <>
+void __basic_string_common<true>::__throw_length_error() const { __kh_throw_length_error("basic_string"); }
+template <>
+void __basic_string_common<true>::__throw_out_of_range() const { __kh_throw_out_of_range("basic_string"); }
+
+template <bool>
+struct __vector_base_common {
+  [[noreturn]] void __throw_length_error() const;
+  [[noreturn]] void __throw_out_of_range() const;
+};
+template <>
+void __vector_base_common<true>::__throw_length_error() const { __kh_throw_length_error("vector"); }
+template <>
+void __vector_base_common<true>::__throw_out_of_range() const { __kh_throw_out_of_range("vector"); }
+}  // namespace __1
+}  // namespace std
+
+// ── std::stoi and friends ───────────────────────────────────────────────────
+
+namespace std {
+inline namespace __1 {
+
+namespace {
+template <class R, class F>
+R convert(const char *name, const string &str, size_t *idx, F parse) {
+  size_t n;
+  const char *p = str_data(str, n);
+  char *end;
+  int saved = *__error();
+  *__error() = 0;
+  R r = parse(p, &end);
+  int err = *__error();
+  *__error() = saved;
+  if (end == p) {
+    char msg[32];
+    size_t i = 0;
+    for (const char *q = name; *q; q++) msg[i++] = *q;
+    for (const char *q = ": no conversion"; *q; q++) msg[i++] = *q;
+    msg[i] = 0;
+    __kh_throw_invalid_argument(msg);
+  }
+  if (err == 34 /* ERANGE */) {
+    char msg[32];
+    size_t i = 0;
+    for (const char *q = name; *q; q++) msg[i++] = *q;
+    for (const char *q = ": out of range"; *q; q++) msg[i++] = *q;
+    msg[i] = 0;
+    __kh_throw_out_of_range(msg);
+  }
+  if (idx) *idx = static_cast<size_t>(end - p);
+  return r;
+}
+}  // namespace
+
+int stoi(const string &s, size_t *idx, int base) {
+  long r = convert<long>("stoi", s, idx, [&](const char *p, char **e) { return strtol(p, e, base); });
+  if (r < -2147483647L - 1 || r > 2147483647L) __kh_throw_out_of_range("stoi: out of range");
+  return static_cast<int>(r);
+}
+long stol(const string &s, size_t *idx, int base) {
+  return convert<long>("stol", s, idx, [&](const char *p, char **e) { return strtol(p, e, base); });
+}
+unsigned long stoul(const string &s, size_t *idx, int base) {
+  return convert<unsigned long>("stoul", s, idx, [&](const char *p, char **e) { return strtoul(p, e, base); });
+}
+long long stoll(const string &s, size_t *idx, int base) {
+  return convert<long long>("stoll", s, idx, [&](const char *p, char **e) { return strtoll(p, e, base); });
+}
+unsigned long long stoull(const string &s, size_t *idx, int base) {
+  return convert<unsigned long long>("stoull", s, idx, [&](const char *p, char **e) { return strtoull(p, e, base); });
+}
+float stof(const string &s, size_t *idx) {
+  return convert<float>("stof", s, idx, [&](const char *p, char **e) { return strtof(p, e); });
+}
+double stod(const string &s, size_t *idx) {
+  return convert<double>("stod", s, idx, [&](const char *p, char **e) { return strtod(p, e); });
+}
+long double stold(const string &s, size_t *idx) {
+  return convert<long double>("stold", s, idx, [&](const char *p, char **e) { return strtod(p, e); });
 }
 }  // namespace __1
 }  // namespace std

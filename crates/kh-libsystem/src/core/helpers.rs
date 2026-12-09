@@ -53,3 +53,5 @@ pub const KH_HELPER_TLV_COPY: u32 = 0x4B48_0017;
 pub const KH_HELPER_ARGV: u32 = 0x4B48_0018;
 /// Host-helper id: rustls wrap on an existing connected guest TCP fd.
 pub const KH_HELPER_TLS_WRAP: u32 = 0x4B48_0019;
+/// Host-helper id: unwind sections of the image containing a code address.
+pub const KH_HELPER_UNWIND_IMAGE: u32 = 0x4B48_001B;

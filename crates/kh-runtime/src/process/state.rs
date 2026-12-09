@@ -488,6 +488,57 @@ pub fn tlv_template_for_desc(desc_va: u64) -> Option<TlvTemplate> {
         .find(|t| desc_va >= t.vars_lo && desc_va < t.vars_hi)
 }
 
+/// Unwind sections of one mapped image (slide already applied).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UnwindImage {
+    /// Guest VA of the Mach-O header.
+    pub base: u64,
+    /// Inclusive start of `__TEXT,__text` (code range of the image).
+    pub text_lo: u64,
+    /// Exclusive end of the code range.
+    pub text_hi: u64,
+    /// `__TEXT,__unwind_info` (0 when absent).
+    pub unwind_info: u64,
+    /// Size of `__unwind_info`.
+    pub unwind_info_len: u64,
+    /// `__TEXT,__eh_frame` (0 when absent).
+    pub eh_frame: u64,
+    /// Size of `__eh_frame`.
+    pub eh_frame_len: u64,
+}
+
+static UNWIND_IMAGES: RwLock<Vec<UnwindImage>> = RwLock::new(Vec::new());
+
+/// Record the unwind sections of one mapped image.
+pub fn register_unwind_image(img: UnwindImage) {
+    if img.text_hi <= img.text_lo {
+        return;
+    }
+    match UNWIND_IMAGES.write() {
+        Ok(mut g) => g.push(img),
+        Err(p) => p.into_inner().push(img),
+    }
+}
+
+/// The image whose code range contains `pc`.
+#[must_use]
+pub fn unwind_image_for_pc(pc: u64) -> Option<UnwindImage> {
+    let g = match UNWIND_IMAGES.read() {
+        Ok(g) => g,
+        Err(p) => p.into_inner(),
+    };
+    g.iter()
+        .copied()
+        .find(|i| pc >= i.text_lo && pc < i.text_hi)
+}
+
+fn clear_unwind_images() {
+    match UNWIND_IMAGES.write() {
+        Ok(mut g) => g.clear(),
+        Err(p) => p.into_inner().clear(),
+    }
+}
+
 fn clear_tlv_templates() {
     match TLV_TEMPLATES.write() {
         Ok(mut g) => g.clear(),
@@ -581,6 +632,7 @@ impl ProcessState {
         MAIN_STACK_BASE.store(0, Ordering::Relaxed);
         MAIN_STACK_LEN.store(0, Ordering::Relaxed);
         clear_tlv_templates();
+        clear_unwind_images();
         crate::thread::reset_thread_runtime();
     }
 
