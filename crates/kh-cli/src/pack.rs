@@ -29,8 +29,25 @@ pub(crate) const MANIFEST_NAME: &str = "kakehashi-prefix.txt";
 /// Archive layout version written to and required from the manifest.
 pub(crate) const FORMAT: u32 = 1;
 
-/// Trees copied from the Mac, relative to `/`.
-pub(crate) const ROOTS: [&str; 4] = ["bin", "sbin", "usr/bin", "usr/lib/zsh"];
+/// Trees (and single files) copied from the Mac, relative to `/`.
+///
+/// Beyond the programs: locale data (`setlocale` and collation read it), the
+/// `file` magic database, terminfo, zsh's functions, and the few generic
+/// `/etc` tables (`services`, `protocols`). Nothing that identifies the machine or
+/// its users (`hosts`, `passwd`, keys, `sudoers`) is taken.
+pub(crate) const ROOTS: [&str; 11] = [
+    "bin",
+    "sbin",
+    "usr/bin",
+    "usr/lib/zsh",
+    "usr/share/locale",
+    "usr/share/file",
+    "usr/share/terminfo",
+    "usr/share/misc",
+    "usr/share/zsh",
+    "private/etc/services",
+    "private/etc/protocols",
+];
 
 /// Trees without which the bottle cannot run anything.
 pub(crate) const REQUIRED_ROOTS: [&str; 3] = ["bin", "sbin", "usr/bin"];
@@ -177,7 +194,7 @@ fn gather(src: &Path, stats: &mut Stats) -> Result<Vec<Item>> {
     let mut items = Vec::new();
     for root in ROOTS {
         let before = items.len();
-        if src.join(root).is_dir() {
+        if src.join(root).exists() {
             collect(src, Path::new(root), &mut items, stats);
         }
         let has_file = items

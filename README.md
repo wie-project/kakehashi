@@ -30,7 +30,7 @@ cargo install --path crates/kh-cli --force
 
    _Storage Constraint:_ Due to filesystem and path mechanics, the bottle **must reside on the host's internal system drive**. External drives, or non-native mount systems (e.g., exFAT) are strictly unsupported.
 
-2. **Moving the macOS system files:** The bottle needs `/bin`, `/sbin`, `/usr/bin` and `/usr/lib/zsh` from a **macOS 26+ Apple Silicon** Mac. Kakehashi packs and installs them for you:
+2. **Moving the macOS system files:** The bottle needs `/bin`, `/sbin`, `/usr/bin` and `/usr/lib/zsh` from a **macOS 26+ Apple Silicon** Mac, plus (when present) `/usr/share/{locale,file,terminfo,misc,zsh}` and the generic `/etc/{services,protocols}`. Kakehashi packs and installs them for you:
 
    ```bash
    # On the Mac (cargo install kakehashi builds only the packer there):
@@ -42,7 +42,7 @@ cargo install --path crates/kh-cli --force
 
    `kh import` asks to create the bottle when there is none (`--yes` skips the question), unpacks the trees into it and checks the result (`kh bottle status` shows the same). It also accepts a directory that already holds the trees. Re-running it is safe; existing files are replaced.
 
-   _(Notes: the set—including `rm`, `zsh`, `codesign`—is ~256 MB unpacked. `kh pack` skips files it cannot read (such as the execute-only `sudo`) and says so. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem. The archive contains Apple's own binaries: use it for your own machines and do not share it. Copying the four folders by hand into `~/.local/share/kakehashi/bottle/` works too.)_
+   _(Notes: the set—including `rm`, `zsh`, `codesign`—is ~270 MB unpacked. `kh pack` skips files it cannot read (such as the execute-only `sudo`) and says so. `libpcre.0.dylib` / `libiconv.2.dylib` live in the dyld shared cache and cannot be copied; `kh bottle ensure` aliases them to libSystem. The archive contains Apple's own binaries: use it for your own machines and do not share it. Copying the four folders by hand into `~/.local/share/kakehashi/bottle/` works too.)_
 
 3. **Install Xcode Command Line Tools:** Once the base directories are staged, bootstrap the rest of the environment by running:
    ```bash
