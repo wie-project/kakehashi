@@ -1188,16 +1188,96 @@ pub(crate) unsafe extern "C" fn get_classname(name: *const c_char, icase: bool) 
     m
 }
 
-/// `std::__1::__get_collation_name(char const*)` — collate facet name helper.
+/// POSIX portable-charset names that `std::__get_collation_name` knows, with the
+/// byte each stands for (recorded from macOS: oracle `collname`). A single ASCII
+/// letter names itself; every other name yields an empty string.
+const COLLATION_NAMES: &[(&[u8], u8)] = &[
+    (b"NUL", 0x00),
+    (b"alert", 0x07),
+    (b"backspace", 0x08),
+    (b"tab", 0x09),
+    (b"newline", 0x0a),
+    (b"vertical-tab", 0x0b),
+    (b"form-feed", 0x0c),
+    (b"carriage-return", 0x0d),
+    (b"space", 0x20),
+    (b"exclamation-mark", 0x21),
+    (b"quotation-mark", 0x22),
+    (b"number-sign", 0x23),
+    (b"dollar-sign", 0x24),
+    (b"percent-sign", 0x25),
+    (b"ampersand", 0x26),
+    (b"apostrophe", 0x27),
+    (b"left-parenthesis", 0x28),
+    (b"right-parenthesis", 0x29),
+    (b"asterisk", 0x2a),
+    (b"plus-sign", 0x2b),
+    (b"comma", 0x2c),
+    (b"hyphen", 0x2d),
+    (b"hyphen-minus", 0x2d),
+    (b"period", 0x2e),
+    (b"full-stop", 0x2e),
+    (b"slash", 0x2f),
+    (b"solidus", 0x2f),
+    (b"zero", 0x30),
+    (b"one", 0x31),
+    (b"two", 0x32),
+    (b"three", 0x33),
+    (b"four", 0x34),
+    (b"five", 0x35),
+    (b"six", 0x36),
+    (b"seven", 0x37),
+    (b"eight", 0x38),
+    (b"nine", 0x39),
+    (b"colon", 0x3a),
+    (b"semicolon", 0x3b),
+    (b"less-than-sign", 0x3c),
+    (b"equals-sign", 0x3d),
+    (b"greater-than-sign", 0x3e),
+    (b"question-mark", 0x3f),
+    (b"commercial-at", 0x40),
+    (b"left-square-bracket", 0x5b),
+    (b"backslash", 0x5c),
+    (b"reverse-solidus", 0x5c),
+    (b"right-square-bracket", 0x5d),
+    (b"circumflex", 0x5e),
+    (b"circumflex-accent", 0x5e),
+    (b"underscore", 0x5f),
+    (b"low-line", 0x5f),
+    (b"grave-accent", 0x60),
+    (b"left-brace", 0x7b),
+    (b"left-curly-bracket", 0x7b),
+    (b"vertical-line", 0x7c),
+    (b"right-brace", 0x7d),
+    (b"right-curly-bracket", 0x7d),
+    (b"tilde", 0x7e),
+];
+
+/// `std::__1::__get_collation_name(char const*)` → `std::string` by value (sret).
 ///
-/// Soft: return `"C"` (POSIX default collate) or the input when non-null.
+/// Regex `[[.name.]]` support: the one-character string for a known collating
+/// name, empty for anything else.
 #[unsafe(export_name = "_ZNSt3__120__get_collation_nameEPKc")]
-pub(crate) unsafe extern "C" fn get_collation_name(name: *const c_char) -> *const c_char {
+pub(crate) unsafe extern "C" fn get_collation_name(
+    name: *const c_char,
+) -> crate::dylib::libcxx::string::StringRep {
+    use crate::dylib::libcxx::string::StringRep;
     if name.is_null() {
-        static C_LOCALE: &[u8] = b"C\0";
-        return C_LOCALE.as_ptr().cast();
+        return StringRep::empty();
     }
-    name
+    // SAFETY: the caller passes a NUL-terminated name.
+    let bytes = unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes();
+    let byte = match bytes {
+        [letter] if letter.is_ascii_alphabetic() => Some(*letter),
+        _ => COLLATION_NAMES
+            .iter()
+            .find(|(known, _)| *known == bytes)
+            .map(|(_, byte)| *byte),
+    };
+    match byte {
+        Some(byte) => StringRep::from_ptr_len(&raw const byte, 1),
+        None => StringRep::empty(),
+    }
 }
 
 /// Public `ios_base` fmtflags used by modern `ld` `__put_character_sequence`
