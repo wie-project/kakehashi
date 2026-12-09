@@ -443,8 +443,10 @@ pub(crate) unsafe extern "C" fn mbsrtowcs(
                     dst.add(out).write(0);
                 }
             }
-            unsafe {
-                src.write(core::ptr::null());
+            if !dst.is_null() {
+                unsafe {
+                    src.write(core::ptr::null());
+                }
             }
             return out;
         }
@@ -815,6 +817,7 @@ pub(crate) unsafe extern "C" fn wctrans(property: *const c_char) -> usize {
 /// Reads one wide character from `stream` in the current `LC_CTYPE`. A bad or
 /// cut-off sequence sets `EILSEQ` and the stream's error flag.
 unsafe fn get_wide(stream: *mut c_void) -> Wchar {
+    unsafe { crate::dylib::libsystem_c::stdio_buf::set_wide(stream) };
     let mut buf = [0_u8; 4];
     let mut n = 0_usize;
     loop {
@@ -845,6 +848,7 @@ unsafe fn get_wide(stream: *mut c_void) -> Wchar {
 
 /// Writes `wc` to `stream` in the current `LC_CTYPE`.
 unsafe fn put_wide(wc: Wchar, stream: *mut c_void) -> Wchar {
+    unsafe { crate::dylib::libsystem_c::stdio_buf::set_wide(stream) };
     let mut buf = [0_u8; 4];
     let Some(len) = super::locale_state::encode(wc, &mut buf) else {
         // macOS reports EILSEQ but does not flag the stream.
@@ -893,11 +897,128 @@ pub(crate) unsafe extern "C" fn fputwc(wc: Wchar, stream: *mut c_void) -> Wchar 
     unsafe { put_wide(wc, stream) }
 }
 
-/// C `ungetwc` → nlist `_ungetwc`.
+/// C `ungetwc` → nlist `_ungetwc`: pushes the character's bytes back.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn ungetwc(wc: Wchar, stream: *mut c_void) -> Wchar {
-    let c = unsafe { crate::dylib::libsystem_c::stdio::ungetc(wc, stream) };
-    if c < 0 { -1 } else { wc }
+    if wc == -1 {
+        return -1;
+    }
+    let mut buf = [0_u8; 4];
+    let Some(len) = super::locale_state::encode(wc, &mut buf) else {
+        set_eilseq();
+        return -1;
+    };
+    unsafe { crate::dylib::libsystem_c::stdio_buf::set_wide(stream) };
+    for &b in buf.iter().take(len).rev() {
+        let c = unsafe { crate::dylib::libsystem_c::stdio::ungetc(c_int::from(b), stream) };
+        if c < 0 {
+            return -1;
+        }
+    }
+    wc
+}
+
+/// C `fputws` → nlist `_fputws`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fputws(ws: *const Wchar, stream: *mut c_void) -> c_int {
+    let mut p = ws;
+    unsafe {
+        while p.read() != 0 {
+            if put_wide(p.read(), stream) == -1 {
+                return -1;
+            }
+            p = p.add(1);
+        }
+    }
+    1
+}
+
+/// C `fgetws` → nlist `_fgetws`: reads at most `n - 1` characters, through a newline.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fgetws(
+    ws: *mut Wchar,
+    n: c_int,
+    stream: *mut c_void,
+) -> *mut Wchar {
+    if n <= 0 {
+        return core::ptr::null_mut();
+    }
+    let max = usize::try_from(n - 1).unwrap_or(0);
+    let mut i = 0_usize;
+    while i < max {
+        let c = unsafe { get_wide(stream) };
+        if c == -1 {
+            if i == 0 {
+                return core::ptr::null_mut();
+            }
+            break;
+        }
+        unsafe { ws.add(i).write(c) };
+        i += 1;
+        if c == 10 {
+            break;
+        }
+    }
+    unsafe { ws.add(i).write(0) };
+    ws
+}
+
+/// C `fwide` → nlist `_fwide`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fwide(stream: *mut c_void, mode: c_int) -> c_int {
+    unsafe { crate::dylib::libsystem_c::stdio_buf::orientation(stream, mode) }
+}
+
+/// C `wcsrtombs` → nlist `_wcsrtombs`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcsrtombs(
+    dst: *mut c_char,
+    src: *mut *const Wchar,
+    len: usize,
+    ps: *mut c_void,
+) -> usize {
+    if src.is_null() {
+        return utf8::MB_ILLEGAL;
+    }
+    utf8::MbState::initial().store(ps);
+    let mut s = unsafe { src.read() };
+    let mut out = 0_usize;
+    loop {
+        let wc = unsafe { s.read() };
+        let mut buf = [0_u8; 4];
+        let n = if wc == 0 {
+            0
+        } else {
+            let Some(n) = super::locale_state::encode(wc, &mut buf) else {
+                set_eilseq();
+                if !dst.is_null() {
+                    unsafe { src.write(s) };
+                }
+                return utf8::MB_ILLEGAL;
+            };
+            n
+        };
+        if !dst.is_null() {
+            if wc == 0 {
+                if out < len {
+                    unsafe { dst.add(out).write(0) };
+                }
+                unsafe { src.write(core::ptr::null()) };
+                return out;
+            }
+            if out + n > len {
+                unsafe { src.write(s) };
+                return out;
+            }
+            for (k, &b) in buf.iter().take(n).enumerate() {
+                unsafe { dst.add(out + k).write(b.cast_signed()) };
+            }
+        } else if wc == 0 {
+            return out;
+        }
+        out += n;
+        s = unsafe { s.add(1) };
+    }
 }
 
 /// C `wcwidth` → nlist `_wcwidth`.

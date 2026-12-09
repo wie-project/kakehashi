@@ -55,6 +55,10 @@ const FILE_MODESET: u32 = 64;
 const FILE_OFFV: u32 = 128;
 /// Static `stdin` / `stdout` / `stderr` (never freed).
 const FILE_STATIC: u32 = 256;
+/// Stream was used with wide-character functions (`fwide` reports 1).
+const FILE_WIDE: u32 = 512;
+/// Stream was given a byte orientation by `fwide(-1)`.
+const FILE_NARROW: u32 = 1024;
 
 const MODE_FULL: u32 = 0;
 const MODE_LINE: u32 = 1;
@@ -629,6 +633,42 @@ pub(crate) unsafe extern "C" fn swbuf(c: c_int, stream: *mut c_void) -> c_int {
 // ── input ───────────────────────────────────────────────────────────────────
 
 /// Flags `stream` as failed (`ferror`), as a wide conversion error does.
+/// Marks `stream` as wide oriented (unless it was fixed as byte oriented).
+pub(crate) unsafe fn set_wide(stream: *mut c_void) {
+    if !stream.is_null() {
+        let f = stream.cast::<FileStub>();
+        let _g = unsafe { Guard::new(f) };
+        if unsafe { (*f).flags } & FILE_NARROW == 0 {
+            unsafe { (*f).flags |= FILE_WIDE };
+        }
+    }
+}
+
+/// `fwide`: positive sets wide, negative sets byte, zero only asks. Returns the orientation.
+pub(crate) unsafe fn orientation(stream: *mut c_void, mode: c_int) -> c_int {
+    if stream.is_null() {
+        return 0;
+    }
+    let f = stream.cast::<FileStub>();
+    let _g = unsafe { Guard::new(f) };
+    let flags = unsafe { (*f).flags };
+    if flags & (FILE_WIDE | FILE_NARROW) == 0 {
+        if mode > 0 {
+            unsafe { (*f).flags |= FILE_WIDE };
+        } else if mode < 0 {
+            unsafe { (*f).flags |= FILE_NARROW };
+        }
+    }
+    let flags = unsafe { (*f).flags };
+    if flags & FILE_WIDE != 0 {
+        1
+    } else if flags & FILE_NARROW != 0 {
+        -1
+    } else {
+        0
+    }
+}
+
 pub(crate) unsafe fn mark_error(stream: *mut c_void) {
     if !stream.is_null() {
         let f = stream.cast::<FileStub>();

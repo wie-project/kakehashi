@@ -807,12 +807,153 @@ pub(crate) unsafe extern "C" fn wmemcmp(s1: *const Wchar, s2: *const Wchar, n: u
             let a = s1.add(i).read();
             let b = s2.add(i).read();
             if a != b {
-                return a.wrapping_sub(b);
+                return if a < b { -1 } else { 1 };
             }
             i = i.saturating_add(1);
         }
     }
     0
+}
+
+/// C `wmemset` → nlist `_wmemset`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wmemset(dst: *mut Wchar, c: Wchar, n: usize) -> *mut Wchar {
+    if !dst.is_null() {
+        for i in 0..n {
+            unsafe { dst.add(i).write(c) };
+        }
+    }
+    dst
+}
+
+fn wide_in(set: *const Wchar, c: Wchar) -> bool {
+    let mut p = set;
+    unsafe {
+        while p.read() != 0 {
+            if p.read() == c {
+                return true;
+            }
+            p = p.add(1);
+        }
+    }
+    false
+}
+
+/// C `wcsspn` → nlist `_wcsspn`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcsspn(s: *const Wchar, accept: *const Wchar) -> usize {
+    let mut n = 0_usize;
+    while unsafe { s.add(n).read() } != 0 && wide_in(accept, unsafe { s.add(n).read() }) {
+        n += 1;
+    }
+    n
+}
+
+/// C `wcscspn` → nlist `_wcscspn`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcscspn(s: *const Wchar, reject: *const Wchar) -> usize {
+    let mut n = 0_usize;
+    while unsafe { s.add(n).read() } != 0 && !wide_in(reject, unsafe { s.add(n).read() }) {
+        n += 1;
+    }
+    n
+}
+
+/// C `wcspbrk` → nlist `_wcspbrk`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcspbrk(s: *const Wchar, set: *const Wchar) -> *mut Wchar {
+    let n = unsafe { wcscspn(s, set) };
+    if unsafe { s.add(n).read() } == 0 {
+        core::ptr::null_mut()
+    } else {
+        unsafe { s.add(n).cast_mut() }
+    }
+}
+
+/// C `wcsncat` → nlist `_wcsncat`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcsncat(
+    dst: *mut Wchar,
+    src: *const Wchar,
+    n: usize,
+) -> *mut Wchar {
+    let mut end = unsafe { wcslen(dst) };
+    let mut i = 0_usize;
+    unsafe {
+        while i < n && src.add(i).read() != 0 {
+            dst.add(end).write(src.add(i).read());
+            end += 1;
+            i += 1;
+        }
+        dst.add(end).write(0);
+    }
+    dst
+}
+
+/// C `wcslcpy` → nlist `_wcslcpy`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcslcpy(dst: *mut Wchar, src: *const Wchar, size: usize) -> usize {
+    let len = unsafe { wcslen(src) };
+    if size > 0 {
+        let n = len.min(size - 1);
+        unsafe {
+            for i in 0..n {
+                dst.add(i).write(src.add(i).read());
+            }
+            dst.add(n).write(0);
+        }
+    }
+    len
+}
+
+/// C `wcslcat` → nlist `_wcslcat`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcslcat(dst: *mut Wchar, src: *const Wchar, size: usize) -> usize {
+    let mut dlen = 0_usize;
+    while dlen < size && unsafe { dst.add(dlen).read() } != 0 {
+        dlen += 1;
+    }
+    if dlen == size {
+        return size + unsafe { wcslen(src) };
+    }
+    dlen + unsafe { wcslcpy(dst.add(dlen), src, size - dlen) }
+}
+
+/// C `wcstok` → nlist `_wcstok` (re-entrant form with a save pointer).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn wcstok(
+    s: *mut Wchar,
+    delim: *const Wchar,
+    save: *mut *mut Wchar,
+) -> *mut Wchar {
+    let mut p = if s.is_null() {
+        unsafe { save.read() }
+    } else {
+        s
+    };
+    if p.is_null() {
+        return core::ptr::null_mut();
+    }
+    unsafe {
+        while p.read() != 0 && wide_in(delim, p.read()) {
+            p = p.add(1);
+        }
+        if p.read() == 0 {
+            save.write(core::ptr::null_mut());
+            return core::ptr::null_mut();
+        }
+        let start = p;
+        while p.read() != 0 && !wide_in(delim, p.read()) {
+            p = p.add(1);
+        }
+        if p.read() == 0 {
+            save.write(core::ptr::null_mut());
+        } else {
+            p.write(0);
+            save.write(p.add(1));
+        }
+        start
+    }
 }
 
 // ── curl G1 string surface (from Docker unresolved list) ────────────────────
