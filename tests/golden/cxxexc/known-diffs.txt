@@ -1,0 +1,6 @@
+# The whole probe needs C++ exceptions, which kh does not unwind yet (see FINDINGS).
+string
+stoi
+new
+weak
+catch

@@ -1,0 +1,9 @@
+{
+  "cxxexc": [
+    {"scenario": "string", "output": "at9: basic_string\ncat5: basic_string\nsub9: basic_string\nappend9: basic_string\nreplace9: basic_string\n"},
+    {"scenario": "stoi", "output": "empty: stoi: no conversion\nalpha: stoi: no conversion\nbig: stoi: out of range\nneg big: stoi: out of range\nedge: stoi: out of range\n"},
+    {"scenario": "new", "output": "big: std::bad_alloc\nbig array: std::bad_alloc\nbig with handler: std::bad_alloc\nhandler calls 1\nhandler reset 1\n"},
+    {"scenario": "weak", "output": "bad weak: bad_weak_ptr\n"},
+    {"scenario": "catch", "output": "const char* literal\nconst char*\nint 42\nenum 0\nside\nbase\nmid\nbad_alloc std::bad_alloc\nruntime rt\nwchar\nrethrown 2\nrethrow 7\ncast ref: std::bad_cast\nunwound\nafter unwind\n"}
+  ]
+}
