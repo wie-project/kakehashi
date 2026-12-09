@@ -41,11 +41,64 @@ fn main() {
         .warnings(false)
         .compile("kh_printf_fmt");
 
+    // C++ classes the libc++ dylibs export (exceptions, type_info, error
+    // categories). No C++ library is linked: freestanding, no exceptions.
+    let cxx_files = [
+        "src/dylib/libcxxabi/c/cxx_classes.cpp",
+        "src/dylib/libcxxabi/c/cxx_sync.cpp",
+    ];
+    for f in cxx_files {
+        println!("cargo:rerun-if-changed={f}");
+    }
+    let mut cxx = cc::Build::new();
+    for f in cxx_files {
+        cxx.file(f);
+    }
+    cxx.cpp(true)
+        .std("c++20")
+        .flag("-ffreestanding")
+        .flag("-nostdinc++")
+        .flag("-fno-exceptions")
+        .flag("-fno-stack-protector")
+        .flag("-fno-builtin")
+        .warnings(false)
+        .compile("kh_cxx_classes");
+
     let Ok(out) = std::env::var("OUT_DIR") else {
         return;
     };
     let archive = format!("{out}/libkh_printf_fmt.a");
     println!("cargo:rustc-cdylib-link-arg=-Wl,-force_load,{archive}");
+    println!("cargo:rustc-cdylib-link-arg=-Wl,-force_load,{out}/libkh_cxx_classes.a");
+    // Itanium names the C++ classes define: std:: (including the __1 inline
+    // namespace), their vtables, typeinfo and typeinfo names.
+    for pat in [
+        "__ZNSt*",
+        "__ZNKSt*",
+        "__ZTVSt*",
+        "__ZTISt*",
+        "__ZTSSt*",
+        "__ZTVNSt*",
+        "__ZTINSt*",
+        "__ZTSNSt*",
+        "__ZTI?",
+        "__ZTIP?",
+        "__ZTIPK?",
+        "__ZTIDs",
+        "__ZTIDi",
+        "__ZTIDu",
+        "__ZTIDn",
+        "__ZTIPDs",
+        "__ZTIPDi",
+        "__ZTIPDu",
+        "__ZTIPDn",
+        "__ZTIPKDs",
+        "__ZTIPKDi",
+        "__ZTIPKDu",
+        "__ZTIPKDn",
+    ] {
+        println!("cargo:rustc-cdylib-link-arg=-Wl,-exported_symbol,{pat}");
+    }
     for sym in [
         "_printf",
         "_vprintf",

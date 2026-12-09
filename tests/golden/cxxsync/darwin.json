@@ -1,0 +1,11 @@
+{
+  "cxxsync": [
+    {"scenario": "mutex", "output": "counter 8000\ntry_lock 1\ntry_lock again 0\nowns 1\nowns 0\n"},
+    {"scenario": "recursive", "output": "depth2 try 1\nother thread got it while held: 0\nafter release: 1\ntotal 3000\n"},
+    {"scenario": "condvar", "output": "stage 1\nwait_for timeout 1\nwait_for pred 0\nwait_until 1\nwoke 4\n"},
+    {"scenario": "thread", "output": "empty joinable 0\njoinable 1 id differs 1\nafter join 0\nids differ 1\nargs 42\ndetached joinable 0\ndetached ran 1\nhw>0 1\n"},
+    {"scenario": "sleep-clocks", "output": "slept >=50 1 <500 1\nnonpositive sleep returns\nsteady monotonic 1\nsteady is_steady 1\nsystem near time() 1\nroundtrip 1700000000\nnegative -86400\nmicros 1700000000000000\nsystem now plausible 1\nhigh_res 1\n"},
+    {"scenario": "once", "output": "calls 1\nagain 1\nwith arg 6\n"},
+    {"scenario": "random", "output": "min 0 max 4294967295\nvaries 1\ntoken ignored 1\nurandom 1\nentropy 32.0\ndist in range 1\n"}
+  ]
+}

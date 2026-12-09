@@ -43,20 +43,54 @@ pub(crate) unsafe extern "C" fn libcpp_verbose_abort(fmt: *const c_char) -> ! {
 
 // ── operators new / delete ──────────────────────────────────────────────────
 
+/// The address of a handler function, for the atomic slots below.
+#[allow(clippy::as_conversions)]
+fn handler_addr(f: unsafe extern "C" fn()) -> usize {
+    f as usize
+}
+
+/// The installed `std::new_handler` (0 when none).
+static NEW_HANDLER: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+/// The installed `std::terminate_handler` (0 when none).
+static TERMINATE_HANDLER: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
+/// Allocate `size` bytes, calling the new handler between failed attempts.
+/// `None` means the handler chain ran out (no handler installed).
+unsafe fn alloc_with_handler(size: usize) -> Option<*mut c_void> {
+    loop {
+        // SAFETY: freestanding malloc.
+        let p = unsafe { malloc(size.max(1)) };
+        if !p.is_null() {
+            return Some(p);
+        }
+        let h = NEW_HANDLER.load(core::sync::atomic::Ordering::Acquire);
+        if h == 0 {
+            return None;
+        }
+        // SAFETY: the guest installed a `void(*)()`.
+        unsafe {
+            let f: unsafe extern "C" fn() = core::mem::transmute(h);
+            f();
+        }
+    }
+}
+
+/// Out of memory with no handler: libc++abi throws `std::bad_alloc`.
+fn alloc_failed() -> ! {
+    trace::force_note(b"[kh-libsystem] operator new: out of memory (std::bad_alloc)\n");
+    // SAFETY: terminal.
+    unsafe { exit_now(1) }
+}
+
 /// `void* operator new(size_t)` → nlist `__Znwm`.
 #[unsafe(export_name = "_Znwm")]
 pub(crate) unsafe extern "C" fn op_new(size: usize) -> *mut c_void {
     trace::note_size(b"operator new", size);
-    // SAFETY: bump malloc.
-    let p = unsafe { malloc(size.max(1)) };
-    if p.is_null() {
-        // Match common freestanding behavior: abort on OOM (no exceptions yet).
-        trace::note(b"[kh-libsystem] operator new OOM\n");
-        unsafe {
-            exit_now(1);
-        }
+    // SAFETY: handler loop around malloc.
+    match unsafe { alloc_with_handler(size) } {
+        Some(p) => p,
+        None => alloc_failed(),
     }
-    p
 }
 
 /// `void* operator new[](size_t)` → nlist `__Znam`.
@@ -90,12 +124,35 @@ pub(crate) unsafe extern "C" fn op_delete_array(ptr: *mut c_void) {
 /// `void* operator new(size_t, nothrow_t const&)` → nlist `__ZnwmRKSt9nothrow_t`.
 #[unsafe(export_name = "_ZnwmRKSt9nothrow_t")]
 pub(crate) unsafe extern "C" fn op_new_nothrow(size: usize, _nt: *const c_void) -> *mut c_void {
-    // SAFETY: freestanding malloc; nothrow returns null on OOM.
-    let p = unsafe { malloc(size.max(1)) };
-    if p.is_null() {
-        trace::note(b"[kh-libsystem] operator new(nothrow) OOM\n");
-    }
-    p
+    // SAFETY: handler loop; nothrow returns null when it runs out.
+    unsafe { alloc_with_handler(size) }.unwrap_or(core::ptr::null_mut())
+}
+
+/// `void* operator new[](size_t, nothrow_t const&)` → nlist `__ZnamRKSt9nothrow_t`.
+#[unsafe(export_name = "_ZnamRKSt9nothrow_t")]
+pub(crate) unsafe extern "C" fn op_new_array_nothrow(
+    size: usize,
+    nt: *const c_void,
+) -> *mut c_void {
+    unsafe { op_new_nothrow(size, nt) }
+}
+
+/// Sized and nothrow forms of `operator delete` / `delete[]`.
+#[unsafe(export_name = "_ZdlPvm")]
+pub(crate) unsafe extern "C" fn op_delete_sized(ptr: *mut c_void, _size: usize) {
+    unsafe { free(ptr) }
+}
+#[unsafe(export_name = "_ZdaPvm")]
+pub(crate) unsafe extern "C" fn op_delete_array_sized(ptr: *mut c_void, _size: usize) {
+    unsafe { free(ptr) }
+}
+#[unsafe(export_name = "_ZdlPvRKSt9nothrow_t")]
+pub(crate) unsafe extern "C" fn op_delete_nothrow(ptr: *mut c_void, _nt: *const c_void) {
+    unsafe { free(ptr) }
+}
+#[unsafe(export_name = "_ZdaPvRKSt9nothrow_t")]
+pub(crate) unsafe extern "C" fn op_delete_array_nothrow(ptr: *mut c_void, _nt: *const c_void) {
+    unsafe { free(ptr) }
 }
 
 /// Shared aligned-new body (throwing and nothrow).
@@ -157,16 +214,44 @@ pub(crate) unsafe extern "C" fn op_new_aligned_nothrow(
 /// `std::set_new_handler` → nlist `__ZSt15set_new_handlerPFvvE` (returns old).
 #[unsafe(export_name = "_ZSt15set_new_handlerPFvvE")]
 pub(crate) unsafe extern "C" fn set_new_handler(
-    _new_p: Option<unsafe extern "C" fn()>,
+    new_p: Option<unsafe extern "C" fn()>,
 ) -> Option<unsafe extern "C" fn()> {
-    // Soft: no handler chain yet.
-    None
+    let new = new_p.map_or(0, handler_addr);
+    let old = NEW_HANDLER.swap(new, core::sync::atomic::Ordering::AcqRel);
+    // SAFETY: the stored value came from a function pointer.
+    (old != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(old) })
 }
 
 /// `std::get_new_handler` → nlist `__ZSt15get_new_handlerv`.
 #[unsafe(export_name = "_ZSt15get_new_handlerv")]
 pub(crate) unsafe extern "C" fn get_new_handler() -> Option<unsafe extern "C" fn()> {
-    None
+    let h = NEW_HANDLER.load(core::sync::atomic::Ordering::Acquire);
+    // SAFETY: the stored value came from a function pointer.
+    (h != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(h) })
+}
+
+/// `void operator delete[](void*, align_val_t)` → nlist `__ZdaPvSt11align_val_t`.
+#[unsafe(export_name = "_ZdaPvSt11align_val_t")]
+pub(crate) unsafe extern "C" fn op_delete_array_aligned(ptr: *mut c_void, align: usize) {
+    unsafe { op_delete_aligned(ptr, align) }
+}
+
+/// Sized aligned deletes.
+#[unsafe(export_name = "_ZdlPvmSt11align_val_t")]
+pub(crate) unsafe extern "C" fn op_delete_sized_aligned(
+    ptr: *mut c_void,
+    _size: usize,
+    align: usize,
+) {
+    unsafe { op_delete_aligned(ptr, align) }
+}
+#[unsafe(export_name = "_ZdaPvmSt11align_val_t")]
+pub(crate) unsafe extern "C" fn op_delete_array_sized_aligned(
+    ptr: *mut c_void,
+    _size: usize,
+    align: usize,
+) {
+    unsafe { op_delete_aligned(ptr, align) }
 }
 
 /// `void operator delete(void*, align_val_t)` → nlist `__ZdlPvSt11align_val_t`.
@@ -1030,13 +1115,60 @@ pub(crate) unsafe extern "C" fn gxx_personality_v0(
     8
 }
 
+/// `std::set_terminate` → nlist `__ZSt13set_terminatePFvvE` (returns old).
+#[unsafe(export_name = "_ZSt13set_terminatePFvvE")]
+pub(crate) unsafe extern "C" fn set_terminate(
+    new_p: Option<unsafe extern "C" fn()>,
+) -> Option<unsafe extern "C" fn()> {
+    let new = new_p.map_or(0, handler_addr);
+    let old = TERMINATE_HANDLER.swap(new, core::sync::atomic::Ordering::AcqRel);
+    // SAFETY: the stored value came from a function pointer.
+    (old != 0).then(|| unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(old) })
+}
+
+/// The default terminate handler: libc++abi aborts.
+unsafe extern "C" fn default_terminate() {
+    trace::force_note(b"[kh-libsystem] terminating\n");
+    // SAFETY: terminal.
+    unsafe { exit_now(134) }
+}
+
+/// `std::get_terminate` → nlist `__ZSt13get_terminatev`.
+#[unsafe(export_name = "_ZSt13get_terminatev")]
+pub(crate) unsafe extern "C" fn get_terminate() -> unsafe extern "C" fn() {
+    let h = TERMINATE_HANDLER.load(core::sync::atomic::Ordering::Acquire);
+    if h == 0 {
+        default_terminate
+    } else {
+        // SAFETY: the stored value came from a function pointer.
+        unsafe { core::mem::transmute::<usize, unsafe extern "C" fn()>(h) }
+    }
+}
+
 /// `std::terminate()` → nlist `__ZSt9terminatev`.
 #[unsafe(export_name = "_ZSt9terminatev")]
 pub(crate) unsafe extern "C" fn std_terminate() -> ! {
-    trace::note(b"[kh-libsystem] std::terminate\n");
+    // SAFETY: calls the installed handler; a handler that returns is a bug,
+    // the default one ends the process.
     unsafe {
-        exit_now(1);
+        get_terminate()();
+        default_terminate();
     }
+    // SAFETY: terminal.
+    unsafe { exit_now(134) }
+}
+
+/// `__cxa_bad_cast` / `__cxa_bad_typeid`: throw the matching exception once the
+/// unwinder exists; until then they end the process.
+#[unsafe(export_name = "__cxa_bad_cast")]
+pub(crate) unsafe extern "C" fn cxa_bad_cast() -> ! {
+    trace::force_note(b"[kh-libsystem] std::bad_cast\n");
+    unsafe { std_terminate() }
+}
+#[unsafe(export_name = "__cxa_bad_typeid")]
+pub(crate) unsafe extern "C" fn cxa_bad_typeid() -> ! {
+    trace::force_note(b"[kh-libsystem] std::bad_typeid\n");
+    unsafe { std_terminate() }
 }
 
 // ── stack cookie / Darwin chkstk ────────────────────────────────────────────

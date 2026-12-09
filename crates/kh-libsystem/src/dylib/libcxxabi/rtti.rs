@@ -60,6 +60,26 @@ const _: &[usize; 8] = &VTABLE_SI_CLASS_TYPE_INFO;
 const _: &[usize; 8] = &VTABLE_VMI_CLASS_TYPE_INFO;
 const _: &[usize; 8] = &VTABLE_ENUM_TYPE_INFO;
 
+/// Vtables of the other `type_info` kinds. The typeinfo objects in
+/// `c/cxx_classes.cpp` and in guests point into them.
+macro_rules! zero_vtable {
+    ($($sym:literal => $id:ident),* $(,)?) => {$(
+        #[unsafe(export_name = $sym)]
+        #[used]
+        static $id: [usize; 8] = [0; 8];
+    )*};
+}
+
+zero_vtable! {
+    "_ZTVN10__cxxabiv123__fundamental_type_infoE" => VT_FUNDAMENTAL,
+    "_ZTVN10__cxxabiv119__pointer_type_infoE" => VT_POINTER,
+    "_ZTVN10__cxxabiv120__function_type_infoE" => VT_FUNCTION,
+    "_ZTVN10__cxxabiv117__array_type_infoE" => VT_ARRAY,
+    "_ZTVN10__cxxabiv129__pointer_to_member_type_infoE" => VT_MEMBER_POINTER,
+    "_ZTVNSt3__114__shared_countE" => VT_SHARED_COUNT,
+    "_ZTVNSt3__119__shared_weak_countE" => VT_SHARED_WEAK_COUNT,
+}
+
 // ── typeinfo objects ────────────────────────────────────────────────────────
 
 const EMPTY_TI: TypeInfoStub = TypeInfoStub {
@@ -68,35 +88,11 @@ const EMPTY_TI: TypeInfoStub = TypeInfoStub {
     _pad: [0; 4],
 };
 
-/// `typeinfo for char const*` → nlist `__ZTIPKc`.
-#[unsafe(export_name = "_ZTIPKc")]
-#[used]
-static TI_PKC: TypeInfoStub = EMPTY_TI;
-
-/// `typeinfo for wchar_t const*` → nlist `__ZTIPKw`.
-#[unsafe(export_name = "_ZTIPKw")]
-#[used]
-static TI_PKW: TypeInfoStub = EMPTY_TI;
-
-/// `typeinfo for int` → nlist `__ZTIi`.
-#[unsafe(export_name = "_ZTIi")]
-#[used]
-static TI_I: TypeInfoStub = EMPTY_TI;
-
-/// `typeinfo for std::bad_alloc` → nlist `__ZTISt9bad_alloc`.
-#[unsafe(export_name = "_ZTISt9bad_alloc")]
-#[used]
-static TI_BAD_ALLOC: TypeInfoStub = EMPTY_TI;
-
 /// `typeinfo for std::__1::__shared_weak_count`
 #[unsafe(export_name = "_ZTINSt3__119__shared_weak_countE")]
 #[used]
 static TI_SHARED_WEAK_COUNT: TypeInfoStub = EMPTY_TI;
 
-const _: &TypeInfoStub = &TI_PKC;
-const _: &TypeInfoStub = &TI_PKW;
-const _: &TypeInfoStub = &TI_I;
-const _: &TypeInfoStub = &TI_BAD_ALLOC;
 const _: &TypeInfoStub = &TI_SHARED_WEAK_COUNT;
 
 // ── dynamic_cast walk ───────────────────────────────────────────────────────

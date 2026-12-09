@@ -49,7 +49,8 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `dsource` | `dispatch_after` and sources: timer, data add/or, read, write, signal, on a queue and under `dispatch_main` |
 | `digest` | `CCDigest` (MD5, SHA-1, SHA-256, errors) and the `ccdigest` calls and context size Apple `ld` relies on |
 | `cxxstring` (C++) | `std::string` members: size, capacity, whether `data()` moved, self-referencing arguments |
-| `cxxbase` (C++) | `std::string` at/substring/insert/replace, `to_string`, `stoi`, `error_code` messages and categories, `operator new` and `new_handler`, `shared_ptr` counts, `dynamic_cast` and `typeid` (no exceptions) |
+| `cxxbase` (C++) | `std::string` at/substring/insert/replace, `to_string`, `stoi`, `error_code` messages and categories, `operator new` and `new_handler`, `shared_ptr` counts, `dynamic_cast` and `typeid`, the exception classes (`what()`, copies, sizes), `system_error`, typeinfo names of fundamental types (no throwing) |
+| `cxxsync` (C++) | `mutex`, `recursive_mutex`, `condition_variable` (wait, timed wait), `thread`, `call_once`, the clocks, `random_device` |
 | `cxxexc` (C++) | what a program sees when it throws: `out_of_range`, `stoi` failures, `bad_alloc`, `bad_weak_ptr`, catch matching by type, rethrow, destructors run on unwind. Fails under `kh` until the unwinder exists |
 | `collname` (C++) | `std::__get_collation_name`: POSIX charset names and single letters, as the string it returns |
 | `sockets` | sockets on loopback (TCP, UDP, unix, descriptor passing), option values, error codes, `poll` on closed peers, `inet_*` text conversion, `getaddrinfo`/`getnameinfo`, services, `lo0` interface data | `replay-docker.sh sockets` (12 scenarios) |

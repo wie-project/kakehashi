@@ -430,6 +430,28 @@ pub(crate) unsafe extern "C" fn string_init(this: *mut c_void, s: *const c_char,
     }
 }
 
+/// `__init(size_t, char)`: construct from `n` copies of `ch`.
+#[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6__initEmc")]
+pub(crate) unsafe extern "C" fn string_init_fill(this: *mut c_void, n: usize, ch: c_char) {
+    if this.is_null() {
+        return;
+    }
+    construct(this, ptr::null(), 0);
+    splice(this, 0, 0, Source::Fill(ch as u8), n);
+}
+
+/// Copy constructor (C1 and C2).
+#[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC1ERKS5_")]
+pub(crate) unsafe extern "C" fn string_copy_ctor(this: *mut c_void, other: *const c_void) {
+    if !this.is_null() && !other.is_null() {
+        construct(this, current_data(other).cast(), current_len(other));
+    }
+}
+#[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEC2ERKS5_")]
+pub(crate) unsafe extern "C" fn string_copy_ctor_base(this: *mut c_void, other: *const c_void) {
+    unsafe { string_copy_ctor(this, other) }
+}
+
 /// `append(char const*, size_t)`
 #[unsafe(export_name = "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6appendEPKcm")]
 pub(crate) unsafe extern "C" fn string_append_ptr_len(
@@ -1001,40 +1023,6 @@ pub(crate) unsafe extern "C" fn to_string_ull(v: u64) -> StringRep {
 #[unsafe(export_name = "_ZNSt3__19to_stringEx")]
 pub(crate) unsafe extern "C" fn to_string_ll(v: i64) -> StringRep {
     string_from_i64(v)
-}
-
-/// `std::to_string(double)` — soft integer truncation (libLTO import).
-#[unsafe(export_name = "_ZNSt3__19to_stringEd")]
-pub(crate) unsafe extern "C" fn to_string_double(v: f64) -> StringRep {
-    // Soft integer part; `1.844…e19` ≈ u64::MAX without `u64 as f64`.
-    let neg = v < 0.0;
-    let abs = if neg { -v } else { v };
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let whole = if abs >= 1.844_674_407_370_955_2e19 {
-        u64::MAX
-    } else {
-        abs as u64
-    };
-    if neg {
-        // negate carefully
-        if whole == 0 {
-            string_from_i64(0)
-        } else if whole > (i64::MAX as u64) {
-            string_from_i64(i64::MIN)
-        } else {
-            string_from_i64(-(whole as i64))
-        }
-    } else if whole > (i64::MAX as u64) {
-        string_from_u64(whole)
-    } else {
-        string_from_i64(whole as i64)
-    }
-}
-
-/// `std::to_string(float)` — soft integer truncation (libLTO import).
-#[unsafe(export_name = "_ZNSt3__19to_stringEf")]
-pub(crate) unsafe extern "C" fn to_string_float(v: f32) -> StringRep {
-    unsafe { to_string_double(f64::from(v)) }
 }
 
 /// `std::stoi(string const&, size_t* idx, int base)` — Apple `ld-classic` (G4).
