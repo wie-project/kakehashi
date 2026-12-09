@@ -31,6 +31,7 @@ pub(crate) mod simple;
 pub(crate) mod sort;
 pub(crate) mod stdio;
 pub(crate) mod stdio_buf;
+pub(crate) mod stdio_mem;
 pub(crate) mod strftime;
 pub(crate) mod string;
 pub(crate) mod string_bsd;

@@ -98,6 +98,8 @@ pub(crate) struct FileStub {
     line_cap: usize,
     /// `pthread_self` of the holder while `lock` is non-zero.
     owner: AtomicU64,
+    /// Caller-supplied I/O functions (`funopen`, `fmemopen`, `open_memstream`).
+    cookie: *mut Cookie,
 }
 
 macro_rules! std_file {
@@ -122,6 +124,7 @@ macro_rules! std_file {
             line: core::ptr::null_mut(),
             line_cap: 0,
             owner: AtomicU64::new(0),
+            cookie: core::ptr::null_mut(),
         }
     };
 }
@@ -325,11 +328,103 @@ unsafe fn free_own_buf(f: *mut FileStub) {
 
 // ── raw I/O ─────────────────────────────────────────────────────────────────
 
+/// I/O functions behind a stream that is not a descriptor.
+#[repr(C)]
+pub(crate) struct Cookie {
+    pub(crate) ctx: *mut c_void,
+    pub(crate) read: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, c_int) -> c_int>,
+    pub(crate) write: Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int>,
+    pub(crate) seek: Option<unsafe extern "C" fn(*mut c_void, i64, c_int) -> i64>,
+    pub(crate) close: Option<unsafe extern "C" fn(*mut c_void) -> c_int>,
+    /// Called by `fflush` and before `close` once buffered output is out.
+    pub(crate) sync: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
+/// `read(2)` on the descriptor or the stream's read function.
+unsafe fn raw_read(f: *mut FileStub, dst: *mut u8, n: usize) -> isize {
+    unsafe {
+        let n = n.min(0x7fff_ffff);
+        match (*f).cookie.as_ref() {
+            None => posix::read((*f).fd, dst.cast(), n),
+            Some(c) => {
+                if let Some(r) = c.read {
+                    r(c.ctx, dst.cast(), n as c_int) as isize
+                } else {
+                    errno::set_errno(EBADF);
+                    -1
+                }
+            }
+        }
+    }
+}
+
+/// `write(2)` on the descriptor or the stream's write function.
+unsafe fn raw_write(f: *mut FileStub, src: *const u8, n: usize) -> isize {
+    unsafe {
+        let n = n.min(0x7fff_ffff);
+        match (*f).cookie.as_ref() {
+            None => super::stdio::write((*f).fd, src.cast(), n),
+            Some(c) => {
+                if let Some(w) = c.write {
+                    w(c.ctx, src.cast(), n as c_int) as isize
+                } else {
+                    errno::set_errno(EBADF);
+                    -1
+                }
+            }
+        }
+    }
+}
+
+/// `lseek(2)` on the descriptor or the stream's seek function.
+unsafe fn raw_seek(f: *mut FileStub, off: i64, how: c_int) -> i64 {
+    unsafe {
+        match (*f).cookie.as_ref() {
+            None => posix::lseek((*f).fd, off, how),
+            Some(c) => {
+                if let Some(s) = c.seek {
+                    s(c.ctx, off, how)
+                } else {
+                    errno::set_errno(ESPIPE);
+                    -1
+                }
+            }
+        }
+    }
+}
+
+/// Creates a stream over caller-supplied functions (`unbuffered` writes go
+/// straight through).
+pub(crate) unsafe fn new_cookie_stream(cookie: Cookie, caps: u32, unbuffered: bool) -> *mut c_void {
+    unsafe {
+        let c = heap::malloc(core::mem::size_of::<Cookie>()).cast::<Cookie>();
+        if c.is_null() {
+            errno::set_errno(ENOMEM);
+            return core::ptr::null_mut();
+        }
+        c.write(cookie);
+        let f = new_stream(-1, caps);
+        if f.is_null() {
+            heap::free(c.cast());
+            return core::ptr::null_mut();
+        }
+        (*f).cookie = c;
+        if unbuffered {
+            (*f).mode = MODE_NONE;
+            (*f).flags |= FILE_MODESET;
+        }
+        f.cast()
+    }
+}
+
+pub(crate) const STREAM_READ: u32 = FILE_RD;
+pub(crate) const STREAM_WRITE: u32 = FILE_WR;
+
 /// Writes all of `data` to the descriptor; `false` (with `errno`) on failure.
 unsafe fn write_all(f: *mut FileStub, mut data: *const u8, mut n: usize) -> bool {
     unsafe {
         while n > 0 {
-            let w = super::stdio::write((*f).fd, data.cast(), n);
+            let w = raw_write(f, data, n);
             if w < 0 {
                 if cur_errno() == EINTR {
                     continue;
@@ -339,7 +434,9 @@ unsafe fn write_all(f: *mut FileStub, mut data: *const u8, mut n: usize) -> bool
             }
             if w == 0 {
                 (*f).flags |= FILE_ERR;
-                errno::set_errno(28); // ENOSPC
+                if (*f).cookie.is_null() {
+                    errno::set_errno(28); // ENOSPC
+                }
                 return false;
             }
             let w = w as usize;
@@ -372,7 +469,7 @@ unsafe fn drop_read_buffer(f: *mut FileStub, seek_back: bool) {
         let unread = (*f).rlen - (*f).rpos;
         if unread > 0
             && seek_back
-            && posix::lseek((*f).fd, -(unread as i64), 1) >= 0
+            && raw_seek(f, -(unread as i64), 1) >= 0
             && (*f).flags & FILE_OFFV != 0
         {
             (*f).offset -= unread as i64;
@@ -428,7 +525,7 @@ unsafe fn refill(f: *mut FileStub) -> bool {
             flush_line_buffered(f);
         }
         let n = loop {
-            let n = posix::read((*f).fd, (*f).buf.cast(), (*f).cap);
+            let n = raw_read(f, (*f).buf, (*f).cap);
             if n < 0 && cur_errno() == EINTR {
                 continue;
             }
@@ -954,7 +1051,7 @@ pub(crate) unsafe extern "C" fn fread(
                 if (*f).wlen > 0 && !flush_write(f) {
                     break;
                 }
-                let n = posix::read((*f).fd, dst.add(got).cast(), total - got);
+                let n = raw_read(f, dst.add(got), total - got);
                 if n < 0 {
                     if cur_errno() == EINTR {
                         continue;
@@ -1021,7 +1118,7 @@ unsafe fn tell_locked(f: *mut FileStub) -> i64 {
         let base = if (*f).flags & FILE_OFFV != 0 {
             (*f).offset
         } else {
-            let p = posix::lseek((*f).fd, 0, 1);
+            let p = raw_seek(f, 0, 1);
             if p < 0 {
                 return -1;
             }
@@ -1062,7 +1159,7 @@ pub(crate) unsafe extern "C" fn fseek(stream: *mut c_void, offset: i64, whence: 
         } else {
             (offset, whence)
         };
-        let pos = posix::lseek((*f).fd, target, how);
+        let pos = raw_seek(f, target, how);
         if pos < 0 {
             return -1;
         }
@@ -1119,6 +1216,11 @@ unsafe fn flush_stream(f: *mut FileStub) -> bool {
         if (*f).rlen > (*f).rpos {
             // Input stream: give the unread bytes back to the descriptor.
             drop_read_buffer(f, true);
+        }
+        if let Some(c) = (*f).cookie.as_ref()
+            && let Some(sync) = c.sync
+        {
+            sync(c.ctx);
         }
         ok
     }
@@ -1418,7 +1520,17 @@ pub(crate) unsafe extern "C" fn fclose(stream: *mut c_void) -> c_int {
         let g = Guard::new(f);
         let flushed = flush_write(f);
         let fd = (*f).fd;
-        let rc = if fd >= 0 { posix::close(fd) } else { 0 };
+        let mut rc = if fd >= 0 { posix::close(fd) } else { 0 };
+        if let Some(c) = (*f).cookie.as_ref() {
+            if let Some(sync) = c.sync {
+                sync(c.ctx);
+            }
+            if let Some(close) = c.close {
+                rc = close(c.ctx);
+            }
+            heap::free((*f).cookie.cast());
+            (*f).cookie = core::ptr::null_mut();
+        }
         (*f).fd = -1;
         (*f).flags |= FILE_EOF;
         (*f).wlen = 0;

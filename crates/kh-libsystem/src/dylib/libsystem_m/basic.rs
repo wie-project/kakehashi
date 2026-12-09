@@ -110,6 +110,11 @@ pub(crate) fn fmod(x: f64, y: f64) -> f64 {
 
 /// IEEE remainder and the low seven bits of the (signed) quotient, as Darwin reports them.
 pub(crate) fn remquo(x: f64, y: f64) -> (f64, i32) {
+    remquo_bits(x, y, 127)
+}
+
+/// [`remquo`] keeping the quotient bits in `mask` (Darwin keeps 31 for `float`).
+pub(crate) fn remquo_bits(x: f64, y: f64, mask: u32) -> (f64, i32) {
     if x.is_nan() || y.is_nan() || x.is_infinite() || y == 0.0 {
         return (f64::NAN, 0);
     }
@@ -135,7 +140,7 @@ pub(crate) fn remquo(x: f64, y: f64) -> (f64, i32) {
         r = -r;
         q = q.wrapping_add(1);
     }
-    let low = i32::try_from(q & 127).unwrap_or(0);
+    let low = i32::try_from(q & mask).unwrap_or(0);
     let low = if x.is_sign_negative() ^ y.is_sign_negative() {
         -low
     } else {

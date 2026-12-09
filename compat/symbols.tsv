@@ -1,11 +1,11 @@
-# Guest libSystem symbol registry. One row per exported symbol, tab separated.			
-# Columns: symbol	status	source	test
-#   status: real | partial | hard-stub | soft-stub | unreviewed			
-#   source: spec rung + reference (e.g. `man:strtod(3)`, `header:sys/stat.h`, `oracle:er...`)			
-#   test:   unit test or golden scenario id; REQUIRED for real, optional otherwise			
 #   soft-stub: `source` must hold the written reason.			
-# `unreviewed` is the initial state of everything that existed before the registry.			
+#   source: spec rung + reference (e.g. `man:strtod(3)`, `header:sys/stat.h`, `oracle:er...`)			
+#   status: real | partial | hard-stub | soft-stub | unreviewed			
+#   test:   unit test or golden scenario id; REQUIRED for real, optional otherwise			
 # Checked by scripts/check-compat-registry.sh. See docs/legal-method.md.			
+# Columns: symbol	status	source	test
+# Guest libSystem symbol registry. One row per exported symbol, tab separated.			
+# `unreviewed` is the initial state of everything that existed before the registry.			
 _CCDigest	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. MD5, SHA-1 and SHA-256; other algorithms return kCCUnimplemented	oracle:digest
 _CCRandomGenerateBytes	unreviewed		
 _CFArrayAppendValue	unreviewed		
@@ -245,8 +245,8 @@ ____mb_cur_max_l	unreviewed
 ___assert_rtn	unreviewed		
 ___chkstk_darwin	unreviewed		
 ___cospi	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-___cospif	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___cospil	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___cospif	real	oracle:libm	oracle:libm
+___cospil	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___cxa_allocate_exception	unreviewed		
 ___cxa_atexit	real	Itanium C++ ABI 3.3.5; oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
 ___cxa_begin_catch	unreviewed		
@@ -265,32 +265,32 @@ ___darwin_check_fd_set_overflow	real	header:sys/_select.h; oracle:tty. FD_SET/FD
 ___dynamic_cast	unreviewed		
 ___error	unreviewed		
 ___exp10	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-___exp10f	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___exp10l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___exp10f	real	oracle:libm	oracle:libm
+___exp10l	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___fpclassifyd	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-___fpclassifyf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___fpclassifyf	real	oracle:libm	oracle:libm
 ___gxx_personality_v0	unreviewed		
-___isfinited	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isfinitef	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isinfd	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isinff	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isnand	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isnanf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isnormald	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___isnormalf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___isfinited	real	oracle:libm	oracle:libm
+___isfinitef	real	oracle:libm	oracle:libm
+___isinfd	real	oracle:libm	oracle:libm
+___isinff	real	oracle:libm	oracle:libm
+___isnand	real	oracle:libm	oracle:libm
+___isnanf	real	oracle:libm	oracle:libm
+___isnormald	real	oracle:libm	oracle:libm
+___isnormalf	real	oracle:libm	oracle:libm
 ___maskrune	real	man:maskrune(3); oracle:ctype. Classes/case maps/width recorded per macOS locale	oracle:ctype
 ___mb_cur_max	unreviewed		
 ___memcpy_chk	unreviewed		
 ___memmove_chk	unreviewed		
 ___memset_chk	unreviewed		
 ___progname	unreviewed		
-___signbitd	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___signbitf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___sincos_stret	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___sincosf_stret	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___signbitd	real	oracle:libm	oracle:libm
+___signbitf	real	oracle:libm	oracle:libm
+___sincos_stret	real	oracle:libm	oracle:libm
+___sincosf_stret	real	oracle:libm	oracle:libm
 ___sinpi	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-___sinpif	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___sinpil	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___sinpif	real	oracle:libm	oracle:libm
+___sinpil	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___snprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___sprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___srget	partial	macro slow path of getc_unlocked; oracle:stdioalias. Called directly with data still buffered it returns the next byte (macOS refills and drops the buffer); the guest macros never do that	oracle:stdioalias
@@ -309,8 +309,8 @@ ___strncat_chk	hard-stub
 ___strncpy_chk	unreviewed		
 ___swbuf	real	oracle:stdioalias, oracle:stdiobuf. macro slow path of putc_unlocked; direct calls match	oracle:stdioalias
 ___tanpi	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-___tanpif	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-___tanpil	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+___tanpif	real	oracle:libm	oracle:libm
+___tanpil	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -356,9 +356,9 @@ _acl_get_link_np	soft-stub	no ACLs: NULL with ENOENT
 _acos	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _acosf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _acosh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_acoshf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_acoshl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_acosl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_acoshf	real	oracle:libm	oracle:libm
+_acoshl	real	oracle:libm	oracle:libm
+_acosl	real	oracle:libm	oracle:libm
 _add_history	soft-stub	trivial body empty	
 _adler32	unreviewed		
 _alarm	real	man:alarm(3); oracle:sigmisc, oracle:sigrestart. One-shot ITIMER_REAL; returns the rounded-up remainder	oracle:sigmisc
@@ -372,19 +372,19 @@ _asctime_r	real	oracle:datetime	oracle:datetime
 _asin	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _asinf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _asinh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_asinhf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_asinhl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_asinl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_asinhf	real	oracle:libm	oracle:libm
+_asinhl	real	oracle:libm	oracle:libm
+_asinl	real	oracle:libm	oracle:libm
 _asprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _atan	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _atan2	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _atan2f	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_atan2l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_atan2l	real	oracle:libm	oracle:libm
 _atanf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _atanh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_atanhf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_atanhl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_atanl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_atanhf	real	oracle:libm	oracle:libm
+_atanhl	real	oracle:libm	oracle:libm
+_atanl	real	oracle:libm	oracle:libm
 _atexit	real	man:atexit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) runs one library's handlers	oracle:atexit
 _atof	real	man:strtod(3); C11 7.22.1.3; oracle:strtod. Correctly rounded (exact bignum), hex/inf/nan(payload), ERANGE as macOS; long double = double	oracle:strtod
 _atoi	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
@@ -408,7 +408,7 @@ _catgets	unreviewed
 _catopen	unreviewed		
 _cbrt	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _cbrtf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_cbrtl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_cbrtl	real	oracle:libm	oracle:libm
 _ccdigest_final	unreviewed		
 _ccdigest_init	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
 _ccdigest_update	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
@@ -416,7 +416,7 @@ _ccsha1_di	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The conte
 _ccsha256_di	real	man:CC_SHA256(3), FIPS 180-4, RFC 1321; oracle:digest. The context fits the size programs declare from the table	oracle:digest
 _ceil	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _ceilf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_ceill	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_ceill	real	oracle:libm	oracle:libm
 _cfgetispeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfgetospeed	real	man:cfgetispeed(3); oracle:tty. Numeric speeds, any value accepted	oracle:tty
 _cfmakeraw	real	man:cfmakeraw(3); oracle:tty. Flag masks recorded on macOS (lflag masked as 32-bit, VMIN=1, VTIME=0)	oracle:tty
@@ -450,14 +450,14 @@ _copyfile_state_free	real	oracle:copyfile	oracle:copyfile
 _copyfile_state_get	real	oracle:copyfile	oracle:copyfile
 _copyfile_state_set	real	oracle:copyfile	oracle:copyfile
 _copysign	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_copysignf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_copysignl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_copysignf	real	oracle:libm	oracle:libm
+_copysignl	real	oracle:libm	oracle:libm
 _cos	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _cosf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _cosh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _coshf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_coshl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_cosl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_coshl	real	oracle:libm	oracle:libm
+_cosl	real	oracle:libm	oracle:libm
 _crc32	unreviewed		
 _creat	real	oracle:shellio	oracle:shellio
 _crypt	unreviewed		
@@ -589,10 +589,10 @@ _environ	real	oracle:memenv. Reflects setenv/putenv/unsetenv; points at the live
 _erand48	real	oracle:memenv. Caller state words	oracle:memenv
 _erf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _erfc	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_erfcf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_erfcl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_erfcf	real	oracle:libm	oracle:libm
+_erfcl	real	oracle:libm	oracle:libm
 _erff	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_erfl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_erfl	real	oracle:libm	oracle:libm
 _err	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _errc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _errx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
@@ -605,15 +605,15 @@ _exit	real	man:exit(3); oracle:atexit. Shared LIFO list; __cxa_finalize(dso) run
 _exp	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _exp2	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _exp2f	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_exp2l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_exp2l	real	oracle:libm	oracle:libm
 _expf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _expl	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _expm1	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _expm1f	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_expm1l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_expm1l	real	oracle:libm	oracle:libm
 _fabs	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _fabsf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fabsl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fabsl	real	oracle:libm	oracle:libm
 _faccessat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fchdir	real	oracle:fsops. ENOTDIR for a file, EBADF	oracle:fsops
 _fchflags	partial	Only flags 0 (succeeds after an fstat) is supported; others fail with ENOTSUP	
@@ -626,8 +626,8 @@ _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files 
 _fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC) at or above the given number, F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
 _fcopyfile	real	oracle:copyfile	oracle:copyfile
 _fdim	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fdimf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_fdiml	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fdimf	real	oracle:libm	oracle:libm
+_fdiml	real	oracle:libm	oracle:libm
 _fdopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fdopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. mode must fit the descriptor (EINVAL), 'a' sets O_APPEND, bad fd EBADF	oracle:stdioalias
 _fdopendir	real	oracle:fdio. Takes ownership of the descriptor, ENOTDIR for a file	oracle:fdio
@@ -655,17 +655,18 @@ _fls	real	oracle:strmem. Return values, truncation, padding and empty/edge input
 _flsl	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _flsll	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _fma	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fmaf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_fmal	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fmaf	real	oracle:libm	oracle:libm
+_fmal	real	oracle:libm	oracle:libm
 _fmax	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fmaxf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_fmaxl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fmaxf	real	oracle:libm	oracle:libm
+_fmaxl	real	oracle:libm	oracle:libm
+_fmemopen	real	man:fmemopen(3); oracle:memstream. Writes land in the buffer at once, NUL after each write while there is room; r and r+ end at size, w and a at the data written	oracle:memstream
 _fmin	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fminf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_fminl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fminf	real	oracle:libm	oracle:libm
+_fminl	real	oracle:libm	oracle:libm
 _fmod	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _fmodf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_fmodl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_fmodl	real	oracle:libm	oracle:libm
 _fmtcheck	unreviewed		
 _fnmatch	real	oracle:match	oracle:match
 _fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -688,7 +689,8 @@ _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
 _frexp	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _frexpf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_frexpl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_frexpl	real	oracle:libm	oracle:libm
+_fscanf	real	man:scanf(3); oracle:fscanf. Same engine as sscanf; unused look-ahead is pushed back	oracle:fscanf
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for negative/bad whence, ESPIPE on pipes	oracle:stdioalias
 _fsetxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
@@ -712,6 +714,7 @@ _fts_read$INODE64	real	oracle:fts	oracle:fts
 _fts_set	real	oracle:fts	oracle:fts
 _fts_set$INODE64	real	oracle:fts	oracle:fts
 _funlockfile	real	flockfile(3); oracle:flock. Recursive per-thread lock held across stdio calls	oracle:flock
+_funopen	real	man:funopen(3); oracle:memstream. Read, write, seek and close functions; writes are buffered like any stream	oracle:memstream
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
 _fwide	real	oracle:wstr	oracle:wstr
@@ -788,7 +791,7 @@ _host_statistics	unreviewed
 _humanize_number	real	oracle:lsfmt. Auto and fixed scales, truncation to the buffer	oracle:lsfmt
 _hypot	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _hypotf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_hypotl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_hypotl	real	oracle:libm	oracle:libm
 _iconv	unreviewed		
 _iconv_close	unreviewed		
 _iconv_open	unreviewed		
@@ -797,8 +800,8 @@ _if_indextoname	partial	oracle:sockets. only lo0	oracle:sockets
 _if_nameindex	partial	oracle:sockets. only lo0	oracle:sockets
 _if_nametoindex	partial	oracle:sockets. only lo0	oracle:sockets
 _ilogb	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_ilogbf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_ilogbl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_ilogbf	real	oracle:libm	oracle:libm
+_ilogbl	real	oracle:libm	oracle:libm
 _imaxabs	real	oracle:wstr	oracle:wstr
 _in6addr_any	real	oracle:sockets	oracle:sockets
 _in6addr_loopback	real	oracle:sockets	oracle:sockets
@@ -875,50 +878,50 @@ _lchown	real	oracle:fsops. Own uid/gid; changing to another owner is not probed	
 _lcong48	partial	Sets multiplier, addend and state; not probed	
 _ldexp	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _ldexpf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_ldexpl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_ldexpl	real	oracle:libm	oracle:libm
 _lgamma	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _lgamma_r	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _lgammaf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_lgammaf_r	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_lgammal	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_lgammal_r	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_lgammaf_r	real	oracle:libm	oracle:libm
+_lgammal	real	oracle:libm	oracle:libm
+_lgammal_r	real	oracle:libm	oracle:libm
 _link	real	oracle:fsops. Errno per failure kind (EEXIST, EPERM for a directory); link count	oracle:fsops
 _linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
 _listen	real	oracle:sockets	oracle:sockets
 _listxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _llrint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_llrintf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_llrintl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_llrintf	real	oracle:libm	oracle:libm
+_llrintl	real	oracle:libm	oracle:libm
 _llround	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_llroundf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_llroundl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_llroundf	real	oracle:libm	oracle:libm
+_llroundl	real	oracle:libm	oracle:libm
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
 _localtime	real	oracle:datetime. Zone from TZ (zoneinfo name or POSIX rule) or /etc/localtime	oracle:datetime
 _localtime_r	real	oracle:datetime	oracle:datetime
 _log	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _log10	real	oracle:wstr. Correctly rounded; macOS is off by one unit in the last place for about 1 in 4000 arguments	oracle:wstr
 _log10f	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_log10l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_log10l	real	oracle:libm	oracle:libm
 _log1p	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _log1pf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_log1pl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_log1pl	real	oracle:libm	oracle:libm
 _log2	real	oracle:wstr. Correctly rounded; macOS is off by one unit in the last place for about 1 in 4000 arguments	oracle:wstr
 _log2f	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_log2l	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_log2l	real	oracle:libm	oracle:libm
 _logb	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_logbf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_logbl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_logbf	real	oracle:libm	oracle:libm
+_logbl	real	oracle:libm	oracle:libm
 _logf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _login_tty	real	man:login_tty(3); oracle:tty	oracle:tty
 _logl	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _longjmp	real	man:longjmp(3); oracle:tty. Restores that mask; a value of 0 becomes 1	oracle:tty
 _lrand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
 _lrint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_lrintf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_lrintl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_lrintf	real	oracle:libm	oracle:libm
+_lrintl	real	oracle:libm	oracle:libm
 _lround	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _lroundf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_lroundl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_lroundl	real	oracle:libm	oracle:libm
 _lseek	real	oracle:fdio. SEEK_SET/CUR/END and Darwin SEEK_HOLE/SEEK_DATA, EINVAL for negative results and bad whence, ESPIPE, ENXIO, /dev/null reports the requested offset	oracle:fdio
 _lstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _lutimes	real	oracle:fsops. Sets times on the link itself	oracle:fsops
@@ -973,23 +976,23 @@ _mlock	soft-stub	soft success; pages stay resident on host
 _mmap	unreviewed		
 _modf	real	oracle:wstr	oracle:wstr
 _modff	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_modfl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_modfl	real	oracle:libm	oracle:libm
 _mprotect	unreviewed		
 _mrand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
 _munmap	unreviewed		
-_nan	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nanf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nanl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_nan	real	oracle:libm	oracle:libm
+_nanf	real	oracle:libm	oracle:libm
+_nanl	real	oracle:libm	oracle:libm
 _nanosleep	real	oracle:memenv. Sleeps at least the requested time, EINVAL for bad nanoseconds	oracle:memenv
 _nearbyint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_nearbyintf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nearbyintl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_nearbyintf	real	oracle:libm	oracle:libm
+_nearbyintl	real	oracle:libm	oracle:libm
 _nextafter	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _nextafterf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_nextafterl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nexttoward	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nexttowardf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_nexttowardl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_nextafterl	real	oracle:libm	oracle:libm
+_nexttoward	real	oracle:libm	oracle:libm
+_nexttowardf	real	oracle:libm	oracle:libm
+_nexttowardl	real	oracle:libm	oracle:libm
 _nextwctype	partial	man:nextwctype(3); oracle:ctype. Walks the per-locale membership recorded from macOS (not always the iswctype set); differs only when started from a non-member inside the EUC-JP 3-byte block	oracle:ctype
 _nice	real	oracle:procprio. Returns the new value, clamps to -20..19, EPERM when raising priority	oracle:procprio
 _nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
@@ -1013,6 +1016,7 @@ _objc_retainAutorelease	soft-stub	objc_retainAutorelease — soft: return object
 _objc_retainAutoreleasedReturnValue	soft-stub	objc_retainAutoreleasedReturnValue — soft: identity	
 _objc_storeStrong	unreviewed		
 _open	real	oracle:fsat. Flags O_CREAT/EXCL/TRUNC/APPEND/NOFOLLOW/DIRECTORY/CLOEXEC/SYNC, errno per failure (EISDIR, ENOTDIR, ELOOP, ENAMETOOLONG, EEXIST), invalid access mode EINVAL, /dev/null, zero, urandom; the lowest free descriptor number is returned	oracle:fsat
+_open_memstream	real	man:open_memstream(3); oracle:memstream. Buffer and size are published at fflush/fclose; position is the size	oracle:memstream
 _openat	real	oracle:fsat. AT_FDCWD, dirfd and absolute forms, errno per failure (EBADF, ENOTDIR for a file dirfd, ELOOP), O_CREAT/EXCL	oracle:fsat
 _opendir	real	oracle:fdio. ENOENT, ENOTDIR (file or symlink to file), symlink to directory, directories of 700 entries	oracle:fdio
 _openpty	real	man:openpty(3); oracle:tty. Master/slave pair with termios/winsize; slave path is the host /dev/pts/N	oracle:tty
@@ -1171,8 +1175,8 @@ _regerror	real	oracle:match	oracle:match
 _regexec	real	oracle:match	oracle:match
 _regfree	real	oracle:match	oracle:match
 _remainder	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_remainderf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_remainderl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_remainderf	real	oracle:libm	oracle:libm
+_remainderl	real	oracle:libm	oracle:libm
 _remove	real	oracle:fsops. unlink, falling back to rmdir for a directory; non-empty directory gives ENOTEMPTY	oracle:fsops
 _removefile	partial	REMOVEFILE_SECURE_* remove without overwriting; no status callback, cancel or removefileat	oracle:copyfile
 _removefile_state_alloc	real	oracle:copyfile	oracle:copyfile
@@ -1181,8 +1185,8 @@ _removefile_state_get	real	oracle:copyfile	oracle:copyfile
 _removefile_state_set	real	oracle:copyfile	oracle:copyfile
 _removexattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _remquo	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_remquof	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_remquol	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_remquof	real	oracle:libm	oracle:libm
+_remquol	real	oracle:libm	oracle:libm
 _rename	real	oracle:fsops. Errno per failure kind (EISDIR, ENOTDIR, ENOTEMPTY, EINVAL into itself); replaces the target	oracle:fsops
 _renameat	real	oracle:fsat. Cross-directory, ENOENT, EBADF, ENOTDIR	oracle:fsat
 _rewind	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
@@ -1190,21 +1194,22 @@ _rewinddir	real	oracle:fdio. Restarts the scan	oracle:fdio
 _rindex	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _rint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _rintf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_rintl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_rintl	real	oracle:libm	oracle:libm
 _rl_readline_name	unreviewed		
 _rmdir	real	oracle:fsops. Errno per failure kind (ENOTEMPTY, ENOTDIR, EINVAL for .), trailing slash	oracle:fsops
 _round	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _roundf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_roundl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_roundl	real	oracle:libm	oracle:libm
 _rpmatch	real	oracle:shellio	oracle:shellio
 _rust_eh_personality	unreviewed	tanding against libcore; we never unwind	
-_scalbln	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_scalblnf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_scalblnl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_scalbln	real	oracle:libm	oracle:libm
+_scalblnf	real	oracle:libm	oracle:libm
+_scalblnl	real	oracle:libm	oracle:libm
 _scalbn	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_scalbnf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_scalbnl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_scalbnf	real	oracle:libm	oracle:libm
+_scalbnl	real	oracle:libm	oracle:libm
 _scandir	real	oracle:fdio. With alphasort and a select callback	oracle:fdio
+_scanf	real	man:scanf(3); oracle:fscanf	oracle:fscanf
 _sched_get_priority_max	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
 _sched_get_priority_min	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
 _sched_yield	real	man:pthread_getschedparam(3); oracle:pthreads. Darwin default values; the host schedules	oracle:pthreads
@@ -1259,7 +1264,7 @@ _siginterrupt	real	man:siginterrupt(3). Toggles SA_RESTART; oracle:sigmisc	oracl
 _sigismember	real	oracle:wstr	oracle:wstr
 _siglongjmp	real	man:siglongjmp(3); oracle:sigfault. Restores the mask, also out of fault handlers and alternate stacks	oracle:sigfault
 _signal	real	man:signal(3); oracle:signals, oracle:sigmisc. Via sigaction; SA_RESTART like BSD; SIGKILL/SIGSTOP/bad numbers give SIG_ERR/EINVAL	oracle:sigmisc
-_signgam	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_signgam	real	oracle:libm	oracle:libm
 _sigpending	real	man:sigpending(2); oracle:sigmisc	oracle:sigmisc
 _sigprocmask	real	man:sigprocmask(2); oracle:sigfault, oracle:sigmisc. Reports the real thread mask; SIGKILL/SIGSTOP are never blocked; fault signals stay unblocked on the host	oracle:sigmisc
 _sigsetjmp	real	man:sigsetjmp(3); oracle:sigfault. Saves/restores the mask (used across fault handlers)	oracle:sigfault
@@ -1269,7 +1274,7 @@ _sin	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last 
 _sinf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _sinh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _sinhf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_sinhl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_sinhl	real	oracle:libm	oracle:libm
 _sinl	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _sleep	real	man:sleep(3); oracle:sigrestart. Really sleeps; returns the remaining seconds rounded up after a handler	oracle:sigrestart
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
@@ -1345,8 +1350,8 @@ _tan	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last 
 _tanf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _tanh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _tanhf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_tanhl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
-_tanl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_tanhl	real	oracle:libm	oracle:libm
+_tanl	real	oracle:libm	oracle:libm
 _task_policy_set	soft-stub	Accepted without effect; the host schedules	
 _tcdrain	real	man:tcdrain(3); oracle:tty	oracle:tty
 _tcflow	real	man:tcflow(3); oracle:tty	oracle:tty
@@ -1361,7 +1366,7 @@ _telldir	real	oracle:fdio. Position usable with seekdir	oracle:fdio
 _tempnam	real	man:tempnam(3); oracle:tmpkey,errmsg. dir if a writable directory, else /var/tmp, else /tmp ($TMPDIR is ignored); null prefix is 'tmp.'	oracle:tmpkey,errmsg
 _tgamma	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _tgammaf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_tgammal	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_tgammal	real	oracle:libm	oracle:libm
 _tgetent	unreviewed		
 _tgetflag	unreviewed		
 _tgetnum	unreviewed		
@@ -1385,7 +1390,7 @@ _tputs	unreviewed
 _trunc	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _truncate	real	oracle:fsops. Grow zero-fills, shrink keeps data; EISDIR, EINVAL for a negative length; follows symlinks	oracle:fsops
 _truncf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
-_truncl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_truncl	real	oracle:libm	oracle:libm
 _ttyname	real	oracle:procid. EBADF/ENOTTY; a tty is always named /dev/tty	oracle:procid
 _ttyname_r	real	oracle:procid. returns the error number	oracle:procid
 _tzname	real	oracle:datetime	oracle:datetime
@@ -1423,12 +1428,14 @@ _verrc	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the
 _verrx	real	man:err(3); oracle:errmsg. Prefix is getprogname(), message from the full Darwin strerror table, one write(2) of any length; err* run exit() so atexit handlers run	oracle:errmsg
 _vfork	real	man:vfork(2); oracle:tty. Runs as fork	oracle:tty
 _vfprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+_vfscanf	real	man:scanf(3); oracle:fscanf	oracle:fscanf
 _vm_allocate	unreviewed		
 _vm_deallocate	unreviewed		
 _vm_page_mask	unreviewed		
 _vm_page_size	unreviewed		
 _vm_remap	unreviewed		
 _vprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
+_vscanf	real	man:scanf(3); oracle:fscanf	oracle:fscanf
 _vsnprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _vsscanf	real	man:sscanf(3); oracle:sscanf,wide. All conversions incl. hex floats, inf/nan, wide %lc/%ls/%l[, positional n$, locale decimal point	oracle:sscanf

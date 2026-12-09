@@ -728,12 +728,23 @@ pub(crate) unsafe extern "C" fn lgamma_r(x: f64, sign: *mut c_int) -> f64 {
 /// `lgammaf_r`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn lgammaf_r(x: f32, sign: *mut c_int) -> f32 {
+    // Darwin leaves the sign alone for zero, infinity and NaN here.
+    let sign = if x == 0.0 || !x.is_finite() {
+        core::ptr::null_mut()
+    } else {
+        sign
+    };
     unsafe { lgamma_r(f64::from(x), sign) as f32 }
 }
 
 /// `lgammal_r`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn lgammal_r(x: f64, sign: *mut c_int) -> f64 {
+    let sign = if x == 0.0 || !x.is_finite() {
+        core::ptr::null_mut()
+    } else {
+        sign
+    };
     unsafe { lgamma_r(x, sign) }
 }
 
@@ -862,7 +873,11 @@ pub(crate) unsafe extern "C" fn remquo(x: f64, y: f64, quo: *mut c_int) -> f64 {
 /// `remquof`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn remquof(x: f32, y: f32, quo: *mut c_int) -> f32 {
-    unsafe { remquo(f64::from(x), f64::from(y), quo) as f32 }
+    let (r, q) = basic::remquo_bits(f64::from(x), f64::from(y), 0x7fff_ffff);
+    if !quo.is_null() {
+        unsafe { quo.write(q) };
+    }
+    r as f32
 }
 
 /// `remquol`.
@@ -1040,22 +1055,48 @@ pub(crate) unsafe extern "C" fn modfl(x: f64, ip: *mut f64) -> f64 {
     unsafe { modf(x, ip) }
 }
 
+/// Payload of `nan("tag")`: the tag read as a C integer (base from its prefix),
+/// or none when it is not entirely one.
+fn nan_payload(tag: *const core::ffi::c_char) -> u64 {
+    if tag.is_null() {
+        return 0;
+    }
+    // SAFETY: the caller passes a C string.
+    let bytes = unsafe { core::ffi::CStr::from_ptr(tag) }.to_bytes();
+    let (digits, base) = match bytes {
+        [b'0', b'x' | b'X', rest @ ..] => (rest, 16),
+        [b'0', rest @ ..] if !rest.is_empty() => (rest, 8),
+        _ => (bytes, 10),
+    };
+    if digits.is_empty() {
+        return 0;
+    }
+    let mut v: u64 = 0;
+    for &c in digits {
+        let Some(d) = char::from(c).to_digit(base) else {
+            return 0;
+        };
+        v = v.wrapping_mul(u64::from(base)).wrapping_add(u64::from(d));
+    }
+    v
+}
+
 /// `nan`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn nan(_tag: *const core::ffi::c_char) -> f64 {
-    NAN
+pub(crate) unsafe extern "C" fn nan(tag: *const core::ffi::c_char) -> f64 {
+    f64::from_bits(0x7ff8_0000_0000_0000 | (nan_payload(tag) & 0x0007_ffff_ffff_ffff))
 }
 
 /// `nanf`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn nanf(_tag: *const core::ffi::c_char) -> f32 {
-    f32::NAN
+pub(crate) unsafe extern "C" fn nanf(tag: *const core::ffi::c_char) -> f32 {
+    f32::from_bits(0x7fc0_0000 | (u32::try_from(nan_payload(tag) & 0x003f_ffff).unwrap_or(0)))
 }
 
 /// `nanl`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn nanl(_tag: *const core::ffi::c_char) -> f64 {
-    NAN
+pub(crate) unsafe extern "C" fn nanl(tag: *const core::ffi::c_char) -> f64 {
+    unsafe { nan(tag) }
 }
 
 // ── classification helpers the compiler calls ────────────────────────────────
@@ -1083,7 +1124,13 @@ pub(crate) unsafe extern "C" fn __fpclassifyd(x: f64) -> c_int {
 /// `__fpclassifyf`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn __fpclassifyf(x: f32) -> c_int {
-    classify(f64::from(x))
+    if x.is_normal() {
+        4
+    } else if x.is_nan() || x.is_infinite() || x == 0.0 {
+        classify(f64::from(x))
+    } else {
+        5
+    }
 }
 
 macro_rules! predicates {
@@ -1106,6 +1153,7 @@ predicates! {
     __isfinited, __isfinitef: |x| x.is_finite(),
     __isinfd, __isinff: |x| x.is_infinite(),
     __isnand, __isnanf: |x| x.is_nan(),
-    __isnormald, __isnormalf: |x| x.is_normal(),
+    // Darwin calls every non-zero finite value normal here, subnormals included.
+    __isnormald, __isnormalf: |x| x.is_finite() && x != 0.0,
     __signbitd, __signbitf: |x| x.is_sign_negative(),
 }

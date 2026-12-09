@@ -1307,13 +1307,65 @@ static int in_wscanset(const char *set, int neg, int wc) {
 
 #define KH_SCAN_PTRS 32
 
-static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
+/* Input of the scanner: a string, or a stream read one character at a time.
+ * Characters read ahead of the last one used are pushed back when it ends. */
+struct scanctx {
+  const char *s;
+  void *fp;
+  char *buf;
+  size_t len, cap;
+};
+
+extern int fgetc(void *);
+extern int ungetc(int, void *);
+extern void *realloc(void *, size_t);
+extern void free(void *);
+extern void flockfile(void *);
+extern void funlockfile(void *);
+
+/* Byte `i` of the input (0 at its end). */
+static int scan_rd(struct scanctx *c, size_t i) {
+  while (i >= c->len) {
+    int ch = fgetc(c->fp);
+    if (ch < 0)
+      return 0;
+    if (c->len + 2 > c->cap) {
+      size_t nc = c->cap ? c->cap * 2 : 64;
+      char *nb = realloc(c->buf, nc);
+      if (!nb)
+        return 0;
+      c->buf = nb;
+      c->cap = nc;
+    }
+    c->buf[c->len++] = (char)ch;
+    c->buf[c->len] = 0;
+  }
+  return (unsigned char)c->buf[i];
+}
+
+/* Pointer to byte `i` with up to three more bytes read after it. */
+static const char *scan_ptr(struct scanctx *c, size_t i) {
+  scan_rd(c, i + 3);
+  scan_rd(c, i);
+  return c->buf ? c->buf + i : "";
+}
+
+/* Gives back what was read but not consumed. */
+static void scan_finish(struct scanctx *c, size_t used) {
+  if (!c->fp)
+    return;
+  for (size_t i = c->len; i > used; i--)
+    ungetc((unsigned char)c->buf[i - 1], c->fp);
+  free(c->buf);
+}
+
+static int vscan_impl(struct scanctx *sc, const char *fmt, va_list ap_in) {
   size_t si = 0;
   int assigned = 0;
   va_list ap;
   void *ptrs[KH_SCAN_PTRS];
   int posmode = 0;
-  if (!s || !fmt)
+  if (!sc || (!sc->s && !sc->fp) || !fmt)
     return -1;
   va_copy(ap, ap_in);
   /* `%n$…`: take all pointer arguments up front, in order. */
@@ -1336,6 +1388,8 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
         ptrs[k] = va_arg(ap, void *);
     }
   }
+#define RD(i) (sc->fp ? scan_rd(sc, (i)) : (unsigned char)sc->s[(i)])
+#define PTR(i) (sc->fp ? scan_ptr(sc, (i)) : sc->s + (i))
 #define NEXT_PTR(T) ((T)(posmode ? ptrs[(aidx > 0 && aidx <= KH_SCAN_PTRS ? aidx : 1) - 1] : va_arg(ap, void *)))
   for (;;) {
     unsigned char f = (unsigned char)*fmt;
@@ -1347,14 +1401,14 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
     if (is_space_c(f)) {
       while (is_space_c((unsigned char)*fmt))
         fmt++;
-      while (is_space_c((unsigned char)s[si]))
+      while (is_space_c((unsigned char)RD(si)))
         si++;
       continue;
     }
     if (f != '%') {
-      if (s[si] == 0)
+      if (RD(si) == 0)
         goto input_fail;
-      if ((unsigned char)s[si] != f)
+      if ((unsigned char)RD(si) != f)
         break;
       si++;
       fmt++;
@@ -1402,11 +1456,11 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
     rem = width ? width : (size_t)-1;
 
     if (spec == '%') {
-      while (is_space_c((unsigned char)s[si]))
+      while (is_space_c((unsigned char)RD(si)))
         si++;
-      if (s[si] == 0)
+      if (RD(si) == 0)
         goto input_fail;
-      if (s[si] != '%')
+      if (RD(si) != '%')
         break;
       si++;
       continue;
@@ -1427,15 +1481,15 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
         fmt++;
       if (*fmt == ']')
         fmt++;
-      if (s[si] == 0) {
+      if (RD(si) == 0) {
         if (!suppress) (void)NEXT_PTR(void *);
         goto input_fail;
       }
       if (wide) {
         int *wd = suppress ? 0 : NEXT_PTR(int *);
         size_t nch = 0;
-        while (s[si] && nch < rem) {
-          int wc, k = scan_wc(s + si, &wc);
+        while (RD(si) && nch < rem) {
+          int wc, k = scan_wc(PTR(si), &wc);
           if (k <= 0 || !in_wscanset(set, neg, wc))
             break;
           if (wd) wd[nch] = wc;
@@ -1448,8 +1502,8 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
         continue;
       } else {
         char *dst = suppress ? 0 : NEXT_PTR(char *);
-        while (s[si] && n < rem && in_scanset(set, neg, (unsigned char)s[si])) {
-          if (dst) dst[n] = s[si];
+        while (RD(si) && n < rem && in_scanset(set, neg, (unsigned char)RD(si))) {
+          if (dst) dst[n] = RD(si);
           n++;
           si++;
         }
@@ -1465,7 +1519,7 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
         size_t want = width ? width : 1, got = 0;
         size_t pos = si;
         while (got < want) {
-          int wc, k = scan_wc(s + pos, &wc);
+          int wc, k = scan_wc(PTR(pos), &wc);
           if (k < 0)
             break;
           if (k == 0)
@@ -1474,7 +1528,7 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
           got++;
           pos += (size_t)k;
         }
-        if (got == 0 && s[si] == 0)
+        if (got == 0 && RD(si) == 0)
           goto input_fail;
         if (got < want)
           break;
@@ -1485,7 +1539,7 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
         char *dst = suppress ? 0 : NEXT_PTR(char *);
         size_t want = width ? width : 1, n;
         for (n = 0; n < want; n++)
-          if (s[si + n] == 0)
+          if (RD(si + n) == 0)
             break;
         if (n == 0)
           goto input_fail;
@@ -1493,7 +1547,7 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
           break;
         if (dst) {
           for (n = 0; n < want; n++)
-            dst[n] = s[si + n];
+            dst[n] = RD(si + n);
           assigned++;
         }
         si += want;
@@ -1501,17 +1555,17 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
       }
     }
 
-    while (is_space_c((unsigned char)s[si]))
+    while (is_space_c((unsigned char)RD(si)))
       si++;
-    if (s[si] == 0)
+    if (RD(si) == 0)
       goto input_fail;
 
     if (spec == 's') {
       if (wide) {
         int *wd = suppress ? 0 : NEXT_PTR(int *);
         size_t nch = 0;
-        while (s[si] && !is_space_c((unsigned char)s[si]) && nch < rem) {
-          int wc, k = scan_wc(s + si, &wc);
+        while (RD(si) && !is_space_c((unsigned char)RD(si)) && nch < rem) {
+          int wc, k = scan_wc(PTR(si), &wc);
           if (k <= 0)
             break;
           if (wd) wd[nch] = wc;
@@ -1525,8 +1579,8 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
       } else {
         char *dst = suppress ? 0 : NEXT_PTR(char *);
         size_t n = 0;
-        while (s[si] && !is_space_c((unsigned char)s[si]) && n < rem) {
-          if (dst) dst[n] = s[si];
+        while (RD(si) && !is_space_c((unsigned char)RD(si)) && n < rem) {
+          if (dst) dst[n] = RD(si);
           n++;
           si++;
         }
@@ -1540,28 +1594,30 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
       int base = spec == 'o' ? 8 : (spec == 'x' || spec == 'X' || spec == 'p') ? 16 : spec == 'i' ? 0 : 10;
       int neg = 0, any = 0;
       unsigned long long acc = 0;
-      size_t used = 0;
-      if (rem && (s[si] == '-' || s[si] == '+')) {
-        neg = s[si] == '-';
+      size_t used = 0, start = si;
+      if (rem && (RD(si) == '-' || RD(si) == '+')) {
+        neg = RD(si) == '-';
         si++;
         used++;
       }
-      if (used < rem && s[si] == '0' && (base == 0 || base == 16) && lower_c(s[si + 1]) == 'x' &&
-          digit_val((unsigned char)s[si + 2]) < 16 && used + 2 < rem + 0) {
+      if (used < rem && RD(si) == '0' && (base == 0 || base == 16) && lower_c(RD(si + 1)) == 'x' &&
+          digit_val((unsigned char)RD(si + 2)) < 16 && used + 2 < rem + 0) {
         si += 2;
         used += 2;
         base = 16;
       } else if (base == 0) {
-        base = (s[si] == '0') ? 8 : 10;
+        base = (RD(si) == '0') ? 8 : 10;
       }
-      while (used < rem && s[si] && digit_val((unsigned char)s[si]) < base) {
-        acc = acc * (unsigned)base + (unsigned)digit_val((unsigned char)s[si]);
+      while (used < rem && RD(si) && digit_val((unsigned char)RD(si)) < base) {
+        acc = acc * (unsigned)base + (unsigned)digit_val((unsigned char)RD(si));
         si++;
         used++;
         any = 1;
       }
-      if (!any)
+      if (!any) {
+        si = start; /* a lone sign is left in the input */
         break;
+      }
       if (neg)
         acc = (unsigned long long)(-(long long)acc);
       if (!suppress) {
@@ -1585,52 +1641,52 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
       struct kh_lconv *lc = localeconv();
       const char *dp = lc->decimal_point;
       size_t dplen = c_strlen(dp);
-#define TAKE() (tmp[n++] = s[si++], used++)
-#define MORE() (used < rem && s[si] && n < sizeof tmp - 1)
-#define AT_DP() (MORE() && dplen && s[si] == dp[0] && (dplen == 1 || (s[si + 1] == dp[1] && (dplen == 2 || s[si + 2] == dp[2]))))
-      if (MORE() && (s[si] == '-' || s[si] == '+'))
+#define TAKE() (tmp[n++] = RD(si++), used++)
+#define MORE() (used < rem && RD(si) && n < sizeof tmp - 1)
+#define AT_DP() (MORE() && dplen && RD(si) == dp[0] && (dplen == 1 || (RD(si + 1) == dp[1] && (dplen == 2 || RD(si + 2) == dp[2]))))
+      if (MORE() && (RD(si) == '-' || RD(si) == '+'))
         TAKE();
-      if (MORE() && lower_c(s[si]) == 'i' && lower_c(s[si + 1]) == 'n' && lower_c(s[si + 2]) == 'f') {
+      if (MORE() && lower_c(RD(si)) == 'i' && lower_c(RD(si + 1)) == 'n' && lower_c(RD(si + 2)) == 'f') {
         TAKE(); TAKE(); TAKE();
         digits = 1;
-      } else if (MORE() && lower_c(s[si]) == 'n' && lower_c(s[si + 1]) == 'a' && lower_c(s[si + 2]) == 'n') {
+      } else if (MORE() && lower_c(RD(si)) == 'n' && lower_c(RD(si + 1)) == 'a' && lower_c(RD(si + 2)) == 'n') {
         TAKE(); TAKE(); TAKE();
         digits = 1;
-      } else if (MORE() && s[si] == '0' && lower_c(s[si + 1]) == 'x' &&
-                 (digit_val((unsigned char)s[si + 2]) < 16 || s[si + 2] == '.')) {
+      } else if (MORE() && RD(si) == '0' && lower_c(RD(si + 1)) == 'x' &&
+                 (digit_val((unsigned char)RD(si + 2)) < 16 || RD(si + 2) == '.')) {
         /* hexadecimal floating constant */
         TAKE(); TAKE();
-        while (MORE() && digit_val((unsigned char)s[si]) < 16) { TAKE(); digits = 1; }
+        while (MORE() && digit_val((unsigned char)RD(si)) < 16) { TAKE(); digits = 1; }
         if (AT_DP()) {
           si += dplen;
           used += dplen;
           tmp[n++] = '.';
-          while (MORE() && digit_val((unsigned char)s[si]) < 16) { TAKE(); digits = 1; }
+          while (MORE() && digit_val((unsigned char)RD(si)) < 16) { TAKE(); digits = 1; }
         }
-        if (digits && MORE() && lower_c(s[si]) == 'p') {
+        if (digits && MORE() && lower_c(RD(si)) == 'p') {
           size_t save_n = n, save_si = si, save_used = used;
           int edig = 0;
           TAKE();
-          if (MORE() && (s[si] == '-' || s[si] == '+'))
+          if (MORE() && (RD(si) == '-' || RD(si) == '+'))
             TAKE();
-          while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); edig = 1; }
+          while (MORE() && RD(si) >= '0' && RD(si) <= '9') { TAKE(); edig = 1; }
           if (!edig) { n = save_n; si = save_si; used = save_used; }
         }
       } else {
-        while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); digits = 1; }
+        while (MORE() && RD(si) >= '0' && RD(si) <= '9') { TAKE(); digits = 1; }
         if (AT_DP()) {
           si += dplen; /* the locale's decimal point reads as '.' */
           used += dplen;
           tmp[n++] = '.';
-          while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); digits = 1; }
+          while (MORE() && RD(si) >= '0' && RD(si) <= '9') { TAKE(); digits = 1; }
         }
-        if (digits && MORE() && lower_c(s[si]) == 'e') {
+        if (digits && MORE() && lower_c(RD(si)) == 'e') {
           size_t save_n = n, save_si = si, save_used = used;
           int edig = 0;
           TAKE();
-          if (MORE() && (s[si] == '-' || s[si] == '+'))
+          if (MORE() && (RD(si) == '-' || RD(si) == '+'))
             TAKE();
-          while (MORE() && s[si] >= '0' && s[si] <= '9') { TAKE(); edig = 1; }
+          while (MORE() && RD(si) >= '0' && RD(si) <= '9') { TAKE(); edig = 1; }
           if (!edig) { n = save_n; si = save_si; used = save_used; }
         }
       }
@@ -1655,21 +1711,58 @@ static int vsscanf_impl(const char *s, const char *fmt, va_list ap_in) {
     break;
   }
   va_end(ap);
+  scan_finish(sc, si);
   return assigned;
 input_fail:
   va_end(ap);
+  scan_finish(sc, si);
   return assigned ? assigned : -1;
 }
 
 int vsscanf(const char *s, const char *fmt, va_list ap) {
-  return vsscanf_impl(s, fmt, ap);
+  struct scanctx sc = {s, 0, 0, 0, 0};
+  return vscan_impl(&sc, fmt, ap);
 }
 
 int sscanf(const char *s, const char *fmt, ...) {
   va_list ap;
   int n;
+  struct scanctx sc = {s, 0, 0, 0, 0};
   va_start(ap, fmt);
-  n = vsscanf_impl(s, fmt, ap);
+  n = vscan_impl(&sc, fmt, ap);
+  va_end(ap);
+  return n;
+}
+
+int vfscanf(void *fp, const char *fmt, va_list ap) {
+  struct scanctx sc = {0, fp, 0, 0, 0};
+  int n;
+  if (!fp)
+    return -1;
+  flockfile(fp);
+  n = vscan_impl(&sc, fmt, ap);
+  funlockfile(fp);
+  return n;
+}
+
+int fscanf(void *fp, const char *fmt, ...) {
+  va_list ap;
+  int n;
+  va_start(ap, fmt);
+  n = vfscanf(fp, fmt, ap);
+  va_end(ap);
+  return n;
+}
+
+extern void *__stdinp;
+
+int vscanf(const char *fmt, va_list ap) { return vfscanf(__stdinp, fmt, ap); }
+
+int scanf(const char *fmt, ...) {
+  va_list ap;
+  int n;
+  va_start(ap, fmt);
+  n = vfscanf(__stdinp, fmt, ap);
   va_end(ap);
   return n;
 }

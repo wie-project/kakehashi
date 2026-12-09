@@ -250,6 +250,62 @@ static void s_sweep2(void) {
   P("pow %016llx atan2 %016llx hypot %016llx fmod %016llx\n", hp, ha, hh, hf);
 }
 
+
+extern int __isinff(float), __isnanf(float), __isfinitef(float), __isnormalf(float), __signbitf(float), __fpclassifyf(float);
+extern int __isinfd(double), __isnand(double), __isfinited(double), __isnormald(double), __signbitd(double);
+
+extern float lgammaf_r(float, int *);
+extern long double lgammal_r(long double, int *);
+
+static void s_float2(void) {
+  static const float F[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, -0.5f, 2.0f, 10.0f, 0.1f, 1e-5f, 3.14159274f, 100.5f, 1e38f, 1e-38f, 1e-45f, 0.999f, 1.5f, 20.0f, INFINITY, -INFINITY, NAN};
+#define NF2 (sizeof F / sizeof *F)
+#define FU2(f) do { P("%s:", #f); for (unsigned i = 0; i < NF2; i++) pvf((double)f(F[i])); P("\n"); } while (0)
+#define FB2(f) do { P("%s:", #f); for (unsigned i = 0; i < NF2; i++) for (unsigned j = 0; j < NF2; j++) pvf((double)f(F[i], F[j])); P("\n"); } while (0)
+  FU2(acoshf); FU2(asinhf); FU2(atanhf); FU2(erfcf); FU2(__sinpif); FU2(__cospif); FU2(__tanpif); FU2(__exp10f); FU2(logbf); FU2(nearbyintf); FU2(exp2f);
+  FB2(remainderf); FB2(fdimf); FB2(fmaxf); FB2(fminf); FB2(copysignf); FB2(nexttowardf);
+  P("ilogbf:"); for (unsigned i = 0; i < NF2; i++) P(" %d", ilogbf(F[i])); P("\n");
+  P("lrintf:"); for (unsigned i = 0; i < NF2; i++) P(" %ld", lrintf(F[i])); P("\n");
+  P("llrintf:"); for (unsigned i = 0; i < NF2; i++) P(" %lld", llrintf(F[i])); P("\n");
+  P("llroundf:"); for (unsigned i = 0; i < NF2; i++) P(" %lld", llroundf(F[i])); P("\n");
+  P("remquof:"); for (unsigned i = 0; i < NF2; i++) for (unsigned j = 0; j < 8; j++) { int q = 99; float r = remquof(F[i], F[j], &q); pvf((double)r); P("/%d", q); } P("\n");
+  P("fmaf:"); for (unsigned i = 0; i < NF2; i++) for (unsigned j = 0; j < 6; j++) pvf((double)fmaf(F[i], F[j], F[(i + j) % NF2])); P("\n");
+  P("scalbnf:"); for (unsigned i = 0; i < NF2; i++) for (int n = -150; n <= 150; n += 50) { pvf((double)scalbnf(F[i], n)); pvf((double)scalblnf(F[i], n)); } P("\n");
+  P("lgammaf_r:"); for (unsigned i = 0; i < NF2; i++) { int sg = 9; float r = lgammaf_r(F[i], &sg); pvf((double)r); P("/%d", sg); } P("\n");
+  P("class f:"); for (unsigned i = 0; i < NF2; i++) P(" %d%d%d%d%d%d", __isinff(F[i]) != 0, __isnanf(F[i]) != 0, __isfinitef(F[i]) != 0, __isnormalf(F[i]) != 0, __signbitf(F[i]) != 0, __fpclassifyf(F[i])); P("\n");
+  P("sincosf:"); for (unsigned i = 0; i < NF2; i++) { struct __float2 r = __sincosf_stret(F[i]); pvf((double)r.__sinval); pvf((double)r.__cosval); } P("\n");
+}
+
+static void s_double2(void) {
+  P("class d:"); for (unsigned i = 0; i < NV; i++) P(" %d%d%d%d%d", __isinfd(V[i]) != 0, __isnand(V[i]) != 0, __isfinited(V[i]) != 0, __isnormald(V[i]) != 0, __signbitd(V[i]) != 0); P("\n");
+  P("sincos:"); for (unsigned i = 0; i < NV; i++) { struct __double2 r = __sincos_stret(V[i]); pv(r.__sinval); pv(r.__cosval); } P("\n");
+  P("scalbln:"); for (unsigned i = 0; i < NV; i++) for (long n = -2200; n <= 2200; n += 550) pv(scalbln(V[i], n)); P("\n");
+  P("nexttoward:"); for (unsigned i = 0; i < NW; i++) for (unsigned j = 0; j < NW; j++) pv(nexttoward(W[i], (long double)W[j])); P("\n");
+  P("nan:"); { double a = nan(""), b = nan("123"); unsigned long long ba, bb; memcpy(&ba, &a, 8); memcpy(&bb, &b, 8); float c = nanf(""); P(" %d %d %d %d %d", isnan(a), isnan(b), isnan(c), (ba >> 51) & 1, (bb & 0x7ffffffffffffULL) == 123); } P("\n");
+  signgam = 0; lgamma(-0.5); P("signgam %d", signgam); lgamma(2.5); P(" %d", signgam); lgamma(-1.5); P(" %d\n", signgam);
+}
+
+static void s_ldbl(void) {
+  static const long double X[] = {0.0L, -0.0L, 1.0L, -1.0L, 0.5L, -0.5L, 2.0L, 10.0L, 0.1L, 0.7L, 3.5L, -3.5L, 100.25L, 1e300L, 1e-300L, INFINITY, -INFINITY, NAN};
+#define NX (sizeof X / sizeof *X)
+#define LU(f) do { P("%s:", #f); for (unsigned i = 0; i < NX; i++) pv((double)f(X[i])); P("\n"); } while (0)
+#define LB(f) do { P("%s:", #f); for (unsigned i = 0; i < NX; i++) for (unsigned j = 0; j < NX; j++) pv((double)f(X[i], X[j])); P("\n"); } while (0)
+  LU(acosl); LU(asinl); LU(atanl); LU(acoshl); LU(asinhl); LU(atanhl); LU(cosl); LU(tanl); LU(coshl); LU(sinhl); LU(tanhl);
+  LU(cbrtl); LU(ceill); LU(erfl); LU(erfcl); LU(exp2l); LU(expm1l); LU(fabsl); LU(lgammal); LU(tgammal);
+  LU(log10l); LU(log1pl); LU(log2l); LU(logbl); LU(nearbyintl); LU(rintl); LU(roundl); LU(truncl);
+  LB(atan2l); LB(copysignl); LB(fdiml); LB(fmaxl); LB(fminl); LB(fmodl); LB(hypotl); LB(nextafterl); LB(nexttowardl); LB(remainderl);
+  P("lrintl:"); for (unsigned i = 0; i < NX; i++) P(" %ld", lrintl(X[i])); P("\n");
+  P("llrintl:"); for (unsigned i = 0; i < NX; i++) P(" %lld", llrintl(X[i])); P("\n");
+  P("lroundl:"); for (unsigned i = 0; i < NX; i++) P(" %ld", lroundl(X[i])); P("\n");
+  P("llroundl:"); for (unsigned i = 0; i < NX; i++) P(" %lld", llroundl(X[i])); P("\n");
+  P("ilogbl:"); for (unsigned i = 0; i < NX; i++) P(" %d", ilogbl(X[i])); P("\n");
+  P("frexpl/modfl/ldexpl:"); for (unsigned i = 0; i < NX; i++) { int e; long double ip; pv((double)frexpl(X[i], &e)); P("/%d", e); pv((double)modfl(X[i], &ip)); pv((double)ip); pv((double)ldexpl(X[i], 7)); pv((double)scalbnl(X[i], -9)); pv((double)scalblnl(X[i], 11)); } P("\n");
+  P("remquol:"); for (unsigned i = 0; i < NX; i++) for (unsigned j = 0; j < 8; j++) { int q = 99; long double r = remquol(X[i], X[j], &q); pv((double)r); P("/%d", q); } P("\n");
+  P("fmal:"); for (unsigned i = 0; i < NX; i++) for (unsigned j = 0; j < 6; j++) pv((double)fmal(X[i], X[j], X[(i + j) % NX])); P("\n");
+  P("lgammal_r:"); for (unsigned i = 0; i < NX; i++) { int sg = 9; long double r = lgammal_r(X[i], &sg); pv((double)r); P("/%d", sg); } P("\n");
+  P("nanl:"); { long double a = nanl(""); P(" %d", isnan(a)); } P("\n");
+}
+
 int main(void) {
   printf("{\n  \"libm\": [");
   run("exp", s_exp, 20);
@@ -260,6 +316,9 @@ int main(void) {
   run("binary", s_binary, 20);
   run("binary2", s_binary2, 20);
   run("float", s_float, 20);
+  run("float2", s_float2, 20);
+  run("double2", s_double2, 20);
+  run("ldbl", s_ldbl, 20);
   run("sweep", s_sweep, 60);
   run("sweep2", s_sweep2, 60);
   printf("\n  ]\n}\n");

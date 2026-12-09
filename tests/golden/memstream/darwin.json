@@ -1,0 +1,16 @@
+{
+  "memstream": [
+    {"scenario": "om_basic", "output": "open 1\ninitial buf set size 0\nbefore flush size 0\nafter flush size 5 buf [hello\\x00]\nafter close size 14 strlen 14 buf [hello world 42\\x00]\n"},
+    {"scenario": "om_seek", "output": "ftell 6\nafter seek 2 size 2 buf [abc]\nafter overwrite size 4 buf [abXYe]\nafter end size 6 buf [abXYef\\x00]\nafter gap size 11 buf [abXYef\\x00\\x00\\x00\\x00Z\\x00]\nseek end 0 tell 11\nseek neg -1\nclosed size 1 buf [Rb]\n"},
+    {"scenario": "om_big", "output": "size 208890 strlen 208890 last 'line 19999\n'\nhash 46934562a855ec95\n"},
+    {"scenario": "om_errors", "output": "null buf 0 err 22\nnull size 0 err 22\nfgetc -1 err 9 eof 0\nfileno -1\nferror 1\n"},
+    {"scenario": "om_multi", "output": "a 8 onethree b 3 two\n"},
+    {"scenario": "fm_read", "output": "open 1\nfgets 'hello\n'\nftell 6\nfscanf 3 world 12 34\nfgetc 10 fgetc 101\nfread 2 'nd' eof 1\nfgetc -1\nend tell 21\nfgets 'end'\nseek past -1\nseek neg -1\nwrite to r: 0 err 0\n"},
+    {"scenario": "fm_rw", "output": "after write: [XYZ\\x00efghij\\x00\\x00\\x00\\x00\\x00\\x00]\nafter overflow: [XYZ\\x00efgh12345678]\nfwrite at end 0 err 0\nend tell 16\nread 16: [XYZ\\x00efgh12345678]\nafter close: [XYZ\\x00efgh12345678]\n"},
+    {"scenario": "fm_w", "output": "after open w: [\\x00qqqqqqqqqqqqqqq]\nbefore flush: [abc\\x00qq]\nafter flush: [abc\\x00qq]\nafter close: [abcde\\x00qq]\nsmall: [abcdeqqq]\nexact fit 5: [abcdeqqq]\n"},
+    {"scenario": "fm_append", "output": "tell 3\nafter: [abcXY\\x00\\x00\\x00]\nafter seek+write: [abcXYZ\\x00\\x00]\na+ read 'NULL' tell 3\nafter: [abc++\\x00\\x00\\x00]\n"},
+    {"scenario": "fm_null", "output": "open 1\nread 'hi there'\nnull r 0 err 1\n"},
+    {"scenario": "fm_errors", "output": "size 0 0 err 1\nbad mode 0 err 1\nempty mode 0 err 1\nrb 1\nfileno -1\nr+b 1\nwb+ 1\n"},
+    {"scenario": "funopen", "output": "open 1\nwrites before flush 0\nwrites after flush 1 len 11\nread 'world' reads 2 tell 11\nclosed 1 store 'Jello world' len 11\nno fns 0 err 22\nro open 1 tell -1 seek -1\n"}
+  ]
+}
