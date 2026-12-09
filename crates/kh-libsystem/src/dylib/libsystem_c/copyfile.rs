@@ -1,6 +1,7 @@
 //! `copyfile(3)` for `cp`, `mv` and installers. Behaviour follows
-//! `tests/golden/copyfile`. The host side has no ACLs or extended attributes
-//! to carry over, so those flags copy nothing.
+//! `tests/golden/copyfile`. Extended attributes are copied (the destination ends
+//! up with exactly the source's); the host side has no ACLs, so that flag copies
+//! nothing.
 
 // Offsets into Darwin `struct stat` and path buffers.
 #![allow(
@@ -239,6 +240,54 @@ unsafe fn copy_data(
     }
 }
 
+/// Makes the extended attributes of `to` those of `from`.
+unsafe fn copy_xattrs(from: c_int, to: c_int) -> Result<(), Failure> {
+    // SAFETY: buffers are sized from the queries that precede each read.
+    unsafe {
+        let names_of = |fd: c_int| -> Vec<Vec<u8>> {
+            let n = posix::flistxattr(fd, core::ptr::null_mut(), 0, 0);
+            let Ok(n) = usize::try_from(n) else {
+                return Vec::new();
+            };
+            let mut buf = alloc::vec![0_u8; n];
+            let got = posix::flistxattr(fd, buf.as_mut_ptr().cast(), n, 0);
+            buf.truncate(usize::try_from(got).unwrap_or(0));
+            buf.split(|&b| b == 0)
+                .filter(|s| !s.is_empty())
+                .map(<[u8]>::to_vec)
+                .collect()
+        };
+        let wanted = names_of(from);
+        for stale in names_of(to) {
+            if !wanted.contains(&stale) {
+                let z = terminated(&[&stale]);
+                let _ = posix::fremovexattr(to, z.as_ptr().cast(), 0);
+            }
+        }
+        for name in wanted {
+            let z = terminated(&[&name]);
+            let n = posix::fgetxattr(from, z.as_ptr().cast(), core::ptr::null_mut(), 0, 0, 0);
+            let Ok(n) = usize::try_from(n) else {
+                continue;
+            };
+            let mut value = alloc::vec![0_u8; n];
+            let got = posix::fgetxattr(from, z.as_ptr().cast(), value.as_mut_ptr().cast(), n, 0, 0);
+            if got < 0 {
+                continue;
+            }
+            check(posix::fsetxattr(
+                to,
+                z.as_ptr().cast(),
+                value.as_ptr().cast(),
+                n,
+                0,
+                0,
+            ))?;
+        }
+        Ok(())
+    }
+}
+
 /// Data and metadata between two open files.
 unsafe fn copy_open(
     state: &mut State,
@@ -250,6 +299,9 @@ unsafe fn copy_open(
     let source = stat_fd(from)?;
     if flags & DATA != 0 {
         unsafe { copy_data(state, from, to, names)? };
+    }
+    if flags & XATTR != 0 {
+        unsafe { copy_xattrs(from, to)? };
     }
     if flags & STAT != 0 {
         let times = source.times();
@@ -281,6 +333,7 @@ unsafe fn copy_link(from: *const c_char, to: *const c_char, flags: u32) -> Resul
 }
 
 unsafe fn copy_directory(
+    from: *const c_char,
     source: Stat,
     to: *const c_char,
     flags: u32,
@@ -294,6 +347,24 @@ unsafe fn copy_directory(
             Ok(existing) if existing.kind() != S_IFDIR => return Err(ENOTDIR),
             Ok(_) if flags & EXCL != 0 => return Err(EEXIST),
             Ok(_) => {}
+        }
+        if flags & XATTR != 0 {
+            let (a, b) = (
+                posix::kh_open_impl(from, O_RDONLY, 0),
+                posix::kh_open_impl(to, O_RDONLY, 0),
+            );
+            let done = if a >= 0 && b >= 0 {
+                copy_xattrs(a, b)
+            } else {
+                Ok(())
+            };
+            if a >= 0 {
+                let _ = posix::close(a);
+            }
+            if b >= 0 {
+                let _ = posix::close(b);
+            }
+            done?;
         }
         if flags & STAT != 0 {
             let times = source.times();
@@ -316,7 +387,7 @@ unsafe fn copy_one(
         let source = stat_path(from, flags & NOFOLLOW_SRC == 0)?;
         match source.kind() {
             S_IFLNK => copy_link(from, to, flags)?,
-            S_IFDIR => copy_directory(source, to, flags, source.permissions())?,
+            S_IFDIR => copy_directory(from, source, to, flags, source.permissions())?,
             _ => {
                 if flags & NOFOLLOW_DST != 0
                     && stat_path(to, false).is_ok_and(|s| s.kind() == S_IFLNK)
@@ -410,7 +481,7 @@ unsafe fn copy_tree(
                             let source = stat_path(src, true)?;
                             // Writable until its contents are in place.
                             let mode = source.permissions() | 0o700;
-                            copy_directory(source, dst, flags & !EXCL, mode)?;
+                            copy_directory(src, source, dst, flags & !EXCL, mode)?;
                             if state.notify(RECURSE_DIR, FINISH, src, dst) == QUIT {
                                 return Err(0);
                             }

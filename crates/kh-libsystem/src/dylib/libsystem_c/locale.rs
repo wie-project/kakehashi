@@ -636,13 +636,214 @@ pub(crate) unsafe extern "C" fn nl_langinfo(item: c_int) -> *mut c_char {
     c_locale_nl(item).as_ptr().cast_mut().cast()
 }
 
-/// C `nl_langinfo_l` → nlist `_nl_langinfo_l` (ignore locale; same as "C").
+/// A `locale_t`: the name chosen for each category (`LC_COLLATE` .. `LC_MESSAGES`).
+#[repr(C)]
+struct LocaleObj {
+    names: [[u8; NAME_LEN]; 7],
+    /// Where `nl_langinfo_l` keeps its answer (valid until the next call on this locale).
+    answer: [[u8; 96]; 64],
+}
+
+const NAME_LEN: usize = 48;
+/// Bit of `LC_*_MASK` for each category number (`LC_MESSAGES_MASK` comes before `LC_MONETARY_MASK`).
+const MASK_BIT: [u32; 7] = [0, 0, 1, 3, 4, 5, 2];
+/// Darwin `LC_GLOBAL_LOCALE`.
+const GLOBAL_LOCALE: usize = usize::MAX;
+static LOCALE_LOCK: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+fn name_to_buf(p: *const c_char) -> Option<[u8; NAME_LEN]> {
+    let mut b = [0_u8; NAME_LEN];
+    for i in 0..NAME_LEN - 1 {
+        // SAFETY: caller's NUL-terminated name.
+        let c = unsafe { p.add(i).read() }.cast_unsigned();
+        if c == 0 {
+            return Some(b);
+        }
+        *b.get_mut(i)? = c;
+    }
+    None
+}
+
+/// Runs `f` with the process locale temporarily switched to `loc`'s names.
+unsafe fn with_locale<T>(names: &[[u8; NAME_LEN]; 7], f: impl FnOnce() -> T) -> T {
+    while LOCALE_LOCK
+        .compare_exchange(
+            false,
+            true,
+            core::sync::atomic::Ordering::Acquire,
+            core::sync::atomic::Ordering::Relaxed,
+        )
+        .is_err()
+    {
+        core::hint::spin_loop();
+    }
+    let mut saved = [[0_u8; NAME_LEN]; 7];
+    for cat in 1..=6_i32 {
+        let ci = usize::try_from(cat).unwrap_or(0);
+        // SAFETY: category 1..=6 is valid; the result is a NUL-terminated name.
+        let cur = unsafe { super::locale_state::setlocale(cat, core::ptr::null()) };
+        if let Some(buf) = name_to_buf(cur)
+            && let Some(slot) = saved.get_mut(ci)
+        {
+            *slot = buf;
+        }
+    }
+    for cat in 1..=6_i32 {
+        let ci = usize::try_from(cat).unwrap_or(0);
+        if let Some(n) = names.get(ci) {
+            // SAFETY: names were validated when the locale was created.
+            unsafe { super::locale_state::setlocale(cat, n.as_ptr().cast()) };
+        }
+    }
+    let r = f();
+    for cat in 1..=6_i32 {
+        let ci = usize::try_from(cat).unwrap_or(0);
+        if let Some(n) = saved.get(ci) {
+            // SAFETY: restoring names that were current a moment ago.
+            unsafe { super::locale_state::setlocale(cat, n.as_ptr().cast()) };
+        }
+    }
+    LOCALE_LOCK.store(false, core::sync::atomic::Ordering::Release);
+    r
+}
+
+/// C `newlocale` → nlist `_newlocale`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn nl_langinfo_l(
-    item: c_int,
-    _locale: *mut core::ffi::c_void,
-) -> *mut c_char {
-    unsafe { nl_langinfo(item) }
+pub(crate) unsafe extern "C" fn newlocale(
+    mask: c_int,
+    name: *const c_char,
+    base: *mut c_void,
+) -> *mut c_void {
+    if name.is_null() || mask & !63 != 0 {
+        crate::kh_core::errno::set_errno(22);
+        return core::ptr::null_mut();
+    }
+    let Some(want) = name_to_buf(name) else {
+        crate::kh_core::errno::set_errno(63);
+        return core::ptr::null_mut();
+    };
+    let no_base = base.is_null() || base.addr() == GLOBAL_LOCALE;
+    let mut names = [[0_u8; NAME_LEN]; 7];
+    for slot in &mut names {
+        if let Some(c) = slot.first_mut() {
+            *c = b'C';
+        }
+    }
+    if !base.is_null() && base.addr() != GLOBAL_LOCALE {
+        // SAFETY: a `locale_t` made by `newlocale`.
+        names = unsafe { (*base.cast::<LocaleObj>()).names };
+    }
+    // The empty name reads the environment, as `setlocale` does.
+    let probe = |cat: c_int, n: &[u8; NAME_LEN]| -> bool {
+        // SAFETY: `n` is NUL terminated.
+        let cur = unsafe { super::locale_state::setlocale(cat, core::ptr::null()) };
+        let Some(old) = name_to_buf(cur) else {
+            return false;
+        };
+        let ok = unsafe { !super::locale_state::setlocale(cat, n.as_ptr().cast()).is_null() };
+        unsafe { super::locale_state::setlocale(cat, old.as_ptr().cast()) };
+        ok
+    };
+    for cat in 1..=6_i32 {
+        let ci = usize::try_from(cat).unwrap_or(0);
+        // Without a base locale macOS applies the name to every category, whatever the mask says.
+        if no_base || mask & (1 << MASK_BIT.get(ci).copied().unwrap_or(0)) != 0 {
+            if !probe(cat, &want) {
+                crate::kh_core::errno::set_errno(2);
+                return core::ptr::null_mut();
+            }
+            if let Some(slot) = names.get_mut(ci) {
+                *slot = want;
+            }
+        }
+    }
+    let obj = if base.is_null() || base.addr() == GLOBAL_LOCALE {
+        unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<LocaleObj>()) }
+            .cast::<LocaleObj>()
+    } else {
+        base.cast::<LocaleObj>()
+    };
+    if obj.is_null() {
+        crate::kh_core::errno::set_errno(12);
+        return core::ptr::null_mut();
+    }
+    // SAFETY: `obj` has room for a `LocaleObj`.
+    unsafe {
+        obj.write(LocaleObj {
+            names,
+            answer: [[0; 96]; 64],
+        });
+    }
+    obj.cast()
+}
+
+/// C `freelocale` → nlist `_freelocale`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn freelocale(loc: *mut c_void) {
+    if !loc.is_null() && loc.addr() != GLOBAL_LOCALE {
+        unsafe { crate::kh_core::heap::free(loc) };
+    }
+}
+
+/// C `duplocale` → nlist `_duplocale`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn duplocale(loc: *mut c_void) -> *mut c_void {
+    let obj = unsafe { crate::kh_core::heap::malloc(core::mem::size_of::<LocaleObj>()) }
+        .cast::<LocaleObj>();
+    if obj.is_null() {
+        crate::kh_core::errno::set_errno(12);
+        return core::ptr::null_mut();
+    }
+    // SAFETY: `loc` is a `locale_t` from `newlocale` unless it is the global one.
+    let names = if loc.is_null() || loc.addr() == GLOBAL_LOCALE {
+        let mut n = [[0_u8; NAME_LEN]; 7];
+        for cat in 1..=6_i32 {
+            let ci = usize::try_from(cat).unwrap_or(0);
+            let cur = unsafe { super::locale_state::setlocale(cat, core::ptr::null()) };
+            if let (Some(b), Some(slot)) = (name_to_buf(cur), n.get_mut(ci)) {
+                *slot = b;
+            }
+        }
+        n
+    } else {
+        unsafe { (*loc.cast::<LocaleObj>()).names }
+    };
+    unsafe {
+        obj.write(LocaleObj {
+            names,
+            answer: [[0; 96]; 64],
+        });
+    }
+    obj.cast()
+}
+
+/// C `nl_langinfo_l` → nlist `_nl_langinfo_l`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn nl_langinfo_l(item: c_int, locale: *mut c_void) -> *mut c_char {
+    if locale.is_null() || locale.addr() == GLOBAL_LOCALE {
+        return unsafe { nl_langinfo(item) };
+    }
+    // SAFETY: a `locale_t` made by `newlocale`.
+    let loc = unsafe { &mut *locale.cast::<LocaleObj>() };
+    // The answer may live in state that the restore rewrites, so copy it first.
+    let names = loc.names;
+    let slot = usize::try_from(item).unwrap_or(0).min(63);
+    let Some(answer) = loc.answer.get_mut(slot) else {
+        return core::ptr::null_mut();
+    };
+    unsafe {
+        with_locale(&names, || {
+            let text = langinfo_bytes(item);
+            let n = text.len().min(answer.len().saturating_sub(1));
+            if let (Some(dst), Some(src)) = (answer.get_mut(..n), text.get(..n)) {
+                dst.copy_from_slice(src);
+            }
+            if let Some(end) = answer.get_mut(n) {
+                *end = 0;
+            }
+        });
+    }
+    answer.as_mut_ptr().cast()
 }
 
 /// Darwin `wctype_t` is 32-bit (`__darwin_wctype_t`).

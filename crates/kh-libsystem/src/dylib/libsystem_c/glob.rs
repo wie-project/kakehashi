@@ -48,13 +48,14 @@ pub(crate) struct GlobT {
     flags: c_int,
     pathv: *mut *mut c_char,
     errfunc: usize,
-    // Directory callbacks of `GLOB_ALTDIRFUNC`, not supported.
+    /// `GLOB_ALTDIRFUNC` callbacks: closedir, readdir, opendir, lstat, stat.
     alternates: [usize; 5],
 }
 
 const _: () = assert!(core::mem::offset_of!(GlobT, pathv) == 32);
 const _: () = assert!(size_of::<GlobT>() == 88);
 
+type BlockErr = unsafe extern "C" fn(*const c_void, *const c_char, c_int) -> c_int;
 type ErrFunc = unsafe extern "C" fn(*const c_char, c_int) -> c_int;
 
 /// Position of the `}` closing the `{` at `open`, with the top level commas.
@@ -197,17 +198,66 @@ fn mode_of(path: &[u8], follow: bool) -> Option<u16> {
     }
 }
 
-fn is_dir(path: &[u8]) -> bool {
-    mode_of(path, true).is_some_and(|m| m & 0o170_000 == 0o040_000)
+type CloseDir = unsafe extern "C" fn(*mut c_void);
+type ReadDir = unsafe extern "C" fn(*mut c_void) -> *mut c_void;
+type OpenDir = unsafe extern "C" fn(*const c_char) -> *mut c_void;
+type StatFn = unsafe extern "C" fn(*const c_char, *mut c_void) -> c_int;
+
+/// The caller's directory functions (`GLOB_ALTDIRFUNC`).
+#[derive(Clone, Copy)]
+struct Alt {
+    closedir: CloseDir,
+    readdir: ReadDir,
+    opendir: OpenDir,
+    lstat: StatFn,
+    stat: StatFn,
 }
 
 struct Walk {
     flags: c_int,
     errfunc: usize,
+    /// `errfunc` is a block (`glob_b`), not a function.
+    block: bool,
     found: Vec<Vec<u8>>,
+    alt: Option<Alt>,
 }
 
 impl Walk {
+    /// `st_mode` of `path`, through the caller's function when there is one.
+    fn mode(&self, path: &[u8], follow: bool) -> Option<u16> {
+        let Some(alt) = self.alt else {
+            return mode_of(path, follow);
+        };
+        let z = terminated(path);
+        let mut st = [0_u64; 18];
+        // SAFETY: NUL terminated path, a buffer larger than `struct stat`.
+        unsafe {
+            let out = st.as_mut_ptr().cast::<c_void>();
+            let rc = if follow {
+                (alt.stat)(z.as_ptr().cast(), out)
+            } else {
+                (alt.lstat)(z.as_ptr().cast(), out)
+            };
+            (rc == 0).then(|| st.as_ptr().cast::<u16>().add(2).read())
+        }
+    }
+
+    /// A match, if it exists: with `GLOB_MARK` a directory gets a slash.
+    fn accept(&self, mut path: Vec<u8>) -> Option<Vec<u8>> {
+        let mode = self.mode(&path, false)?;
+        if self.flags & MARK != 0 && !path.ends_with(b"/") {
+            let dir = mode & 0o170_000 == 0o040_000
+                || (mode & 0o170_000 == 0o120_000
+                    && self
+                        .mode(&path, true)
+                        .is_some_and(|m| m & 0o170_000 == 0o040_000));
+            if dir {
+                path.push(b'/');
+            }
+        }
+        Some(path)
+    }
+
     /// A directory that cannot be read; `false` aborts the search.
     fn report(&self, path: &[u8]) -> bool {
         let error = errno::get_errno();
@@ -217,10 +267,23 @@ impl Walk {
         let mut stop = self.flags & ERR != 0;
         if self.errfunc != 0 {
             let z = terminated(path);
-            // SAFETY: guest callback, signed on arm64e.
+            // SAFETY: guest callback, signed on arm64e; a block's function sits
+            // after its isa, flags and reserved words and takes the block first.
             unsafe {
-                let call: ErrFunc = core::mem::transmute(sys::strip_ptrauth_ia(self.errfunc));
-                stop |= call(z.as_ptr().cast(), error) != 0;
+                if self.block {
+                    let invoke = self
+                        .errfunc
+                        .checked_add(16)
+                        .map(|p| (p as *const usize).read());
+                    if let Some(f) = invoke {
+                        let call: BlockErr =
+                            core::mem::transmute::<usize, BlockErr>(sys::strip_ptrauth_ia(f));
+                        stop |= call(self.errfunc as *const c_void, z.as_ptr().cast(), error) != 0;
+                    }
+                } else {
+                    let call: ErrFunc = core::mem::transmute(sys::strip_ptrauth_ia(self.errfunc));
+                    stop |= call(z.as_ptr().cast(), error) != 0;
+                }
             }
         }
         !stop
@@ -251,8 +314,10 @@ impl Walk {
             prefix.extend_from_slice(slashes);
             rest = &rest[after..];
             if rest.is_empty() {
-                if !prefix.is_empty() && mode_of(&prefix, false).is_some() {
-                    self.found.push(prefix);
+                if !prefix.is_empty()
+                    && let Some(path) = self.accept(prefix)
+                {
+                    self.found.push(path);
                 }
                 return true;
             }
@@ -268,47 +333,57 @@ impl Walk {
     ) -> bool {
         let open = terminated(if prefix.is_empty() { b"." } else { prefix });
         let pattern = terminated(segment);
-        let mut names = Vec::new();
-        // SAFETY: NUL terminated strings; records come from `readdir`.
+        let noescape = if self.flags & NOESCAPE == 0 {
+            0
+        } else {
+            FNM_NOESCAPE
+        };
+        // SAFETY: NUL terminated strings; records come from the directory reader.
         unsafe {
-            let dir = posix::opendir(open.as_ptr().cast());
+            let dir = match self.alt {
+                Some(alt) => (alt.opendir)(open.as_ptr().cast()),
+                None => posix::opendir(open.as_ptr().cast()),
+            };
             if dir.is_null() {
                 return self.report(prefix);
             }
-            let noescape = if self.flags & NOESCAPE == 0 {
-                0
-            } else {
-                FNM_NOESCAPE
-            };
+            let mut go_on = true;
             loop {
-                let record = posix::readdir(dir).cast::<u8>();
+                let record = match self.alt {
+                    Some(alt) => (alt.readdir)(dir),
+                    None => posix::readdir(dir),
+                }
+                .cast::<u8>();
                 if record.is_null() {
                     break;
                 }
                 let name = record.add(DIRENT_NAME).cast::<c_char>();
                 if super::fnmatch::fnmatch(pattern.as_ptr().cast(), name, FNM_PERIOD | noescape)
-                    == 0
+                    != 0
                 {
-                    names.push(core::ffi::CStr::from_ptr(name).to_bytes().to_vec());
+                    continue;
+                }
+                let mut path = prefix.to_vec();
+                path.extend_from_slice(core::ffi::CStr::from_ptr(name).to_bytes());
+                path.extend_from_slice(slashes);
+                if rest.is_empty() {
+                    // Only what exists is a match; a trailing slash asks for directories.
+                    if let Some(path) = self.accept(path) {
+                        self.found.push(path);
+                    }
+                } else if !self.search(path, rest) {
+                    go_on = false;
+                    break;
                 }
             }
-            let _ = posix::closedir(dir);
-        }
-        for name in names {
-            let mut path = prefix.to_vec();
-            path.extend_from_slice(&name);
-            // A trailing slash asks for directories only.
-            if !slashes.is_empty() && rest.is_empty() && !is_dir(&path) {
-                continue;
+            match self.alt {
+                Some(alt) => (alt.closedir)(dir),
+                None => {
+                    let _ = posix::closedir(dir);
+                }
             }
-            path.extend_from_slice(slashes);
-            if rest.is_empty() {
-                self.found.push(path);
-            } else if !self.search(path, rest) {
-                return false;
-            }
+            go_on
         }
-        true
     }
 }
 
@@ -351,13 +426,45 @@ pub(crate) unsafe extern "C" fn glob(
     errfunc: usize,
     g: *mut GlobT,
 ) -> c_int {
+    unsafe { glob_with(pattern, flags, errfunc, false, g) }
+}
+
+/// C `glob_b` → nlist `_glob_b`: `glob` with a block for errors.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn glob_b(
+    pattern: *const c_char,
+    flags: c_int,
+    errblock: usize,
+    g: *mut GlobT,
+) -> c_int {
+    unsafe { glob_with(pattern, flags, errblock, true, g) }
+}
+
+unsafe fn glob_with(
+    pattern: *const c_char,
+    flags: c_int,
+    errfunc: usize,
+    block: bool,
+    g: *mut GlobT,
+) -> c_int {
     // SAFETY: guest `glob_t`.
     let Some(g) = (unsafe { g.as_mut() }) else {
         return NOSPACE;
     };
-    if pattern.is_null() || flags & ALTDIRFUNC != 0 {
+    if pattern.is_null() {
         return NOSYS;
     }
+    // SAFETY: the five fields hold function pointers the caller set (signed on arm64e).
+    let alt = (flags & ALTDIRFUNC != 0).then(|| unsafe {
+        let f = |i: usize| sys::strip_ptrauth_ia(g.alternates[i]);
+        Alt {
+            closedir: core::mem::transmute::<usize, CloseDir>(f(0)),
+            readdir: core::mem::transmute::<usize, ReadDir>(f(1)),
+            opendir: core::mem::transmute::<usize, OpenDir>(f(2)),
+            lstat: core::mem::transmute::<usize, StatFn>(f(3)),
+            stat: core::mem::transmute::<usize, StatFn>(f(4)),
+        }
+    });
     if flags & APPEND == 0 {
         g.pathc = 0;
         g.pathv = core::ptr::null_mut();
@@ -379,7 +486,9 @@ pub(crate) unsafe extern "C" fn glob(
     let mut walk = Walk {
         flags,
         errfunc,
+        block,
         found: Vec::new(),
+        alt,
     };
     let mut magic = false;
     for one in expanded {
@@ -403,13 +512,6 @@ pub(crate) unsafe extern "C" fn glob(
             return if stored { 0 } else { NOSPACE };
         }
         return NOMATCH;
-    }
-    if flags & MARK != 0 {
-        for path in &mut found {
-            if !path.ends_with(b"/") && is_dir(path) {
-                path.push(b'/');
-            }
-        }
     }
     if flags & NOSORT == 0 {
         found.sort_unstable();

@@ -444,7 +444,7 @@ _compressBound	unreviewed
 _confstr	real	oracle:procid. _CS_PATH, empty names, user temp/cache dirs under /var/folders, truncation as on macOS	oracle:procid
 _connect	real	oracle:sockets. EISCONN after a finished non-blocking connect	oracle:sockets
 _connectx	unreviewed		
-_copyfile	partial	ACLs and extended attributes are not copied; clone, pack and sparse flags are ignored	oracle:copyfile
+_copyfile	partial	ACLs are not copied; clone, pack and sparse flags are ignored. Extended attributes are copied (oracle:copyfile)	oracle:copyfile
 _copyfile_state_alloc	real	oracle:copyfile	oracle:copyfile
 _copyfile_state_free	real	oracle:copyfile	oracle:copyfile
 _copyfile_state_get	real	oracle:copyfile	oracle:copyfile
@@ -487,8 +487,8 @@ _curl_multi_strerror	unreviewed
 _curl_multi_timeout	unreviewed		
 _curl_slist_append	unreviewed		
 _curl_slist_free_all	unreviewed		
-_curl_strequal	partial	Case-insensitive compare; not probed on macOS	
-_curl_strnequal	partial	Case-insensitive compare of n bytes; not probed on macOS	
+_curl_strequal	real	oracle:misc2. Case-insensitive compare (ASCII)	oracle:misc2
+_curl_strnequal	real	oracle:misc2. Case-insensitive compare of n bytes	oracle:misc2
 _curl_version_info	unreviewed		
 _daylight	real	oracle:datetime	oracle:datetime
 _deflate	unreviewed		
@@ -580,6 +580,7 @@ _dlsym	unreviewed
 _drand48	real	oracle:memenv. Sequence as on macOS	oracle:memenv
 _dup	real	oracle:fdio. Shares the offset, clears close-on-exec, EBADF, lowest free number	oracle:fdio
 _dup2	real	oracle:fdio. Same descriptor is a no-op, EBADF, replaces the target, high targets, clears close-on-exec; the lowest free number is returned	oracle:fdio
+_duplocale	real	oracle:misc2	oracle:misc2
 _dyld_get_image_name	soft-stub	trivial body const	
 _dyld_image_count	soft-stub	trivial body const	
 _dyld_stub_binder	unreviewed		
@@ -623,7 +624,7 @@ _fchown	real	oracle:fsops. Own uid/gid, EBADF; changing to another owner is not 
 _fchownat	real	oracle:fsops. AT_FDCWD form with own uid/gid; changing to another owner is not probed	oracle:fsops
 _fclonefileat	unreviewed		
 _fclose	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_fcntl	partial	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC) at or above the given number, F_GETPATH, F_FULLFSYNC/NOCACHE/RDAHEAD, record locks (F_GETLK/SETLK/SETLKW with the Darwin struct flock); oracle:fdio. Other commands report success without effect	oracle:fdio
+_fcntl	real	F_GETFD/SETFD/GETFL/SETFL, F_DUPFD(_CLOEXEC), F_GETPATH(_NOFIRMLINK), F_FULLFSYNC/BARRIERFSYNC/NOCACHE/RDAHEAD, F_GETOWN/SETOWN (sockets and terminals), F_SETSIZE, F_PREALLOCATE, F_RDADVISE, F_GET/SETNOSIGPIPE, F_GETPROTECTIONCLASS, record locks; unknown commands are ENOTTY, as on macOS; oracle:fdio, oracle:misc2. Not probed: F_LOG2PHYS, F_PATHPKG_CHECK, code-signing commands beyond F_ADDFILESIGS	oracle:fdio; oracle:misc2
 _fcopyfile	real	oracle:copyfile	oracle:copyfile
 _fdim	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _fdimf	real	oracle:libm	oracle:libm
@@ -683,7 +684,8 @@ _fputws	real	oracle:wstr	oracle:wstr
 _fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _free	real	oracle:memenv. NULL is a no-op	oracle:memenv
 _freeaddrinfo	real	oracle:sockets	oracle:sockets
-_freeifaddrs	partial	oracle:sockets	oracle:sockets
+_freeifaddrs	real	oracle:sockets	oracle:sockets
+_freelocale	real	oracle:misc2	oracle:misc2
 _fremovexattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
@@ -781,7 +783,8 @@ _getutxent	soft-stub	trivial body const
 _getwc	real	oracle:wstr	oracle:wstr
 _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
 _getxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
-_glob	partial	GLOB_ALTDIRFUNC returns GLOB_NOSYS; glob_b is not provided	oracle:glob
+_glob	real	oracle:glob. GLOB_ALTDIRFUNC walks the caller's directory functions in the same call order as macOS	oracle:glob
+_glob_b	real	oracle:glob. Error block called like the error function	oracle:glob
 _globfree	real	oracle:glob	oracle:glob
 _gmtime	real	oracle:datetime	oracle:datetime
 _gmtime_r	real	oracle:datetime	oracle:datetime
@@ -795,7 +798,7 @@ _hypotl	real	oracle:libm	oracle:libm
 _iconv	unreviewed		
 _iconv_close	unreviewed		
 _iconv_open	unreviewed		
-_if_freenameindex	partial	oracle:sockets	oracle:sockets
+_if_freenameindex	real	oracle:sockets	oracle:sockets
 _if_indextoname	partial	oracle:sockets. only lo0	oracle:sockets
 _if_nameindex	partial	oracle:sockets. only lo0	oracle:sockets
 _if_nametoindex	partial	oracle:sockets. only lo0	oracle:sockets
@@ -875,7 +878,7 @@ _killpg	real	man:killpg(3). pgrp 0 is the caller's group; oracle:sigmisc	oracle:
 _kqueue	unreviewed		
 _lchflags	partial	Only flags 0 (succeeds after an lstat) is supported; others fail with ENOTSUP	oracle:shellio
 _lchown	real	oracle:fsops. Own uid/gid; changing to another owner is not probed	oracle:fsops
-_lcong48	partial	Sets multiplier, addend and state; not probed	
+_lcong48	real	oracle:misc2. Sets multiplier, addend and state; the sequences after it match	oracle:misc2
 _ldexp	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _ldexpf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _ldexpl	real	oracle:libm	oracle:libm
@@ -987,6 +990,7 @@ _nanosleep	real	oracle:memenv. Sleeps at least the requested time, EINVAL for ba
 _nearbyint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _nearbyintf	real	oracle:libm	oracle:libm
 _nearbyintl	real	oracle:libm	oracle:libm
+_newlocale	real	oracle:misc2. Without a base locale the name applies to every category, as on macOS; names come from the setlocale list; ENOENT for unknown names	oracle:misc2
 _nextafter	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _nextafterf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _nextafterl	real	oracle:libm	oracle:libm
@@ -996,7 +1000,7 @@ _nexttowardl	real	oracle:libm	oracle:libm
 _nextwctype	partial	man:nextwctype(3); oracle:ctype. Walks the per-locale membership recorded from macOS (not always the iswctype set); differs only when started from a non-member inside the EUC-JP 3-byte block	oracle:ctype
 _nice	real	oracle:procprio. Returns the new value, clamps to -20..19, EPERM when raising priority	oracle:procprio
 _nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
-_nl_langinfo_l	partial	nl_langinfo on the current locale: the locale_t argument is ignored	oracle:localedata
+_nl_langinfo_l	real	oracle:misc2. Uses the names of the locale_t (per category); LC_GLOBAL_LOCALE and NULL follow the process locale	oracle:misc2
 _notify_cancel	soft-stub	Darwin notify_cancel → 0	
 _notify_register_file_descriptor	unreviewed		
 _nrand48	real	oracle:memenv. Caller state words	oracle:memenv

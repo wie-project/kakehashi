@@ -420,6 +420,56 @@ static void s_remove(void) {
   end("removefile");
 }
 
+
+#include <sys/xattr.h>
+static void listx(const char *p) {
+  char b[1024];
+  ssize_t n = listxattr(p, b, sizeof b, 0);
+  P("xattrs(%s):", p);
+  if (n < 0) { P(" error %d\n", errno); return; }
+  for (ssize_t i = 0; i < n; i += (ssize_t)strlen(b + i) + 1) {
+    if (strncmp(b + i, "com.apple.provenance", 20) == 0) continue;
+    char v[64] = {0};
+    ssize_t m = getxattr(p, b + i, v, sizeof v - 1, 0, 0);
+    P(" %s=%.*s", b + i, (int)(m < 0 ? 0 : m), v);
+  }
+  P("\n");
+}
+static void s_xattr(void) {
+  begin();
+  put_file("xs", "data");
+  setxattr("xs", "first", "one", 3, 0, 0);
+  setxattr("xs", "second", "two", 3, 0, 0);
+  static const copyfile_flags_t flags[] = {COPYFILE_DATA, COPYFILE_XATTR, COPYFILE_METADATA, COPYFILE_ALL, COPYFILE_STAT};
+  for (size_t i = 0; i < sizeof flags / sizeof *flags; i++) {
+    unlink("xd");
+    P("flags %x -> %d\n", flags[i], copyfile("xs", "xd", NULL, flags[i]));
+    listx("xd");
+    P("data '%s'\n", slurp("xd"));
+  }
+  put_file("xe", "old");
+  setxattr("xe", "stale", "x", 1, 0, 0);
+  P("over existing -> %d\n", copyfile("xs", "xe", NULL, COPYFILE_ALL));
+  listx("xe");
+  mkdir("xdir", 0755);
+  setxattr("xdir", "dk", "dv", 2, 0, 0);
+  rmdir("xdir2");
+  P("dir -> %d\n", copyfile("xdir", "xdir2", NULL, COPYFILE_ALL));
+  listx("xdir2");
+  unlink("xl"); symlink("xs", "xl");
+  unlink("xl2");
+  P("link -> %d\n", copyfile("xl", "xl2", NULL, COPYFILE_ALL | COPYFILE_NOFOLLOW));
+  P("fcopyfile ");
+  int a = open("xs", O_RDONLY), b = open("xf", O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  P("-> %d\n", fcopyfile(a, b, NULL, COPYFILE_ALL));
+  close(a); close(b);
+  listx("xf");
+  unlink("xmoved");
+  P("move -> %d\n", copyfile("xs", "xmoved", NULL, COPYFILE_ALL | COPYFILE_MOVE));
+  listx("xmoved");
+  end("xattr");
+}
+
 int main(void) {
   enter_work("copyfile");
   printf("{\n  \"scenarios\": [");
@@ -430,6 +480,7 @@ int main(void) {
   s_fcopy();
   s_state();
   s_remove();
+  s_xattr();
   printf("\n  ]\n}\n");
   fflush(stdout);
   leave_work();

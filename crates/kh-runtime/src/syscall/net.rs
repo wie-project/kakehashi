@@ -498,7 +498,7 @@ fn nosigpipe_lock() -> std::sync::MutexGuard<'static, Vec<std::os::fd::RawFd>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-fn nosigpipe_set(hfd: std::os::fd::RawFd, on: bool) {
+pub(super) fn nosigpipe_set(hfd: std::os::fd::RawFd, on: bool) {
     let mut set = nosigpipe_lock();
     set.retain(|&fd| fd != hfd);
     if on {
@@ -506,7 +506,7 @@ fn nosigpipe_set(hfd: std::os::fd::RawFd, on: bool) {
     }
 }
 
-fn nosigpipe_get(hfd: std::os::fd::RawFd) -> bool {
+pub(super) fn nosigpipe_get(hfd: std::os::fd::RawFd) -> bool {
     nosigpipe_lock().contains(&hfd)
 }
 

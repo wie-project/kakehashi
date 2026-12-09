@@ -15,7 +15,7 @@ WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 if [[ -f "$ROOT/tools/oracle/$name.cpp" ]]; then
   clang++ -std=c++20 -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.cpp"
 else
-  clang -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.c"
+  clang -O0 -o "$WORK/probe" "$ROOT/tools/oracle/$name.c" $(cat "$ROOT/tools/oracle/$name.ldflags" 2>/dev/null || true)
 fi
 # tests/golden/<name>/replay-user names a `uid:gid` for scenarios that need
 # permissions to be enforced (the default is root).

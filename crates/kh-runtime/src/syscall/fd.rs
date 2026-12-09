@@ -9,8 +9,8 @@ use crate::mem::registry_check_range;
 use crate::process;
 
 use super::common::{
-    EBADF, EFAULT, EINVAL, ENOENT, EPERM, SyscallArgs, SyscallResult, guest_write, reg_as_i32,
-    reg_as_i64,
+    EBADF, EFAULT, EINVAL, ENOENT, ENOTTY, EPERM, SyscallArgs, SyscallResult, guest_slice,
+    guest_write, reg_as_i32, reg_as_i64,
 };
 
 /// Darwin `AT_FDCWD` for `openat`.
@@ -28,6 +28,35 @@ const F_DUPFD_CLOEXEC: i32 = 67;
 const EMFILE: i64 = 24;
 /// Darwin `F_GETPATH` — write path of `fd` into `arg` buffer (`MAXPATHLEN`).
 const F_GETPATH: i32 = 50;
+const F_GETOWN: i32 = 5;
+const F_SETOWN: i32 = 6;
+const F_PREALLOCATE: i32 = 42;
+const F_SETSIZE: i32 = 43;
+const F_RDADVISE: i32 = 44;
+const F_RDAHEAD: i32 = 45;
+const F_NOCACHE: i32 = 48;
+const F_FULLFSYNC: i32 = 51;
+const F_FREEZE_FS: i32 = 53;
+const F_THAW_FS: i32 = 54;
+const F_GLOBAL_NOCACHE: i32 = 55;
+const F_ADDSIGS: i32 = 59;
+const F_ADDFILESIGS: i32 = 61;
+const F_NODIRECT: i32 = 62;
+const F_GETPROTECTIONCLASS: i32 = 63;
+const F_SETPROTECTIONCLASS: i32 = 64;
+const F_GETLKPID: i32 = 66;
+const F_SETBACKINGSTORE: i32 = 70;
+const F_SETNOSIGPIPE: i32 = 73;
+const F_GETNOSIGPIPE: i32 = 74;
+const F_SINGLE_WRITER: i32 = 76;
+const F_BARRIERFSYNC: i32 = 85;
+const F_PUNCHHOLE: i32 = 99;
+const F_TRIM_ACTIVE_FILE: i32 = 100;
+const F_GETPATH_NOFIRMLINK: i32 = 102;
+const F_SETLKWTIMEOUT: i32 = 10;
+const EFBIG: i64 = 27;
+const E2BIG: i64 = 7;
+const EACCES: i64 = 13;
 const F_GETLK: i32 = 7;
 const F_SETLK: i32 = 8;
 const F_SETLKW: i32 = 9;
@@ -575,11 +604,82 @@ pub(crate) fn handle_fcntl(args: SyscallArgs) -> SyscallResult {
             SyscallResult::ok(name, 0)
         }
         F_GETLK | F_SETLK | F_SETLKW => super::fd_lock::handle_record_lock(name, h, cmd, args.x2),
-        _ => {
-            // Soft-success for unknown fcntl cmds (F_FULLFSYNC, F_NOCACHE, …).
-            // Hard EINVAL made guests spin; macOS ignores many optional cmds.
-            log_fcntl_cmd(cmd);
+        F_GETOWN | F_SETOWN => {
+            // Only sockets and terminals have an owner; a file says ENOTTY.
+            if host::sock_type(h).is_none() && !host::isatty(h) {
+                return SyscallResult::err(name, ENOTTY);
+            }
+            if cmd == F_GETOWN {
+                match host::fcntl_get(h, libc::F_GETOWN) {
+                    Some(v) => {
+                        SyscallResult::ok(name, u64::from_ne_bytes(i64::from(v).to_ne_bytes()))
+                    }
+                    None => SyscallResult::err(name, EBADF),
+                }
+            } else {
+                match host::fcntl_set(h, libc::F_SETOWN, arg) {
+                    Some(_) => SyscallResult::ok(name, 0),
+                    None => SyscallResult::err(name, EBADF),
+                }
+            }
+        }
+        F_SETSIZE => {
+            // `arg` points at the new size.
+            if !registry_check_range(args.x2, 8, false) {
+                return SyscallResult::err(name, EFAULT);
+            }
+            let size = i64::from_le_bytes(guest_slice(args.x2, 8).try_into().unwrap_or([0; 8]));
+            match host::ftruncate_fd(h, size) {
+                Ok(()) => SyscallResult::ok(name, 0),
+                Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+            }
+        }
+        F_PREALLOCATE => {
+            // `struct fstore`: flags, posmode, offset, length, bytesalloc.
+            if !registry_check_range(args.x2, 32, true) {
+                return SyscallResult::err(name, EFAULT);
+            }
+            let length = guest_slice(args.x2.saturating_add(16), 8).to_vec();
+            guest_write(args.x2.saturating_add(24), &length);
             SyscallResult::ok(name, 0)
+        }
+        F_RDADVISE => {
+            // `struct radvisory`: offset, count; a start past the end is EFBIG.
+            if !registry_check_range(args.x2, 16, false) {
+                return SyscallResult::err(name, EFAULT);
+            }
+            let off = i64::from_le_bytes(guest_slice(args.x2, 8).try_into().unwrap_or([0; 8]));
+            let size = host::fstat_fd(h).map_or(0, |st| st.st_size);
+            if off >= size {
+                SyscallResult::err(name, EFBIG)
+            } else {
+                SyscallResult::ok(name, 0)
+            }
+        }
+        F_FULLFSYNC | F_BARRIERFSYNC => match host::fsync_fd(h) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) if e == libc::EINVAL => SyscallResult::ok(name, 0),
+            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        },
+        F_RDAHEAD | F_NOCACHE | F_GLOBAL_NOCACHE | F_NODIRECT | F_SETBACKINGSTORE
+        | F_SINGLE_WRITER | F_PUNCHHOLE | F_TRIM_ACTIVE_FILE => SyscallResult::ok(name, 0),
+        F_FREEZE_FS | F_THAW_FS => SyscallResult::err(name, EACCES),
+        F_GETPROTECTIONCLASS => SyscallResult::ok(name, 3),
+        F_SETPROTECTIONCLASS | F_GETLKPID | F_SETLKWTIMEOUT => SyscallResult::err(name, EINVAL),
+        F_ADDSIGS | F_ADDFILESIGS => SyscallResult::err(name, E2BIG),
+        F_GETNOSIGPIPE => SyscallResult::ok(name, u64::from(super::net::nosigpipe_get(h))),
+        F_SETNOSIGPIPE => {
+            super::net::nosigpipe_set(h, arg != 0);
+            SyscallResult::ok(name, 0)
+        }
+        F_GETPATH_NOFIRMLINK => handle_fcntl(SyscallArgs {
+            x1: u64::try_from(F_GETPATH).unwrap_or(50),
+            ..args
+        }),
+        _ => {
+            // macOS: an unknown command on a file is ENOTTY.
+            log_fcntl_cmd(cmd);
+            SyscallResult::err(name, ENOTTY)
         }
     }
 }

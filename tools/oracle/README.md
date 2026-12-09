@@ -58,6 +58,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `flock` | `flockfile`/`ftrylockfile`/`funlockfile`: recursion, exclusion between threads | `replay-docker.sh flock` |
 | `memstream` | `open_memstream`, `fmemopen` (all modes, limits, errors), `funopen` | `replay-docker.sh memstream` |
 | `fscanf` | `fscanf`/`vfscanf`/`scanf` on files and a pipe: what is consumed and what is pushed back | `replay-docker.sh fscanf` |
+| `misc2` | `curl_strequal`, `lcong48`/`seed48`, `newlocale`/`nl_langinfo_l`, `fcntl` commands beyond the basic ones | `replay-docker.sh misc2` (the probe links `-lcurl`: see `misc2.ldflags`) |
 | `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
 | `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |

@@ -25,7 +25,7 @@ for n in "${names[@]}"; do
   if [[ -f "$SRC/$n.cpp" ]]; then
     clang++ -std=c++20 -O0 -Wall -o "$BUILD/$n" "$SRC/$n.cpp"
   else
-    clang -O0 -Wall -o "$BUILD/$n" "$SRC/$n.c"
+    clang -O0 -Wall -o "$BUILD/$n" "$SRC/$n.c" $(cat "$SRC/$n.ldflags" 2>/dev/null || true)
   fi
   "$BUILD/$n" > "$OUT/$n/darwin.json"
   echo "recorded tests/golden/$n/darwin.json ($(sw_vers -productVersion), $(uname -m))"
