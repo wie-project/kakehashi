@@ -220,120 +220,335 @@ fn darwin_sockaddr_to_host(buf: &mut Vec<u8>) -> Result<(), i64> {
     }
 }
 
-// Keep a thin wrapper for call sites that still pass a fixed guest slice
-// through a temporary Vec (connect/bind/sendmsg).
+/// Darwin `sockaddr_un` is 106 bytes; an unnamed one is reported as 16.
+const DARWIN_SUN_LEN: usize = 106;
+const DARWIN_SUN_UNNAMED_LEN: usize = 16;
 
-/// After [`host_sockaddr_to_darwin`], prefer Darwin `sa_len` (16 / 28).
-fn darwin_socklen(buf: &[u8], fallback: usize) -> usize {
-    let sa_len = usize::from(*buf.first().unwrap_or(&0));
-    let fam = i32::from(*buf.get(1).unwrap_or(&0));
-    if fam == DARWIN_AF_INET && sa_len == 16 {
-        16
-    } else if fam == DARWIN_AF_INET6 && sa_len == 28 {
-        28
-    } else {
-        fallback
-    }
-}
-
-fn host_sockaddr_to_darwin(buf: &mut [u8]) {
-    if buf.len() < 2 {
-        return;
+/// Host sockaddr bytes → the Darwin form (`sa_len`, `sa_family`, …).
+///
+/// The result's length is what Darwin reports as the address length, which
+/// can differ from the host's (an unnamed unix socket is 2 bytes there, 16 here).
+fn host_sockaddr_to_darwin(buf: &[u8]) -> Vec<u8> {
+    let mut out = buf.to_vec();
+    if out.len() < 2 {
+        return out;
     }
     let host_af = i32::from(u16::from_ne_bytes([
-        *buf.first().unwrap_or(&0),
-        *buf.get(1).unwrap_or(&0),
+        *out.first().unwrap_or(&0),
+        *out.get(1).unwrap_or(&0),
     ]));
     let darwin_af = host_af_to_darwin(host_af);
-    if darwin_af == DARWIN_AF_INET && buf.len() >= 8 {
-        let port = [*buf.get(2).unwrap_or(&0), *buf.get(3).unwrap_or(&0)];
-        let addr = [
-            *buf.get(4).unwrap_or(&0),
-            *buf.get(5).unwrap_or(&0),
-            *buf.get(6).unwrap_or(&0),
-            *buf.get(7).unwrap_or(&0),
-        ];
-        buf.fill(0);
-        put_u8(buf, 0, 16); // sa_len
-        put_u8(buf, 1, u8::try_from(DARWIN_AF_INET).unwrap_or(2));
-        put_u8(buf, 2, port[0]);
-        put_u8(buf, 3, port[1]);
-        put_u8(buf, 4, addr[0]);
-        put_u8(buf, 5, addr[1]);
-        put_u8(buf, 6, addr[2]);
-        put_u8(buf, 7, addr[3]);
-    } else if darwin_af == DARWIN_AF_INET6 && buf.len() >= 28 {
-        let port = [*buf.get(2).unwrap_or(&0), *buf.get(3).unwrap_or(&0)];
-        let flow = [
-            *buf.get(4).unwrap_or(&0),
-            *buf.get(5).unwrap_or(&0),
-            *buf.get(6).unwrap_or(&0),
-            *buf.get(7).unwrap_or(&0),
-        ];
-        let mut addr = [0_u8; 16];
-        if let Some(src) = buf.get(8..24) {
-            addr.copy_from_slice(src);
+    if darwin_af == DARWIN_AF_INET && out.len() >= 8 {
+        out.truncate(16);
+        out.resize(16, 0);
+        put_u8(&mut out, 0, 16);
+        put_u8(&mut out, 1, u8::try_from(DARWIN_AF_INET).unwrap_or(2));
+    } else if darwin_af == DARWIN_AF_INET6 && out.len() >= 28 {
+        // flowinfo, address and scope id keep their positions; only the first
+        // two bytes change.
+        out.truncate(28);
+        put_u8(&mut out, 0, 28);
+        put_u8(&mut out, 1, u8::try_from(DARWIN_AF_INET6).unwrap_or(30));
+    } else if darwin_af == DARWIN_AF_UNIX {
+        let path = out.get(2..).unwrap_or(&[]);
+        if path.is_empty() {
+            out = vec![0_u8; DARWIN_SUN_UNNAMED_LEN];
+        } else {
+            let abstract_name = path.first().copied() == Some(0);
+            let end = if abstract_name {
+                path.len()
+            } else {
+                path.iter().position(|&b| b == 0).unwrap_or(path.len())
+            };
+            let mut guest_path = path.get(..end).unwrap_or(&[]).to_vec();
+            if !abstract_name && let Some(root) = crate::bottle::bottle_root() {
+                let root = root.into_os_string().into_encoded_bytes();
+                if let Some(rest) = guest_path.strip_prefix(root.as_slice()) {
+                    guest_path = if rest.is_empty() {
+                        b"/".to_vec()
+                    } else {
+                        rest.to_vec()
+                    };
+                }
+            }
+            out = vec![0_u8; DARWIN_SUN_LEN];
+            let n = guest_path.len().min(DARWIN_SUN_LEN.saturating_sub(2));
+            copy_range(&mut out, 2, guest_path.get(..n).unwrap_or(&[]));
         }
-        let scope = [
-            *buf.get(24).unwrap_or(&0),
-            *buf.get(25).unwrap_or(&0),
-            *buf.get(26).unwrap_or(&0),
-            *buf.get(27).unwrap_or(&0),
-        ];
-        buf.fill(0);
-        put_u8(buf, 0, 28);
-        put_u8(buf, 1, u8::try_from(DARWIN_AF_INET6).unwrap_or(30));
-        put_u8(buf, 2, port[0]);
-        put_u8(buf, 3, port[1]);
-        copy_range(buf, 4, &flow);
-        copy_range(buf, 8, &addr);
-        copy_range(buf, 24, &scope);
+        let total = u8::try_from(out.len()).unwrap_or(106);
+        put_u8(&mut out, 0, total);
+        put_u8(&mut out, 1, u8::try_from(DARWIN_AF_UNIX).unwrap_or(1));
+    }
+    out
+}
+
+/// Write a Darwin sockaddr to the guest and report its full length, like
+/// `accept`/`getsockname` do: the buffer gets at most the guest's length, the
+/// length field gets the length the address needs.
+fn write_sockaddr_out(addr_ptr: u64, len_ptr: u64, host_addr: &[u8]) {
+    let darwin = host_sockaddr_to_darwin(host_addr);
+    let cap = usize::try_from(read_u32_at(len_ptr)).unwrap_or(0);
+    let n = darwin.len().min(cap);
+    if n > 0 && addr_ptr != 0 && registry_check_range(addr_ptr, n, true) {
+        guest_write(addr_ptr, darwin.get(..n).unwrap_or(&[]));
+    }
+    guest_write_u32(len_ptr, u32::try_from(darwin.len()).unwrap_or(0));
+}
+
+fn read_u32_at(ptr: u64) -> u32 {
+    if ptr == 0 || !registry_check_range(ptr, 4, false) {
+        return 0;
+    }
+    u32::from_le_bytes(guest_slice(ptr, 4).try_into().unwrap_or([0; 4]))
+}
+
+/// How a Darwin socket option reads back.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OptKind {
+    /// Plain pass-through value.
+    Value,
+    /// Boolean: Darwin reports the option's own bit (`SO_REUSEADDR` reads 4).
+    Flag(i32),
+    /// Emulated in the runtime (`SO_NOSIGPIPE`).
+    NoSigpipe,
+    /// Not available through `getsockopt` on Darwin (`SO_ACCEPTCONN`).
+    Unsupported,
+    /// `SO_NREAD`: bytes waiting to be read.
+    Nread,
+    /// Darwin `SO_SNDLOWAT` default (the host cannot change it).
+    SndLowat,
+}
+
+/// A Darwin option resolved to the host's level and name.
+struct SockOpt {
+    level: libc::c_int,
+    name: libc::c_int,
+    kind: OptKind,
+}
+
+/// Why a Darwin option could not be mapped.
+enum OptError {
+    /// Unknown protocol level or option for this level: Darwin `EINVAL`.
+    Invalid,
+    /// Unknown option at a known level: Darwin `ENOPROTOOPT`.
+    NoOpt,
+}
+
+// Linux option numbers the `libc` crate only defines when built for Linux; the
+// runtime executes guests on Linux hosts only, so the values are written out.
+const HOST_TCP_CORK: i32 = 3;
+const HOST_TCP_KEEPIDLE: i32 = 4;
+const HOST_IP_OPTIONS: i32 = 4;
+const HOST_IP_RECVOPTS: i32 = 6;
+const HOST_IP_RETOPTS: i32 = 7;
+const HOST_IPV6_ADD_MEMBERSHIP: i32 = 20;
+const HOST_IPV6_DROP_MEMBERSHIP: i32 = 21;
+
+const DARWIN_SO_DEBUG: i32 = 0x0001;
+const DARWIN_SO_ACCEPTCONN: i32 = 0x0002;
+const DARWIN_SO_DONTROUTE: i32 = 0x0010;
+const DARWIN_SO_BROADCAST: i32 = 0x0020;
+const DARWIN_SO_OOBINLINE: i32 = 0x0100;
+const DARWIN_SO_REUSEPORT: i32 = 0x0200;
+const DARWIN_SO_TIMESTAMP: i32 = 0x0400;
+const DARWIN_SO_SNDLOWAT: i32 = 0x1003;
+const DARWIN_SO_RCVLOWAT: i32 = 0x1004;
+const DARWIN_SO_NREAD: i32 = 0x1020;
+const DARWIN_SO_SNDLOWAT_DEFAULT: i32 = 2048;
+
+const DARWIN_TCP_MAXSEG: i32 = 0x02;
+const DARWIN_TCP_NOPUSH: i32 = 0x04;
+const DARWIN_TCP_KEEPALIVE: i32 = 0x10;
+const DARWIN_TCP_KEEPINTVL: i32 = 0x101;
+const DARWIN_TCP_KEEPCNT: i32 = 0x102;
+/// Bit `TCP_NODELAY` reads back as on Darwin.
+const DARWIN_TCP_NODELAY_BIT: i32 = 0x04;
+/// Bit `TCP_NOPUSH` reads back as on Darwin.
+const DARWIN_TCP_NOPUSH_BIT: i32 = 0x1000;
+
+const DARWIN_IP_OPTIONS: i32 = 1;
+const DARWIN_IP_HDRINCL: i32 = 2;
+const DARWIN_IP_TTL: i32 = 4;
+const DARWIN_IP_RECVOPTS: i32 = 5;
+const DARWIN_IP_RETOPTS: i32 = 8;
+const DARWIN_IP_MULTICAST_IF: i32 = 9;
+const DARWIN_IP_MULTICAST_TTL: i32 = 10;
+const DARWIN_IP_MULTICAST_LOOP: i32 = 11;
+const DARWIN_IP_ADD_MEMBERSHIP: i32 = 12;
+const DARWIN_IP_DROP_MEMBERSHIP: i32 = 13;
+const DARWIN_IP_RECVDSTADDR: i32 = 7;
+const DARWIN_IP_RECVTTL: i32 = 24;
+const DARWIN_IP_PKTINFO: i32 = 26;
+
+const DARWIN_IPV6_UNICAST_HOPS: i32 = 4;
+const DARWIN_IPV6_MULTICAST_IF: i32 = 9;
+const DARWIN_IPV6_MULTICAST_HOPS: i32 = 10;
+const DARWIN_IPV6_MULTICAST_LOOP: i32 = 11;
+const DARWIN_IPV6_JOIN_GROUP: i32 = 12;
+const DARWIN_IPV6_LEAVE_GROUP: i32 = 13;
+const DARWIN_IPV6_V6ONLY: i32 = 27;
+const DARWIN_IPV6_RECVTCLASS: i32 = 35;
+const DARWIN_IPV6_RECVPKTINFO: i32 = 61;
+const DARWIN_IPV6_PKTINFO: i32 = 46;
+
+const fn so(name: libc::c_int, kind: OptKind) -> SockOpt {
+    SockOpt {
+        level: libc::SOL_SOCKET,
+        name,
+        kind,
     }
 }
 
-fn map_sockopt(level: i32, optname: i32) -> Option<(libc::c_int, libc::c_int)> {
+const fn at(level: libc::c_int, name: libc::c_int, kind: OptKind) -> SockOpt {
+    SockOpt { level, name, kind }
+}
+
+fn map_sockopt(level: i32, optname: i32) -> Result<SockOpt, OptError> {
+    use OptKind::{Flag, NoSigpipe, Nread, SndLowat, Unsupported, Value};
     if level == DARWIN_SOL_SOCKET {
-        let host_opt = match optname {
-            DARWIN_SO_REUSEADDR => libc::SO_REUSEADDR,
-            DARWIN_SO_KEEPALIVE => libc::SO_KEEPALIVE,
-            DARWIN_SO_LINGER => libc::SO_LINGER,
-            DARWIN_SO_RCVTIMEO => libc::SO_RCVTIMEO,
-            DARWIN_SO_SNDTIMEO => libc::SO_SNDTIMEO,
-            DARWIN_SO_ERROR => libc::SO_ERROR,
-            DARWIN_SO_TYPE => libc::SO_TYPE,
-            DARWIN_SO_RCVBUF => libc::SO_RCVBUF,
-            DARWIN_SO_SNDBUF => libc::SO_SNDBUF,
-            DARWIN_SO_NOSIGPIPE => return None, // Darwin-only soft-ok
-            _ => return Some((libc::SOL_SOCKET, optname)),
-        };
-        return Some((libc::SOL_SOCKET, host_opt));
+        return Ok(match optname {
+            DARWIN_SO_DEBUG => so(libc::SO_DEBUG, Flag(DARWIN_SO_DEBUG)),
+            DARWIN_SO_ACCEPTCONN => so(libc::SO_ACCEPTCONN, Unsupported),
+            DARWIN_SO_REUSEADDR => so(libc::SO_REUSEADDR, Flag(DARWIN_SO_REUSEADDR)),
+            DARWIN_SO_KEEPALIVE => so(libc::SO_KEEPALIVE, Flag(DARWIN_SO_KEEPALIVE)),
+            DARWIN_SO_DONTROUTE => so(libc::SO_DONTROUTE, Flag(DARWIN_SO_DONTROUTE)),
+            DARWIN_SO_BROADCAST => so(libc::SO_BROADCAST, Flag(DARWIN_SO_BROADCAST)),
+            DARWIN_SO_OOBINLINE => so(libc::SO_OOBINLINE, Flag(DARWIN_SO_OOBINLINE)),
+            DARWIN_SO_REUSEPORT => so(libc::SO_REUSEPORT, Flag(DARWIN_SO_REUSEPORT)),
+            DARWIN_SO_TIMESTAMP => so(libc::SO_TIMESTAMP, Flag(DARWIN_SO_TIMESTAMP)),
+            DARWIN_SO_LINGER => so(libc::SO_LINGER, Value),
+            DARWIN_SO_SNDBUF => so(libc::SO_SNDBUF, Value),
+            DARWIN_SO_RCVBUF => so(libc::SO_RCVBUF, Value),
+            DARWIN_SO_SNDLOWAT => so(libc::SO_SNDLOWAT, SndLowat),
+            DARWIN_SO_RCVLOWAT => so(libc::SO_RCVLOWAT, Value),
+            DARWIN_SO_SNDTIMEO => so(libc::SO_SNDTIMEO, Value),
+            DARWIN_SO_RCVTIMEO => so(libc::SO_RCVTIMEO, Value),
+            DARWIN_SO_ERROR => so(libc::SO_ERROR, Value),
+            DARWIN_SO_TYPE => so(libc::SO_TYPE, Value),
+            DARWIN_SO_NREAD => so(0, Nread),
+            DARWIN_SO_NOSIGPIPE => so(0, NoSigpipe),
+            _ => return Err(OptError::NoOpt),
+        });
     }
     if level == DARWIN_IPPROTO_TCP {
-        if optname == DARWIN_TCP_NODELAY {
-            return Some((libc::IPPROTO_TCP, libc::TCP_NODELAY));
-        }
-        return Some((libc::IPPROTO_TCP, optname));
+        return Ok(match optname {
+            DARWIN_TCP_NODELAY => at(
+                libc::IPPROTO_TCP,
+                libc::TCP_NODELAY,
+                Flag(DARWIN_TCP_NODELAY_BIT),
+            ),
+            DARWIN_TCP_MAXSEG => at(libc::IPPROTO_TCP, libc::TCP_MAXSEG, Value),
+            DARWIN_TCP_NOPUSH => at(
+                libc::IPPROTO_TCP,
+                HOST_TCP_CORK,
+                Flag(DARWIN_TCP_NOPUSH_BIT),
+            ),
+            DARWIN_TCP_KEEPALIVE => at(libc::IPPROTO_TCP, HOST_TCP_KEEPIDLE, Value),
+            DARWIN_TCP_KEEPINTVL => at(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, Value),
+            DARWIN_TCP_KEEPCNT => at(libc::IPPROTO_TCP, libc::TCP_KEEPCNT, Value),
+            _ => return Err(OptError::NoOpt),
+        });
     }
     if level == DARWIN_IPPROTO_IP {
-        if optname == DARWIN_IP_TOS {
-            return Some((libc::IPPROTO_IP, libc::IP_TOS));
-        }
-        return Some((libc::IPPROTO_IP, optname));
+        return Ok(match optname {
+            DARWIN_IP_OPTIONS => at(libc::IPPROTO_IP, HOST_IP_OPTIONS, Value),
+            DARWIN_IP_HDRINCL => at(libc::IPPROTO_IP, libc::IP_HDRINCL, Value),
+            DARWIN_IP_TOS => at(libc::IPPROTO_IP, libc::IP_TOS, Value),
+            DARWIN_IP_TTL => at(libc::IPPROTO_IP, libc::IP_TTL, Value),
+            DARWIN_IP_RECVOPTS => at(libc::IPPROTO_IP, HOST_IP_RECVOPTS, Value),
+            DARWIN_IP_RETOPTS => at(libc::IPPROTO_IP, HOST_IP_RETOPTS, Value),
+            DARWIN_IP_MULTICAST_IF => at(libc::IPPROTO_IP, libc::IP_MULTICAST_IF, Value),
+            DARWIN_IP_MULTICAST_TTL => at(libc::IPPROTO_IP, libc::IP_MULTICAST_TTL, Value),
+            DARWIN_IP_MULTICAST_LOOP => at(libc::IPPROTO_IP, libc::IP_MULTICAST_LOOP, Value),
+            DARWIN_IP_ADD_MEMBERSHIP => at(libc::IPPROTO_IP, libc::IP_ADD_MEMBERSHIP, Value),
+            DARWIN_IP_DROP_MEMBERSHIP => at(libc::IPPROTO_IP, libc::IP_DROP_MEMBERSHIP, Value),
+            DARWIN_IP_RECVTTL => at(libc::IPPROTO_IP, libc::IP_RECVTTL, Value),
+            DARWIN_IP_RECVDSTADDR | DARWIN_IP_PKTINFO => {
+                at(libc::IPPROTO_IP, libc::IP_PKTINFO, Value)
+            }
+            _ => return Err(OptError::NoOpt),
+        });
     }
     if level == DARWIN_IPPROTO_IPV6 {
-        if optname == DARWIN_IPV6_TCLASS {
-            #[cfg(target_os = "linux")]
-            {
-                return Some((libc::IPPROTO_IPV6, libc::IPV6_TCLASS));
-            }
-            #[cfg(not(target_os = "linux"))]
-            {
-                return None;
-            }
-        }
-        return Some((libc::IPPROTO_IPV6, optname));
+        return Ok(match optname {
+            DARWIN_IPV6_UNICAST_HOPS => at(libc::IPPROTO_IPV6, libc::IPV6_UNICAST_HOPS, Value),
+            DARWIN_IPV6_MULTICAST_IF => at(libc::IPPROTO_IPV6, libc::IPV6_MULTICAST_IF, Value),
+            DARWIN_IPV6_MULTICAST_HOPS => at(libc::IPPROTO_IPV6, libc::IPV6_MULTICAST_HOPS, Value),
+            DARWIN_IPV6_MULTICAST_LOOP => at(libc::IPPROTO_IPV6, libc::IPV6_MULTICAST_LOOP, Value),
+            DARWIN_IPV6_JOIN_GROUP => at(libc::IPPROTO_IPV6, HOST_IPV6_ADD_MEMBERSHIP, Value),
+            DARWIN_IPV6_LEAVE_GROUP => at(libc::IPPROTO_IPV6, HOST_IPV6_DROP_MEMBERSHIP, Value),
+            DARWIN_IPV6_V6ONLY => at(libc::IPPROTO_IPV6, libc::IPV6_V6ONLY, Value),
+            DARWIN_IPV6_TCLASS => at(libc::IPPROTO_IPV6, libc::IPV6_TCLASS, Value),
+            DARWIN_IPV6_RECVTCLASS => at(libc::IPPROTO_IPV6, libc::IPV6_RECVTCLASS, Value),
+            DARWIN_IPV6_RECVPKTINFO => at(libc::IPPROTO_IPV6, libc::IPV6_RECVPKTINFO, Value),
+            DARWIN_IPV6_PKTINFO => at(libc::IPPROTO_IPV6, libc::IPV6_PKTINFO, Value),
+            _ => return Err(OptError::Invalid),
+        });
     }
-    Some((level, optname))
+    Err(OptError::Invalid)
+}
+
+/// Guest fds (by host fd) with `SO_NOSIGPIPE` set. Cleared whenever a socket is
+/// created, so a reused descriptor number starts clean.
+static NOSIGPIPE: std::sync::Mutex<Vec<std::os::fd::RawFd>> = std::sync::Mutex::new(Vec::new());
+
+fn nosigpipe_lock() -> std::sync::MutexGuard<'static, Vec<std::os::fd::RawFd>> {
+    NOSIGPIPE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn nosigpipe_set(hfd: std::os::fd::RawFd, on: bool) {
+    let mut set = nosigpipe_lock();
+    set.retain(|&fd| fd != hfd);
+    if on {
+        set.push(hfd);
+    }
+}
+
+fn nosigpipe_get(hfd: std::os::fd::RawFd) -> bool {
+    nosigpipe_lock().contains(&hfd)
+}
+
+/// Darwin `MSG_*` bits that matter, and their Linux values.
+const DARWIN_MSG_OOB: i32 = 0x1;
+const DARWIN_MSG_PEEK: i32 = 0x2;
+const DARWIN_MSG_DONTROUTE: i32 = 0x4;
+const DARWIN_MSG_EOR: i32 = 0x8;
+const DARWIN_MSG_TRUNC: i32 = 0x10;
+const DARWIN_MSG_CTRUNC: i32 = 0x20;
+const DARWIN_MSG_WAITALL: i32 = 0x40;
+const DARWIN_MSG_DONTWAIT: i32 = 0x80;
+const DARWIN_MSG_NOSIGNAL: i32 = 0x0008_0000;
+
+/// Darwin `MSG_*` flags → host flags (unknown bits are dropped).
+fn msgflags_to_host(flags: i32) -> i32 {
+    let table = [
+        (DARWIN_MSG_OOB, libc::MSG_OOB),
+        (DARWIN_MSG_PEEK, libc::MSG_PEEK),
+        (DARWIN_MSG_DONTROUTE, libc::MSG_DONTROUTE),
+        (DARWIN_MSG_EOR, libc::MSG_EOR),
+        (DARWIN_MSG_WAITALL, libc::MSG_WAITALL),
+        (DARWIN_MSG_DONTWAIT, libc::MSG_DONTWAIT),
+    ];
+    table
+        .iter()
+        .filter(|(darwin, _)| flags & darwin != 0)
+        .fold(0, |acc, (_, host)| acc | host)
+}
+
+/// Host `msg_flags` returned by `recvmsg` → Darwin bits.
+fn msgflags_to_darwin(flags: i32) -> i32 {
+    let table = [
+        (libc::MSG_OOB, DARWIN_MSG_OOB),
+        (libc::MSG_EOR, DARWIN_MSG_EOR),
+        (libc::MSG_TRUNC, DARWIN_MSG_TRUNC),
+        (libc::MSG_CTRUNC, DARWIN_MSG_CTRUNC),
+    ];
+    table
+        .iter()
+        .filter(|(host, _)| flags & host != 0)
+        .fold(0, |acc, (_, darwin)| acc | darwin)
 }
 
 fn process_close_orphan(gfd: i32, host_fd: std::os::fd::RawFd) {
@@ -367,6 +582,42 @@ pub(crate) fn handle_pipe(args: SyscallArgs) -> SyscallResult {
     SyscallResult::ok(name, 0)
 }
 
+const DARWIN_ENOTCONN: i64 = 57;
+const DARWIN_EMSGSIZE: i64 = 40;
+/// Largest UDP payload over IPv4.
+const MAX_UDP_PAYLOAD: usize = 65_507;
+const DARWIN_EISCONN: i64 = 56;
+const DARWIN_EALREADY: i64 = 37;
+const DARWIN_EDESTADDRREQ: i64 = 39;
+const DARWIN_EPROTONOSUPPORT: i64 = 43;
+const DARWIN_EPROTOTYPE: i64 = 41;
+const DARWIN_ENOPROTOOPT: i64 = 42;
+const DARWIN_EPIPE: i64 = 32;
+const DARWIN_EINTR_NET: i64 = 4;
+const DARWIN_IPPROTO_UDP: i32 = 17;
+
+/// Darwin errno for a host errno (`SyscallResult::err` argument).
+fn derr(name: &'static str, host_errno: i32) -> SyscallResult {
+    SyscallResult::err(name, crate::errno::host_to_darwin(host_errno))
+}
+
+/// Checks `socket`/`socketpair` arguments the way Darwin reports them.
+fn check_socket_args(
+    domain: i32,
+    ty: i32,
+    protocol: i32,
+) -> Result<(libc::c_int, libc::c_int), i64> {
+    let host_af = darwin_af_to_host(domain).ok_or(DARWIN_EAFNOSUPPORT)?;
+    let host_ty = darwin_socktype_to_host(ty).ok_or(DARWIN_EPROTONOSUPPORT)?;
+    let base = ty & 0xff;
+    if (base == DARWIN_SOCK_STREAM && protocol == DARWIN_IPPROTO_UDP)
+        || (base == DARWIN_SOCK_DGRAM && protocol == DARWIN_IPPROTO_TCP)
+    {
+        return Err(DARWIN_EPROTOTYPE);
+    }
+    Ok((host_af, host_ty))
+}
+
 /// `socketpair` — domain, type, protocol, int sv[2] out.
 pub(crate) fn handle_socketpair(args: SyscallArgs) -> SyscallResult {
     let name = "socketpair";
@@ -379,15 +630,16 @@ pub(crate) fn handle_socketpair(args: SyscallArgs) -> SyscallResult {
     if args.x3 == 0 || !registry_check_range(args.x3, 8, true) {
         return SyscallResult::err(name, EFAULT);
     }
-    let Some(host_af) = darwin_af_to_host(domain) else {
-        return SyscallResult::err(name, DARWIN_EAFNOSUPPORT);
+    let (host_af, host_ty) = match check_socket_args(domain, ty, protocol) {
+        Ok(v) => v,
+        Err(e) => return SyscallResult::err(name, e),
     };
-    let Some(host_ty) = darwin_socktype_to_host(ty) else {
-        return SyscallResult::err(name, EINVAL);
+    let (a, b) = match host::socketpair(host_af, host_ty, protocol) {
+        Ok(v) => v,
+        Err(e) => return derr(name, e),
     };
-    let Some((a, b)) = host::socketpair(host_af, host_ty, protocol) else {
-        return SyscallResult::err(name, EPERM);
-    };
+    nosigpipe_set(a, false);
+    nosigpipe_set(b, false);
     let Some(ga) = alloc_guest_fd_inheritable(a) else {
         host::close_fd(a);
         host::close_fd(b);
@@ -415,15 +667,15 @@ pub(crate) fn handle_socket(args: SyscallArgs) -> SyscallResult {
     let ty = reg_as_i32(args.x1);
     let protocol = reg_as_i32(args.x2);
     net_log(&format!("socket domain={domain} ty={ty} proto={protocol}"));
-    let Some(host_af) = darwin_af_to_host(domain) else {
-        return SyscallResult::err(name, DARWIN_EAFNOSUPPORT);
+    let (host_af, host_ty) = match check_socket_args(domain, ty, protocol) {
+        Ok(v) => v,
+        Err(e) => return SyscallResult::err(name, e),
     };
-    let Some(host_ty) = darwin_socktype_to_host(ty) else {
-        return SyscallResult::err(name, EINVAL);
+    let hfd = match host::socket(host_af, host_ty, protocol) {
+        Ok(fd) => fd,
+        Err(e) => return derr(name, e),
     };
-    let Some(hfd) = host::socket(host_af, host_ty, protocol) else {
-        return SyscallResult::err(name, EPERM);
-    };
+    nosigpipe_set(hfd, false);
     if let Some(g) = alloc_guest_fd_inheritable(hfd) {
         // Darwin sockets start blocking. Host fd is O_NONBLOCK; read/write
         // emulate blocking until the guest fcntl's O_NONBLOCK (curl multi).
@@ -439,26 +691,37 @@ pub(crate) fn handle_socket(args: SyscallArgs) -> SyscallResult {
     }
 }
 
-fn with_translated_sockaddr(
-    name: &'static str,
-    ptr: u64,
-    len: usize,
-    f: impl FnOnce(&[u8]) -> Result<(), i32>,
-) -> SyscallResult {
+/// Reads a guest sockaddr and converts it for the host; `Err` is a Darwin errno.
+fn read_guest_sockaddr(ptr: u64, len: usize) -> Result<Vec<u8>, i64> {
     if len == 0 || len > 256 {
-        return SyscallResult::err(name, EINVAL);
+        return Err(EINVAL);
     }
     if ptr == 0 || !registry_check_range(ptr, len, false) {
-        return SyscallResult::err(name, EFAULT);
+        return Err(EFAULT);
     }
     let mut buf = guest_slice(ptr, len).to_vec();
-    if let Err(e) = darwin_sockaddr_to_host(&mut buf) {
-        return SyscallResult::err(name, e);
+    // `sa_len` (byte 0) must cover the address the family needs.
+    let sa_len = usize::from(*buf.first().unwrap_or(&0));
+    let need = match i32::from(*buf.get(1).unwrap_or(&0)) {
+        DARWIN_AF_INET => 16,
+        DARWIN_AF_INET6 => 28,
+        _ => 0,
+    };
+    if need != 0 && (len < need || sa_len < need) {
+        return Err(EINVAL);
     }
-    match f(&buf) {
-        Ok(()) => SyscallResult::ok(name, 0),
-        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
-    }
+    darwin_sockaddr_to_host(&mut buf)?;
+    Ok(buf)
+}
+
+/// Host fds whose non-blocking `connect` returned `EINPROGRESS`: the next
+/// `connect` on them reports `EISCONN` on Darwin, where Linux says 0 once.
+static CONNECTING: std::sync::Mutex<Vec<std::os::fd::RawFd>> = std::sync::Mutex::new(Vec::new());
+
+fn connecting_lock() -> std::sync::MutexGuard<'static, Vec<std::os::fd::RawFd>> {
+    CONNECTING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// `connect`.
@@ -471,18 +734,47 @@ pub(crate) fn handle_connect(args: SyscallArgs) -> SyscallResult {
     let Ok(len) = usize::try_from(args.x2) else {
         return SyscallResult::err(name, EINVAL);
     };
+    if args.x1 == 0 {
+        return SyscallResult::err(name, EINVAL);
+    }
     net_log(&format!("connect hfd={hfd} len={len}"));
     crate::process::set_last_tcp_gfd(reg_as_i32(args.x0));
-    let r = with_translated_sockaddr(name, args.x1, len, |addr| host::connect(hfd, addr));
-    net_log(&format!("connect done err={} ret={:?}", r.error, r.retval));
+    let addr = match read_guest_sockaddr(args.x1, len) {
+        Ok(a) => a,
+        Err(e) => return SyscallResult::err(name, e),
+    };
     let gfd = reg_as_i32(args.x0);
-    if r.error
-        && r.retval == Some(DARWIN_EINPROGRESS.unsigned_abs())
-        && !crate::process::fd_guest_nonblock(gfd)
-    {
-        return complete_blocking_connect(name, hfd);
+    let was_connecting = connecting_lock().contains(&hfd);
+    let res = host::connect(hfd, &addr);
+    if was_connecting {
+        // The earlier non-blocking connect is finished (or failed) by now.
+        connecting_lock().retain(|&fd| fd != hfd);
+        return match res {
+            Ok(()) | Err(libc::EISCONN) => SyscallResult::err(name, DARWIN_EISCONN),
+            Err(libc::EALREADY) => {
+                connecting_lock().push(hfd);
+                SyscallResult::err(name, DARWIN_EALREADY)
+            }
+            Err(e) => derr(name, e),
+        };
     }
-    r
+    match res {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(libc::EINPROGRESS) => {
+            if crate::process::fd_guest_nonblock(gfd) {
+                connecting_lock().push(hfd);
+                SyscallResult::err(name, DARWIN_EINPROGRESS.unsigned_abs().cast_signed())
+            } else {
+                let r = complete_blocking_connect(name, hfd);
+                if !r.error {
+                    // Leave the host socket in the connected state.
+                    let _ = host::connect(hfd, &addr);
+                }
+                r
+            }
+        }
+        Err(e) => derr(name, e),
+    }
 }
 
 /// Host sockets are O_NONBLOCK; a blocking guest `connect` must wait out
@@ -516,7 +808,16 @@ pub(crate) fn handle_bind(args: SyscallArgs) -> SyscallResult {
     let Ok(len) = usize::try_from(args.x2) else {
         return SyscallResult::err(name, EINVAL);
     };
-    with_translated_sockaddr(name, args.x1, len, |addr| host::bind(hfd, addr))
+    if args.x1 == 0 {
+        return SyscallResult::err(name, DARWIN_EDESTADDRREQ);
+    }
+    match read_guest_sockaddr(args.x1, len) {
+        Ok(addr) => match host::bind(hfd, &addr) {
+            Ok(()) => SyscallResult::ok(name, 0),
+            Err(e) => derr(name, e),
+        },
+        Err(e) => SyscallResult::err(name, e),
+    }
 }
 
 /// `listen`.
@@ -532,42 +833,61 @@ pub(crate) fn handle_listen(args: SyscallArgs) -> SyscallResult {
     }
 }
 
+/// Runs a non-blocking host operation, waiting out `EAGAIN` when the guest
+/// descriptor is blocking (and honouring `SO_RCVTIMEO`/`SO_SNDTIMEO`).
+///
+/// Errors are host errno values; `EINTR` means a guest signal handler is due.
+fn blocking<T>(
+    gfd: i32,
+    hfd: std::os::fd::RawFd,
+    write: bool,
+    dontwait: bool,
+    mut op: impl FnMut() -> Result<T, i32>,
+) -> Result<T, i32> {
+    loop {
+        match op() {
+            Err(e)
+                if (e == libc::EAGAIN || e == libc::EWOULDBLOCK)
+                    && !dontwait
+                    && !crate::process::fd_guest_nonblock(gfd) =>
+            {
+                let timeout = host::sock_timeout_ms(hfd, write);
+                match host::poll_fd_wait_intr(hfd, write, timeout) {
+                    None => return Err(libc::EINTR),
+                    Some(false) if timeout >= 0 => return Err(libc::EAGAIN),
+                    Some(_) => {}
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
 /// `accept` — optional sockaddr out in x1, len ptr in x2.
 pub(crate) fn handle_accept(args: SyscallArgs) -> SyscallResult {
     let name = "accept";
     let Some(hfd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
-
-    let result = if args.x1 != 0 && args.x2 != 0 {
-        if !registry_check_range(args.x2, 4, true) {
-            return SyscallResult::err(name, EFAULT);
+    let gfd = reg_as_i32(args.x0);
+    let want_addr = args.x1 != 0 && args.x2 != 0;
+    if want_addr && !registry_check_range(args.x2, 4, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let mut addr_buf = vec![0_u8; 128];
+    let result = blocking(gfd, hfd, false, false, || {
+        if want_addr {
+            host::accept_addr(hfd, &mut addr_buf)
+        } else {
+            host::accept(hfd).map(|fd| (fd, 0))
         }
-        let guest_len =
-            u32::from_le_bytes(guest_slice(args.x2, 4).try_into().unwrap_or([0, 0, 0, 0]));
-        let max = usize::try_from(guest_len).unwrap_or(0).min(128);
-        if max == 0 || !registry_check_range(args.x1, max, true) {
-            return SyscallResult::err(name, EFAULT);
-        }
-        let mut addr_buf = vec![0_u8; max];
-        match host::accept_addr(hfd, &mut addr_buf) {
-            Ok((new_h, n)) => {
-                let n = n.min(addr_buf.len());
-                if let Some(slice) = addr_buf.get_mut(..n) {
-                    host_sockaddr_to_darwin(slice);
-                    guest_write(args.x1, slice);
-                }
-                guest_write_u32(args.x2, u32::try_from(n).unwrap_or(0));
-                Ok(new_h)
-            }
-            Err(e) => Err(e),
-        }
-    } else {
-        host::accept(hfd)
-    };
-
+    });
     match result {
-        Ok(new_h) => {
+        Ok((new_h, n)) => {
+            nosigpipe_set(new_h, false);
+            if want_addr {
+                write_sockaddr_out(args.x1, args.x2, addr_buf.get(..n).unwrap_or(&[]));
+            }
             if let Some(g) = alloc_guest_fd_inheritable(new_h) {
                 crate::process::fd_set_guest_nonblock(g, false);
                 SyscallResult::ok(name, u64::try_from(g).unwrap_or(0))
@@ -576,7 +896,50 @@ pub(crate) fn handle_accept(args: SyscallArgs) -> SyscallResult {
                 SyscallResult::err(name, ENOMEM)
             }
         }
-        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        Err(libc::EINTR) => SyscallResult::err(name, DARWIN_EINTR_NET),
+        Err(e) => derr(name, e),
+    }
+}
+
+/// Darwin `struct timeval` is `{ i64 sec; i32 usec; pad }`, Linux `{ i64; i64 }`.
+fn timeval_to_host(guest: &[u8]) -> [u8; 16] {
+    let mut out = [0_u8; 16];
+    out[..8].copy_from_slice(guest.get(..8).unwrap_or(&[0; 8]));
+    let usec = i64::from(read_i32_le(guest, 8));
+    out[8..].copy_from_slice(&usec.to_ne_bytes());
+    out
+}
+
+fn timeval_to_darwin(host_tv: &[u8]) -> [u8; 16] {
+    let mut out = [0_u8; 16];
+    out[..8].copy_from_slice(host_tv.get(..8).unwrap_or(&[0; 8]));
+    let usec = i64::from_ne_bytes(
+        host_tv
+            .get(8..16)
+            .unwrap_or(&[0; 8])
+            .try_into()
+            .unwrap_or([0; 8]),
+    );
+    out[8..12].copy_from_slice(&i32::try_from(usec).unwrap_or(0).to_ne_bytes());
+    out
+}
+
+/// `IP_HDRINCL` only exists on raw sockets on Darwin.
+fn hdrincl_unsupported(opt: &SockOpt, hfd: std::os::fd::RawFd) -> bool {
+    opt.level == libc::IPPROTO_IP
+        && opt.name == libc::IP_HDRINCL
+        && host::sock_type(hfd) != Some(libc::SOCK_RAW)
+}
+
+fn is_timeout_opt(opt: &SockOpt) -> bool {
+    opt.level == libc::SOL_SOCKET
+        && (opt.name == libc::SO_RCVTIMEO || opt.name == libc::SO_SNDTIMEO)
+}
+
+fn opt_error(e: &OptError) -> i64 {
+    match e {
+        OptError::Invalid => EINVAL,
+        OptError::NoOpt => DARWIN_ENOPROTOOPT,
     }
 }
 
@@ -591,20 +954,46 @@ pub(crate) fn handle_setsockopt(args: SyscallArgs) -> SyscallResult {
     let Ok(optlen) = usize::try_from(args.x4) else {
         return SyscallResult::err(name, EINVAL);
     };
-    match map_sockopt(level, optname) {
-        None => SyscallResult::ok(name, 0),
-        Some((hl, ho)) => {
-            let value: &[u8] = if optlen == 0 || args.x3 == 0 {
-                &[]
+    let opt = match map_sockopt(level, optname) {
+        Ok(o) => o,
+        Err(e) => return SyscallResult::err(name, opt_error(&e)),
+    };
+    if hdrincl_unsupported(&opt, hfd) {
+        return SyscallResult::err(name, DARWIN_ENOPROTOOPT);
+    }
+    if optlen > 0 && args.x3 == 0 {
+        return SyscallResult::err(name, EFAULT);
+    }
+    if optlen > 0 && !registry_check_range(args.x3, optlen, false) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let value: &[u8] = if optlen == 0 {
+        &[]
+    } else {
+        guest_slice(args.x3, optlen)
+    };
+    match opt.kind {
+        OptKind::NoSigpipe => {
+            if value.len() < 4 {
+                return SyscallResult::err(name, EINVAL);
+            }
+            nosigpipe_set(hfd, read_i32_le(value, 0) != 0);
+            SyscallResult::ok(name, 0)
+        }
+        OptKind::Unsupported | OptKind::Nread | OptKind::SndLowat => {
+            SyscallResult::err(name, DARWIN_ENOPROTOOPT)
+        }
+        _ => {
+            let converted;
+            let value = if is_timeout_opt(&opt) && value.len() >= 16 {
+                converted = timeval_to_host(value);
+                &converted[..]
             } else {
-                if !registry_check_range(args.x3, optlen, false) {
-                    return SyscallResult::err(name, EFAULT);
-                }
-                guest_slice(args.x3, optlen)
+                value
             };
-            match host::setsockopt(hfd, hl, ho, value) {
+            match host::setsockopt(hfd, opt.level, opt.name, value) {
                 Ok(()) => SyscallResult::ok(name, 0),
-                Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+                Err(e) => derr(name, e),
             }
         }
     }
@@ -628,36 +1017,77 @@ pub(crate) fn handle_getsockopt(args: SyscallArgs) -> SyscallResult {
     if args.x3 == 0 || !registry_check_range(args.x3, len_us.max(1), true) {
         return SyscallResult::err(name, EFAULT);
     }
-    let Some((hl, ho)) = map_sockopt(level, optname) else {
-        if len_us >= 4 {
-            guest_write_u32(args.x3, 0);
-            guest_write_u32(args.x4, 4);
-        }
-        return SyscallResult::ok(name, 0);
+    let opt = match map_sockopt(level, optname) {
+        Ok(o) => o,
+        Err(e) => return SyscallResult::err(name, opt_error(&e)),
     };
-    let buf = guest_slice_mut(args.x3, len_us);
-    match host::getsockopt(hfd, hl, ho, buf) {
+    if hdrincl_unsupported(&opt, hfd) {
+        return SyscallResult::err(name, DARWIN_ENOPROTOOPT);
+    }
+    // Integer results are written truncated to the caller's length, as Darwin does.
+    let write_int = |v: i32| {
+        let bytes = v.to_ne_bytes();
+        let n = len_us.min(4);
+        guest_write(args.x3, bytes.get(..n).unwrap_or(&[]));
+        guest_write_u32(args.x4, u32::try_from(n).unwrap_or(0));
+        SyscallResult::ok(name, 0)
+    };
+    match opt.kind {
+        OptKind::Unsupported => return SyscallResult::err(name, DARWIN_ENOPROTOOPT),
+        OptKind::NoSigpipe => return write_int(i32::from(nosigpipe_get(hfd))),
+        OptKind::Nread => return write_int(host::sock_nread(hfd)),
+        OptKind::SndLowat => return write_int(DARWIN_SO_SNDLOWAT_DEFAULT),
+        _ => {}
+    }
+    let mut local = [0_u8; 256];
+    let want = len_us.min(local.len());
+    let host_len = if is_timeout_opt(&opt) {
+        want.max(16)
+    } else {
+        want
+    }
+    .min(local.len());
+    let Some(tmp) = local.get_mut(..host_len) else {
+        return SyscallResult::err(name, EINVAL);
+    };
+    match host::getsockopt(hfd, opt.level, opt.name, tmp) {
         Ok(n) => {
-            // Linux `SO_ERROR` is a host errno; guests compare Darwin numbers
-            // (`EINPROGRESS` 36 vs Linux 115).
-            if ho == libc::SO_ERROR
-                && n >= 4
-                && let Some(raw) = buf.get(..4)
-            {
-                let host_e = i32::from_ne_bytes(raw.try_into().unwrap_or([0; 4]));
-                if host_e != 0 {
-                    let dar = i32::try_from(crate::errno::host_to_darwin(host_e)).unwrap_or(host_e);
-                    guest_write(args.x3, &dar.to_ne_bytes());
-                    net_log(&format!("SO_ERROR host={host_e} darwin={dar}"));
+            let n = n.min(host_len);
+            if opt.name == libc::SO_ERROR && opt.level == libc::SOL_SOCKET && n >= 4 {
+                // Linux `SO_ERROR` is a host errno; guests compare Darwin numbers
+                // (`EINPROGRESS` 36 vs Linux 115).
+                let host_e = i32::from_ne_bytes(
+                    tmp.get(..4).unwrap_or(&[0; 4]).try_into().unwrap_or([0; 4]),
+                );
+                let dar = if host_e == 0 {
+                    0
                 } else {
-                    net_log("SO_ERROR 0");
-                }
+                    i32::try_from(crate::errno::host_to_darwin(host_e)).unwrap_or(host_e)
+                };
+                return write_int(dar);
             }
+            if let OptKind::Flag(mask) = opt.kind
+                && n >= 1
+            {
+                let mut full = [0_u8; 4];
+                for (dst, src) in full.iter_mut().zip(tmp.iter().take(n)) {
+                    *dst = *src;
+                }
+                let v = i32::from_ne_bytes(full);
+                return write_int(if v != 0 { mask } else { 0 });
+            }
+            if is_timeout_opt(&opt) && n >= 16 {
+                let darwin = timeval_to_darwin(tmp);
+                guest_write(args.x3, darwin.get(..len_us.min(16)).unwrap_or(&[]));
+                guest_write_u32(args.x4, u32::try_from(len_us.min(16)).unwrap_or(0));
+                return SyscallResult::ok(name, 0);
+            }
+            guest_write(args.x3, tmp.get(..n).unwrap_or(&[]));
             guest_write_u32(args.x4, u32::try_from(n).unwrap_or(0));
             net_log(&format!("getsockopt level={level} opt={optname} n={n}"));
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        Err(e) => derr(name, e),
     }
 }
 
@@ -685,27 +1115,13 @@ fn handle_sockname(
     if args.x1 == 0 || args.x2 == 0 || !registry_check_range(args.x2, 4, true) {
         return SyscallResult::err(name, EFAULT);
     }
-    let alen = u32::from_le_bytes(guest_slice(args.x2, 4).try_into().unwrap_or([0, 0, 0, 0]));
-    let max = usize::try_from(alen).unwrap_or(0).min(128);
-    if max == 0 || !registry_check_range(args.x1, max, true) {
-        return SyscallResult::err(name, EFAULT);
-    }
-    let mut buf = vec![0_u8; max];
+    let mut buf = vec![0_u8; 128];
     match op(hfd, &mut buf) {
         Ok(n) => {
-            let n = n.min(buf.len());
-            let out_len = if let Some(slice) = buf.get_mut(..n) {
-                host_sockaddr_to_darwin(slice);
-                guest_write(args.x1, slice);
-                darwin_socklen(slice, n)
-            } else {
-                n
-            };
-            guest_write_u32(args.x2, u32::try_from(out_len).unwrap_or(0));
-            net_log(&format!("{name} ok n={out_len}"));
+            write_sockaddr_out(args.x1, args.x2, buf.get(..n).unwrap_or(&[]));
             SyscallResult::ok(name, 0)
         }
-        Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+        Err(e) => derr(name, e),
     }
 }
 
@@ -717,6 +1133,22 @@ pub(crate) fn handle_getsockname(args: SyscallArgs) -> SyscallResult {
 /// `getpeername`.
 pub(crate) fn handle_getpeername(args: SyscallArgs) -> SyscallResult {
     handle_sockname("getpeername", args, host::getpeername)
+}
+
+/// Turns a failed host send into the Darwin error, raising `SIGPIPE` the way
+/// Darwin does (the host calls use `MSG_NOSIGNAL` so the decision is ours).
+fn send_error(hfd: std::os::fd::RawFd, darwin_flags: i32, e: i32) -> i64 {
+    if e == libc::EPIPE {
+        let stream = host::sock_type(hfd) == Some(libc::SOCK_STREAM);
+        if stream && !host::sock_connected(hfd) {
+            return DARWIN_ENOTCONN;
+        }
+        if darwin_flags & DARWIN_MSG_NOSIGNAL == 0 && !nosigpipe_get(hfd) {
+            host::raise_sigpipe();
+        }
+        return DARWIN_EPIPE;
+    }
+    crate::errno::host_to_darwin(e)
 }
 
 /// `sendto` (also used for send with addr=null).
@@ -732,6 +1164,7 @@ pub(crate) fn handle_sendto(args: SyscallArgs) -> SyscallResult {
     let Some(hfd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
+    let gfd = reg_as_i32(args.x0);
     let Ok(len) = usize::try_from(args.x2) else {
         return SyscallResult::err(name, EINVAL);
     };
@@ -739,8 +1172,7 @@ pub(crate) fn handle_sendto(args: SyscallArgs) -> SyscallResult {
         return SyscallResult::err(name, EFAULT);
     }
     let flags = reg_as_i32(args.x3);
-    // Strip unknown high bits (Darwin may set MSG_* we do not map).
-    let host_flags = flags & !0x0008_0000;
+    let host_flags = msgflags_to_host(flags) | libc::MSG_NOSIGNAL;
     let buf = if len == 0 {
         &[][..]
     } else {
@@ -749,26 +1181,73 @@ pub(crate) fn handle_sendto(args: SyscallArgs) -> SyscallResult {
     let Ok(alen) = usize::try_from(args.x5) else {
         return SyscallResult::err(name, EINVAL);
     };
-    let result = if args.x4 != 0 && alen > 0 {
-        if !registry_check_range(args.x4, alen, false) {
-            return SyscallResult::err(name, EFAULT);
+    let addr = if args.x4 != 0 && alen > 0 {
+        match read_guest_sockaddr(args.x4, alen) {
+            Ok(a) => Some(a),
+            Err(e) => return SyscallResult::err(name, e),
         }
-        let mut abuf = guest_slice(args.x4, alen).to_vec();
-        if let Err(e) = darwin_sockaddr_to_host(&mut abuf) {
-            return SyscallResult::err(name, e);
-        }
-        host::sendto(hfd, buf, host_flags, Some(abuf.as_slice()))
     } else {
-        host::sendto(hfd, buf, host_flags, None)
+        None
     };
+    if addr.is_some() && host::sock_type(hfd) == Some(libc::SOCK_DGRAM) && host::sock_connected(hfd)
+    {
+        // The size is checked before the destination, as on Darwin.
+        let e = if len > MAX_UDP_PAYLOAD {
+            DARWIN_EMSGSIZE
+        } else {
+            DARWIN_EISCONN
+        };
+        return SyscallResult::err(name, e);
+    }
+    let result = blocking(gfd, hfd, true, flags & DARWIN_MSG_DONTWAIT != 0, || {
+        host::sendto(hfd, buf, host_flags, addr.as_deref())
+    });
     match result {
         Ok(n) => {
             net_log(&format!("sendto -> n={n}"));
             SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
         }
+        Err(libc::EINTR) => SyscallResult::err(name, DARWIN_EINTR_NET),
         Err(e) => {
             net_log(&format!("sendto err={e}"));
-            SyscallResult::err(name, crate::errno::host_to_darwin(e))
+            SyscallResult::err(name, send_error(hfd, flags, e))
+        }
+    }
+}
+
+/// Receives into `buf`; with `MSG_WAITALL` on a blocking stream socket keeps
+/// reading until the buffer is full, the peer closes, or an error stops it.
+fn recv_blocking(
+    gfd: i32,
+    hfd: std::os::fd::RawFd,
+    buf: &mut [u8],
+    darwin_flags: i32,
+    mut addr: Option<&mut [u8]>,
+) -> Result<(usize, usize), i32> {
+    let dontwait = darwin_flags & DARWIN_MSG_DONTWAIT != 0;
+    let waitall = darwin_flags & DARWIN_MSG_WAITALL != 0
+        && !crate::process::fd_guest_nonblock(gfd)
+        && !dontwait
+        && host::sock_type(hfd) == Some(libc::SOCK_STREAM);
+    let host_flags = msgflags_to_host(darwin_flags) & !libc::MSG_WAITALL;
+    let mut got = 0_usize;
+    let mut peer = 0_usize;
+    loop {
+        let rest = buf.get_mut(got..).unwrap_or(&mut []);
+        let r = blocking(gfd, hfd, false, dontwait, || {
+            host::recvfrom(hfd, rest, host_flags, addr.as_deref_mut())
+        });
+        match r {
+            Ok((n, p)) => {
+                got = got.saturating_add(n);
+                peer = p;
+                if !waitall || n == 0 || got >= buf.len() {
+                    return Ok((got, peer));
+                }
+            }
+            Err(e) => {
+                return if got > 0 { Ok((got, peer)) } else { Err(e) };
+            }
         }
     }
 }
@@ -785,6 +1264,7 @@ pub(crate) fn handle_recvfrom(args: SyscallArgs) -> SyscallResult {
     let Some(hfd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
+    let gfd = reg_as_i32(args.x0);
     let Ok(len) = usize::try_from(args.x2) else {
         return SyscallResult::err(name, EINVAL);
     };
@@ -797,42 +1277,34 @@ pub(crate) fn handle_recvfrom(args: SyscallArgs) -> SyscallResult {
     } else {
         guest_slice_mut(args.x1, len)
     };
-
-    if args.x4 != 0 && args.x5 != 0 {
-        if !registry_check_range(args.x5, 4, true) {
-            return SyscallResult::err(name, EFAULT);
-        }
-        let alen = u32::from_le_bytes(guest_slice(args.x5, 4).try_into().unwrap_or([0, 0, 0, 0]));
-        let max = usize::try_from(alen).unwrap_or(0).min(128);
-        if max == 0 || !registry_check_range(args.x4, max, true) {
-            return SyscallResult::err(name, EFAULT);
-        }
-        let mut abuf = vec![0_u8; max];
-        match host::recvfrom(hfd, buf, flags, Some(abuf.as_mut_slice())) {
-            Ok((n, naddr)) => {
-                let naddr = naddr.min(abuf.len());
-                let out_len = if let Some(slice) = abuf.get_mut(..naddr) {
-                    host_sockaddr_to_darwin(slice);
-                    guest_write(args.x4, slice);
-                    darwin_socklen(slice, naddr)
-                } else {
-                    naddr
-                };
-                guest_write_u32(args.x5, u32::try_from(out_len).unwrap_or(0));
-                SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
+    let want_addr = args.x4 != 0 && args.x5 != 0;
+    if want_addr && !registry_check_range(args.x5, 4, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let mut abuf = vec![0_u8; if want_addr { 128 } else { 0 }];
+    let result = recv_blocking(
+        gfd,
+        hfd,
+        buf,
+        flags,
+        if want_addr {
+            Some(abuf.as_mut_slice())
+        } else {
+            None
+        },
+    );
+    match result {
+        Ok((n, peer)) => {
+            if want_addr {
+                write_sockaddr_out(args.x4, args.x5, abuf.get(..peer).unwrap_or(&[]));
             }
-            Err(e) => SyscallResult::err(name, crate::errno::host_to_darwin(e)),
+            net_log(&format!("recvfrom -> n={n}"));
+            SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
         }
-    } else {
-        match host::recvfrom(hfd, buf, flags, None) {
-            Ok((n, _)) => {
-                net_log(&format!("recvfrom -> n={n}"));
-                SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
-            }
-            Err(e) => {
-                net_log(&format!("recvfrom err={e}"));
-                SyscallResult::err(name, crate::errno::host_to_darwin(e))
-            }
+        Err(libc::EINTR) => SyscallResult::err(name, DARWIN_EINTR_NET),
+        Err(e) => {
+            net_log(&format!("recvfrom err={e}"));
+            derr(name, e)
         }
     }
 }
@@ -843,7 +1315,15 @@ const MSG_NAME_OFF: usize = 0;
 const MSG_NAMELEN_OFF: usize = 8;
 const MSG_IOV_OFF: usize = 16;
 const MSG_IOVLEN_OFF: usize = 24;
-// control / flags reserved for later ancillary support
+const MSG_CONTROL_OFF: usize = 32;
+const MSG_CONTROLLEN_OFF: usize = 40;
+const MSG_FLAGS_OFF: usize = 44;
+
+/// Darwin `cmsghdr` is `{ u32 len; i32 level; i32 type }` and data follows at 12.
+const DARWIN_CMSG_HDR: usize = 12;
+const DARWIN_SCM_RIGHTS: i32 = 1;
+/// Linux `cmsghdr` is `{ u64 len; i32 level; i32 type }`.
+const HOST_CMSG_HDR: usize = 16;
 
 fn read_u32_le(buf: &[u8], off: usize) -> u32 {
     let b = buf.get(off..off.saturating_add(4)).unwrap_or(&[0; 4]);
@@ -858,6 +1338,14 @@ fn read_u64_le(buf: &[u8], off: usize) -> u64 {
 fn read_i32_le(buf: &[u8], off: usize) -> i32 {
     let b = buf.get(off..off.saturating_add(4)).unwrap_or(&[0; 4]);
     i32::from_le_bytes(b.try_into().unwrap_or([0; 4]))
+}
+
+fn align4(n: usize) -> usize {
+    n.saturating_add(3) & !3
+}
+
+fn align8(n: usize) -> usize {
+    n.saturating_add(7) & !7
 }
 
 /// Gather guest iovec into a host buffer (cap 256 KiB for HTTP/3 datagrams).
@@ -936,13 +1424,103 @@ fn scatter_iov(iov_ptr: u64, iovlen: i32, data: &[u8]) -> Result<usize, i64> {
     Ok(copied)
 }
 
-/// `sendmsg` — gather iov, optional name → host `sendto` (ancillary ignored).
+/// Darwin ancillary data → Linux. Only `SCM_RIGHTS` is carried over (the guest
+/// descriptors become host descriptors); other message types are dropped.
+fn control_to_host(ctrl: &[u8]) -> Result<Vec<u8>, i64> {
+    let mut out = Vec::new();
+    let mut pos = 0_usize;
+    while pos.saturating_add(DARWIN_CMSG_HDR) <= ctrl.len() {
+        let len = usize::try_from(read_u32_le(ctrl, pos)).unwrap_or(0);
+        if len < DARWIN_CMSG_HDR || pos.saturating_add(len) > ctrl.len() {
+            return Err(EINVAL);
+        }
+        let level = read_i32_le(ctrl, pos.saturating_add(4));
+        let ty = read_i32_le(ctrl, pos.saturating_add(8));
+        if level == DARWIN_SOL_SOCKET && ty == DARWIN_SCM_RIGHTS {
+            let data = ctrl
+                .get(pos.saturating_add(DARWIN_CMSG_HDR)..pos.saturating_add(len))
+                .unwrap_or(&[]);
+            let mut fds = Vec::new();
+            for chunk in data.as_chunks::<4>().0 {
+                let gfd = u64::from(u32::from_le_bytes(*chunk));
+                fds.push(guest_to_host_fd(gfd).ok_or(EBADF)?);
+            }
+            let body = fds.len().saturating_mul(4);
+            let total = HOST_CMSG_HDR.saturating_add(body);
+            out.extend_from_slice(&u64::try_from(total).unwrap_or(0).to_ne_bytes());
+            out.extend_from_slice(&libc::SOL_SOCKET.to_ne_bytes());
+            out.extend_from_slice(&libc::SCM_RIGHTS.to_ne_bytes());
+            for fd in &fds {
+                out.extend_from_slice(&fd.to_ne_bytes());
+            }
+            out.resize(align8(out.len()), 0);
+        }
+        pos = pos.saturating_add(align4(len));
+    }
+    Ok(out)
+}
+
+/// Linux ancillary data received → Darwin buffer of at most `cap` bytes.
+///
+/// Returns the Darwin bytes and whether anything had to be dropped. Received
+/// descriptors become guest descriptors.
+fn control_to_darwin(host_ctrl: &[u8], cap: usize) -> (Vec<u8>, bool) {
+    let mut out: Vec<u8> = Vec::new();
+    let mut truncated = false;
+    let mut pos = 0_usize;
+    while pos.saturating_add(HOST_CMSG_HDR) <= host_ctrl.len() {
+        let len = usize::try_from(read_u64_le(host_ctrl, pos)).unwrap_or(0);
+        if len < HOST_CMSG_HDR || pos.saturating_add(len) > host_ctrl.len() {
+            break;
+        }
+        let level = read_i32_le(host_ctrl, pos.saturating_add(8));
+        let ty = read_i32_le(host_ctrl, pos.saturating_add(12));
+        if level == libc::SOL_SOCKET && ty == libc::SCM_RIGHTS {
+            let data = host_ctrl
+                .get(pos.saturating_add(HOST_CMSG_HDR)..pos.saturating_add(len))
+                .unwrap_or(&[]);
+            let fds: Vec<i32> = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|c| i32::from_ne_bytes(*c))
+                .collect();
+            let total = DARWIN_CMSG_HDR.saturating_add(fds.len().saturating_mul(4));
+            if out.len().saturating_add(total) > cap {
+                truncated = true;
+                for fd in fds {
+                    host::close_fd(fd);
+                }
+            } else {
+                out.extend_from_slice(&u32::try_from(total).unwrap_or(0).to_le_bytes());
+                out.extend_from_slice(&DARWIN_SOL_SOCKET.to_le_bytes());
+                out.extend_from_slice(&DARWIN_SCM_RIGHTS.to_le_bytes());
+                for fd in fds {
+                    nosigpipe_set(fd, false);
+                    let g = alloc_guest_fd_inheritable(fd).unwrap_or(-1);
+                    if g >= 0 {
+                        crate::process::fd_set_guest_nonblock(g, false);
+                    } else {
+                        host::close_fd(fd);
+                    }
+                    out.extend_from_slice(&g.to_le_bytes());
+                }
+                out.resize(align4(out.len()), 0);
+            }
+        }
+        pos = pos.saturating_add(align8(len));
+    }
+    (out, truncated)
+}
+
+/// `sendmsg` — gather iov, optional name and ancillary data → host `sendmsg`.
 pub(crate) fn handle_sendmsg(args: SyscallArgs) -> SyscallResult {
     let name = "sendmsg";
     net_log(&format!("sendmsg gfd={}", reg_as_i32(args.x0)));
     let Some(hfd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
+    let gfd = reg_as_i32(args.x0);
     if args.x1 == 0 || !registry_check_range(args.x1, MSGHDR_SIZE, false) {
         return SyscallResult::err(name, EFAULT);
     }
@@ -951,55 +1529,72 @@ pub(crate) fn handle_sendmsg(args: SyscallArgs) -> SyscallResult {
     let msg_namelen = read_u32_le(hdr, MSG_NAMELEN_OFF);
     let msg_iov = read_u64_le(hdr, MSG_IOV_OFF);
     let msg_iovlen = read_i32_le(hdr, MSG_IOVLEN_OFF);
-    let flags = reg_as_i32(args.x2) & !0x0008_0000;
+    let msg_control = read_u64_le(hdr, MSG_CONTROL_OFF);
+    let msg_controllen = usize::try_from(read_u32_le(hdr, MSG_CONTROLLEN_OFF)).unwrap_or(0);
+    let flags = reg_as_i32(args.x2);
+    let host_flags = msgflags_to_host(flags) | libc::MSG_NOSIGNAL;
 
     let body = match gather_iov(msg_iov, msg_iovlen) {
         Ok(b) => b,
         Err(e) => return SyscallResult::err(name, e),
     };
-
-    let result = if msg_name != 0 && msg_namelen > 0 {
+    let control = if msg_control != 0 && msg_controllen > 0 {
+        if !registry_check_range(msg_control, msg_controllen, false) {
+            return SyscallResult::err(name, EFAULT);
+        }
+        match control_to_host(guest_slice(msg_control, msg_controllen)) {
+            Ok(c) => c,
+            Err(e) => return SyscallResult::err(name, e),
+        }
+    } else {
+        Vec::new()
+    };
+    let addr = if msg_name != 0 && msg_namelen > 0 {
         let Ok(alen) = usize::try_from(msg_namelen) else {
             return SyscallResult::err(name, EINVAL);
         };
-        if !registry_check_range(msg_name, alen, false) {
-            return SyscallResult::err(name, EFAULT);
+        match read_guest_sockaddr(msg_name, alen) {
+            Ok(a) => Some(a),
+            Err(e) => return SyscallResult::err(name, e),
         }
-        let mut abuf = guest_slice(msg_name, alen).to_vec();
-        if let Err(e) = darwin_sockaddr_to_host(&mut abuf) {
-            return SyscallResult::err(name, e);
-        }
-        host::sendto(hfd, &body, flags, Some(abuf.as_slice()))
     } else {
-        host::sendto(hfd, &body, flags, None)
+        None
     };
+    let result = blocking(gfd, hfd, true, flags & DARWIN_MSG_DONTWAIT != 0, || {
+        host::sendmsg_bytes(hfd, addr.as_deref(), &body, &control, host_flags)
+    });
     match result {
         Ok(n) => {
             net_log(&format!("sendmsg -> n={n}"));
             SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
         }
+        Err(libc::EINTR) => SyscallResult::err(name, DARWIN_EINTR_NET),
         Err(e) => {
             net_log(&format!("sendmsg err={e}"));
-            SyscallResult::err(name, crate::errno::host_to_darwin(e))
+            SyscallResult::err(name, send_error(hfd, flags, e))
         }
     }
 }
 
-/// `recvmsg` — host `recvfrom` into gather buffer, scatter to iov, optional name.
+/// `recvmsg` — host `recvmsg` into one buffer, scattered to the iov; name and
+/// ancillary data are translated back.
 pub(crate) fn handle_recvmsg(args: SyscallArgs) -> SyscallResult {
     let name = "recvmsg";
     net_log(&format!("recvmsg gfd={}", reg_as_i32(args.x0)));
     let Some(hfd) = guest_to_host_fd(args.x0) else {
         return SyscallResult::err(name, EBADF);
     };
+    let gfd = reg_as_i32(args.x0);
     if args.x1 == 0 || !registry_check_range(args.x1, MSGHDR_SIZE, true) {
         return SyscallResult::err(name, EFAULT);
     }
     let hdr = guest_slice(args.x1, MSGHDR_SIZE);
     let msg_name = read_u64_le(hdr, MSG_NAME_OFF);
-    let msg_namelen = read_u32_le(hdr, MSG_NAMELEN_OFF);
+    let msg_namelen = usize::try_from(read_u32_le(hdr, MSG_NAMELEN_OFF)).unwrap_or(0);
     let msg_iov = read_u64_le(hdr, MSG_IOV_OFF);
     let msg_iovlen = read_i32_le(hdr, MSG_IOVLEN_OFF);
+    let msg_control = read_u64_le(hdr, MSG_CONTROL_OFF);
+    let msg_controllen = usize::try_from(read_u32_le(hdr, MSG_CONTROLLEN_OFF)).unwrap_or(0);
     let flags = reg_as_i32(args.x2);
 
     // Total capacity from iov (cap 256 KiB).
@@ -1015,54 +1610,83 @@ pub(crate) fn handle_recvmsg(args: SyscallArgs) -> SyscallResult {
             }
         }
     }
-    cap = cap.clamp(1, 256 * 1024);
+    cap = cap.min(256 * 1024);
     let mut buf = vec![0_u8; cap];
-    let namelen_addr = args
-        .x1
-        .saturating_add(u64::try_from(MSG_NAMELEN_OFF).unwrap_or(0));
-
-    let result = if msg_name != 0 && msg_namelen > 0 {
-        let Ok(alen) = usize::try_from(msg_namelen) else {
-            return SyscallResult::err(name, EINVAL);
-        };
-        if !registry_check_range(msg_name, alen, true) {
-            return SyscallResult::err(name, EFAULT);
+    let want_name = msg_name != 0 && msg_namelen > 0;
+    if want_name && !registry_check_range(msg_name, msg_namelen, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let want_control = msg_control != 0 && msg_controllen > 0;
+    if want_control && !registry_check_range(msg_control, msg_controllen, true) {
+        return SyscallResult::err(name, EFAULT);
+    }
+    let mut name_buf = vec![0_u8; if want_name { 128 } else { 0 }];
+    let mut ctrl_buf = vec![
+        0_u8;
+        if want_control {
+            msg_controllen.saturating_mul(2).max(64)
+        } else {
+            0
         }
-        let mut abuf = vec![0_u8; alen.min(128)];
-        match host::recvfrom(hfd, &mut buf, flags, Some(abuf.as_mut_slice())) {
-            Ok((n, naddr)) => {
-                let naddr = naddr.min(abuf.len()).min(alen);
-                if let Some(slice) = abuf.get_mut(..naddr) {
-                    host_sockaddr_to_darwin(slice);
-                    guest_write(msg_name, slice);
-                }
-                // Update msg_namelen in guest msghdr.
-                guest_write_u32(namelen_addr, u32::try_from(naddr).unwrap_or(0));
-                Ok(n)
-            }
-            Err(e) => Err(e),
-        }
-    } else {
-        host::recvfrom(hfd, &mut buf, flags, None).map(|(n, _)| n)
-    };
-
+    ];
+    let host_flags = msgflags_to_host(flags);
+    let result = blocking(gfd, hfd, false, flags & DARWIN_MSG_DONTWAIT != 0, || {
+        host::recvmsg_bytes(hfd, &mut buf, &mut name_buf, &mut ctrl_buf, host_flags)
+    });
     match result {
-        Ok(n) => {
-            let data = buf.get(..n).unwrap_or(&[]);
-            match scatter_iov(msg_iov, msg_iovlen, data) {
-                Ok(_) => {
-                    net_log(&format!("recvmsg -> n={n}"));
-                    SyscallResult::ok(name, u64::try_from(n).unwrap_or(0))
-                }
-                Err(e) => SyscallResult::err(name, e),
+        Ok(got) => {
+            let data = buf.get(..got.len.min(buf.len())).unwrap_or(&[]);
+            if let Err(e) = scatter_iov(msg_iov, msg_iovlen, data) {
+                return SyscallResult::err(name, e);
             }
+            let namelen_addr = args
+                .x1
+                .saturating_add(u64::try_from(MSG_NAMELEN_OFF).unwrap_or(0));
+            if want_name {
+                if got.name_len == 0 {
+                    guest_write_u32(namelen_addr, 0);
+                } else {
+                    write_sockaddr_out(
+                        msg_name,
+                        namelen_addr,
+                        name_buf.get(..got.name_len).unwrap_or(&[]),
+                    );
+                }
+            }
+            let mut out_flags = msgflags_to_darwin(got.flags);
+            if want_control {
+                let (darwin_ctrl, dropped) = control_to_darwin(
+                    ctrl_buf.get(..got.control_len).unwrap_or(&[]),
+                    msg_controllen,
+                );
+                guest_write(msg_control, &darwin_ctrl);
+                guest_write_u32(
+                    args.x1
+                        .saturating_add(u64::try_from(MSG_CONTROLLEN_OFF).unwrap_or(0)),
+                    u32::try_from(darwin_ctrl.len()).unwrap_or(0),
+                );
+                if dropped {
+                    out_flags |= DARWIN_MSG_CTRUNC;
+                }
+            }
+            guest_write_u32(
+                args.x1
+                    .saturating_add(u64::try_from(MSG_FLAGS_OFF).unwrap_or(0)),
+                out_flags.cast_unsigned(),
+            );
+            net_log(&format!("recvmsg -> n={}", got.len));
+            SyscallResult::ok(name, u64::try_from(got.len).unwrap_or(0))
         }
+        Err(libc::EINTR) => SyscallResult::err(name, DARWIN_EINTR_NET),
         Err(e) => {
             net_log(&format!("recvmsg err={e}"));
-            SyscallResult::err(name, crate::errno::host_to_darwin(e))
+            derr(name, e)
         }
     }
 }
+
+/// Linux `POLLRDHUP` (peer closed its end).
+const HOST_POLLRDHUP: i16 = 0x2000;
 
 /// Darwin `struct pollfd` matches Linux: `{ int fd; short events; short revents; }`.
 /// Largest `nfds` Darwin `poll` accepts.
@@ -1123,7 +1747,13 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
         guest_fds.push(gfd);
         host_fds.push(libc::pollfd {
             fd: host_fd,
-            events,
+            // Darwin reports `POLLHUP` once the peer has closed; Linux only says so
+            // through `POLLRDHUP`, so ask for it whenever the caller asks for anything.
+            events: if host_fd >= 0 {
+                events | HOST_POLLRDHUP
+            } else {
+                events
+            },
             revents: 0,
         });
     }
@@ -1133,9 +1763,15 @@ pub(crate) fn handle_poll(args: SyscallArgs) -> SyscallResult {
                 if invalid.get(i).copied().unwrap_or(false) {
                     h.revents = libc::POLLNVAL;
                     n = n.saturating_add(1);
-                } else if h.revents & libc::POLLHUP != 0 && h.events & libc::POLLIN != 0 {
-                    // Darwin reports a hung-up reader as readable too.
-                    h.revents |= libc::POLLIN;
+                } else {
+                    if h.revents & HOST_POLLRDHUP != 0 {
+                        h.revents |= libc::POLLHUP;
+                    }
+                    h.revents &= !HOST_POLLRDHUP;
+                    if h.revents & libc::POLLHUP != 0 && h.events & libc::POLLIN != 0 {
+                        // Darwin reports a hung-up reader as readable too.
+                        h.revents |= libc::POLLIN;
+                    }
                 }
                 let off = i.saturating_mul(8).saturating_add(6);
                 let rev = h.revents.to_le_bytes();

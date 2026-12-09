@@ -643,6 +643,19 @@ pub fn poll_fd_writable_intr(fd: RawFd) -> Option<bool> {
 }
 
 fn poll_fd_intr(fd: RawFd, events: libc::c_short) -> Option<bool> {
+    poll_fd_intr_timeout(fd, events, -1)
+}
+
+/// Wait for a socket to become readable or writable for at most `timeout_ms`
+/// (`-1` = forever). `None` means a guest signal handler is due (report `EINTR`);
+/// `Some(false)` means the wait timed out.
+#[must_use]
+pub fn poll_fd_wait_intr(fd: RawFd, write: bool, timeout_ms: i32) -> Option<bool> {
+    let events = if write { libc::POLLOUT } else { libc::POLLIN };
+    poll_fd_intr_timeout(fd, events, timeout_ms)
+}
+
+fn poll_fd_intr_timeout(fd: RawFd, events: libc::c_short, timeout_ms: i32) -> Option<bool> {
     let mut pfd = libc::pollfd {
         fd,
         events,
@@ -650,7 +663,7 @@ fn poll_fd_intr(fd: RawFd, events: libc::c_short) -> Option<bool> {
     };
     loop {
         // SAFETY: single pollfd on the stack; fd is a live host descriptor.
-        let rc = unsafe { libc::poll(&raw mut pfd, 1, -1) };
+        let rc = unsafe { libc::poll(&raw mut pfd, 1, timeout_ms) };
         if rc < 0 {
             let err = io::Error::last_os_error().raw_os_error().unwrap_or(0);
             if err == libc::EINTR {
@@ -734,26 +747,25 @@ pub fn fd_is_fifo(fd: RawFd) -> bool {
     }
 }
 
-/// `socket(domain, type, protocol)` — host libc. Returns host fd or `None`.
+/// `socket(domain, type, protocol)` — host libc. Returns the host fd or the host errno.
 ///
 /// Sockets are forced `O_NONBLOCK`. Curl/c-ares (and the multi interface)
 /// expect non-blocking I/O; a blocking `recv` on a keep-alive TCP socket after
 /// the response body is complete hangs the guest forever (clean-exit G3).
-#[must_use]
-pub fn socket(domain: libc::c_int, ty: libc::c_int, protocol: libc::c_int) -> Option<RawFd> {
+pub fn socket(domain: libc::c_int, ty: libc::c_int, protocol: libc::c_int) -> Result<RawFd, i32> {
     // SAFETY: standard socket(2). Strip Darwin-only type flags if any sneak in;
     // Linux SOCK_NONBLOCK/CLOEXEC bits differ and are applied via fcntl below.
     let ty_plain = ty & 0xf;
     let rc = unsafe { libc::socket(domain, ty_plain, protocol) };
     if rc < 0 {
-        return None;
+        return Err(last_errno());
     }
     set_nonblock(rc);
     // SAFETY: freshly created socket.
     unsafe {
         let _ = libc::fcntl(rc, libc::F_SETFD, libc::FD_CLOEXEC);
     }
-    Some(rc)
+    Ok(rc)
 }
 
 /// `socketpair(domain, type, protocol, sv[2])`.
@@ -761,13 +773,13 @@ pub fn socketpair(
     domain: libc::c_int,
     ty: libc::c_int,
     protocol: libc::c_int,
-) -> Option<(RawFd, RawFd)> {
+) -> Result<(RawFd, RawFd), i32> {
     let mut sv = [0_i32; 2];
     let ty_plain = ty & 0xf;
     // SAFETY: stack pair for the kernel to fill.
     let rc = unsafe { libc::socketpair(domain, ty_plain, protocol, sv.as_mut_ptr()) };
     if rc != 0 {
-        return None;
+        return Err(last_errno());
     }
     set_nonblock(sv[0]);
     set_nonblock(sv[1]);
@@ -776,7 +788,7 @@ pub fn socketpair(
         let _ = libc::fcntl(sv[0], libc::F_SETFD, libc::FD_CLOEXEC);
         let _ = libc::fcntl(sv[1], libc::F_SETFD, libc::FD_CLOEXEC);
     }
-    Some((sv[0], sv[1]))
+    Ok((sv[0], sv[1]))
 }
 
 /// `connect(fd, sockaddr_bytes)`.
@@ -972,6 +984,166 @@ pub fn getpeername(fd: RawFd, addr_out: &mut [u8]) -> Result<usize, i32> {
         Ok(usize::try_from(alen).unwrap_or(0).min(addr_out.len()))
     } else {
         Err(last_errno())
+    }
+}
+
+/// What `recvmsg` returned besides the data.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RecvMsg {
+    pub len: usize,
+    pub name_len: usize,
+    pub control_len: usize,
+    pub flags: i32,
+}
+
+/// `sendmsg` with one data buffer, an optional name and raw (host-format) ancillary data.
+#[allow(clippy::useless_conversion)] // msghdr field widths differ between host libcs
+pub fn sendmsg_bytes(
+    fd: RawFd,
+    name: Option<&[u8]>,
+    data: &[u8],
+    control: &[u8],
+    flags: libc::c_int,
+) -> Result<usize, i32> {
+    let mut iov = libc::iovec {
+        iov_base: data.as_ptr().cast_mut().cast(),
+        iov_len: data.len(),
+    };
+    // SAFETY: zero is a valid msghdr; the fields below are filled before use.
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    if let Some(n) = name {
+        msg.msg_name = n.as_ptr().cast_mut().cast();
+        msg.msg_namelen = socklen_of(n.len()).ok_or(libc::EINVAL)?;
+    }
+    msg.msg_iov = &raw mut iov;
+    msg.msg_iovlen = 1;
+    if !control.is_empty() {
+        msg.msg_control = control.as_ptr().cast_mut().cast();
+        msg.msg_controllen = control.len().try_into().unwrap_or_default();
+    }
+    // SAFETY: `msg` points at buffers that outlive the call.
+    let n = unsafe { libc::sendmsg(fd, &raw const msg, flags) };
+    if n < 0 {
+        Err(last_errno())
+    } else {
+        usize::try_from(n).map_err(|_| libc::EIO)
+    }
+}
+
+/// `recvmsg` into one data buffer, an optional name buffer and a control buffer.
+#[allow(clippy::useless_conversion)] // msghdr field widths differ between host libcs
+pub fn recvmsg_bytes(
+    fd: RawFd,
+    data: &mut [u8],
+    name: &mut [u8],
+    control: &mut [u8],
+    flags: libc::c_int,
+) -> Result<RecvMsg, i32> {
+    let mut iov = libc::iovec {
+        iov_base: data.as_mut_ptr().cast(),
+        iov_len: data.len(),
+    };
+    // SAFETY: zero is a valid msghdr; the fields below are filled before use.
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    if !name.is_empty() {
+        msg.msg_name = name.as_mut_ptr().cast();
+        msg.msg_namelen = socklen_of(name.len()).unwrap_or(0);
+    }
+    msg.msg_iov = &raw mut iov;
+    msg.msg_iovlen = 1;
+    if !control.is_empty() {
+        msg.msg_control = control.as_mut_ptr().cast();
+        msg.msg_controllen = control.len().try_into().unwrap_or_default();
+    }
+    // SAFETY: `msg` points at buffers that outlive the call.
+    let n = unsafe { libc::recvmsg(fd, &raw mut msg, flags) };
+    if n < 0 {
+        return Err(last_errno());
+    }
+    Ok(RecvMsg {
+        len: usize::try_from(n).map_err(|_| libc::EIO)?,
+        name_len: usize::try_from(msg.msg_namelen)
+            .unwrap_or(0)
+            .min(name.len()),
+        control_len: usize::try_from(msg.msg_controllen)
+            .unwrap_or(0)
+            .min(control.len()),
+        flags: msg.msg_flags,
+    })
+}
+
+/// Socket timeout (`SO_RCVTIMEO` / `SO_SNDTIMEO`) in milliseconds; `-1` when unset.
+#[must_use]
+#[allow(clippy::useless_conversion)] // timeval field widths differ between host libcs
+pub fn sock_timeout_ms(fd: RawFd, write: bool) -> i32 {
+    let opt = if write {
+        libc::SO_SNDTIMEO
+    } else {
+        libc::SO_RCVTIMEO
+    };
+    let mut tv = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 0,
+    };
+    let mut len = socklen_of(std::mem::size_of::<libc::timeval>()).unwrap_or(0);
+    // SAFETY: `tv` is a writable timeval of `len` bytes.
+    let rc = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            opt,
+            (&raw mut tv).cast(),
+            ptr::addr_of_mut!(len),
+        )
+    };
+    if rc != 0 || (tv.tv_sec == 0 && tv.tv_usec == 0) {
+        return -1;
+    }
+    let ms = i64::from(tv.tv_sec)
+        .saturating_mul(1000)
+        .saturating_add(i64::from(tv.tv_usec).checked_div(1000).unwrap_or(0));
+    i32::try_from(ms.max(1)).unwrap_or(i32::MAX)
+}
+
+/// Host `SO_TYPE` of a socket (`None` if `fd` is not a socket).
+#[must_use]
+pub fn sock_type(fd: RawFd) -> Option<i32> {
+    let mut v: libc::c_int = 0;
+    let mut len = socklen_of(std::mem::size_of::<libc::c_int>()).unwrap_or(0);
+    // SAFETY: `v` is a writable int.
+    let rc = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_TYPE,
+            (&raw mut v).cast(),
+            ptr::addr_of_mut!(len),
+        )
+    };
+    (rc == 0).then_some(v)
+}
+
+/// True when the socket has a peer (`getpeername` succeeds).
+#[must_use]
+pub fn sock_connected(fd: RawFd) -> bool {
+    let mut buf = [0_u8; 128];
+    getpeername(fd, &mut buf).is_ok()
+}
+
+/// Number of bytes waiting in the receive queue (`FIONREAD`).
+#[must_use]
+pub fn sock_nread(fd: RawFd) -> i32 {
+    let mut n: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int.
+    let rc = unsafe { libc::ioctl(fd, libc::FIONREAD, &raw mut n) };
+    if rc == 0 { n } else { 0 }
+}
+
+/// Deliver `SIGPIPE` to the calling thread (a send on a closed pipe or socket).
+pub fn raise_sigpipe() {
+    // SAFETY: raising a standard signal on the current thread.
+    unsafe {
+        libc::raise(libc::SIGPIPE);
     }
 }
 

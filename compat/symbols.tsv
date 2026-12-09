@@ -165,7 +165,7 @@ __ZNSt3__119__shared_weak_count16__release_sharedEv	unreviewed
 __ZNSt3__119__shared_weak_count4lockEv	unreviewed		
 __ZNSt3__119__shared_weak_countD1Ev	unreviewed		
 __ZNSt3__119__shared_weak_countD2Ev	unreviewed		
-__ZNSt3__120__get_collation_nameEPKc	real	oracle:collname	
+__ZNSt3__120__get_collation_nameEPKc	real	oracle:collname	oracle:collname
 __ZNSt3__122__libcpp_verbose_abortEPKcz	unreviewed		
 __ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE	unreviewed		
 __ZNSt3__14__fs10filesystem16__create_symlinkERKNS1_4pathES4_PNS_10error_codeE	unreviewed		
@@ -320,7 +320,7 @@ __simple_vsprintf	unreviewed
 __tlv_atexit	real	_tlv_atexit; oracle:tlv. Per-thread LIFO list in the guest TLS block; runs at thread return, pthread_exit and, for the main thread, at exit() before atexit handlers; nested registrations run; _exit skips	oracle:tlv
 __tlv_bootstrap	unreviewed		
 _abort	real	man:abort(3); oracle:signals, oracle:sigmisc. Unblocks SIGABRT, lets a handler run, then resets to the default action and dies by SIGABRT (also when blocked or ignored)	oracle:sigmisc
-_accept	unreviewed		
+_accept	real	oracle:sockets. blocks while the descriptor is blocking	oracle:sockets
 _access	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _acl_free	soft-stub	no ACLs: NULL with ENOENT	
 _acl_get_fd_np	soft-stub	no ACLs: NULL with ENOENT	
@@ -349,7 +349,7 @@ _basename	real	oracle:paths	oracle:paths
 _basename_r	real	oracle:paths	oracle:paths
 _bcmp	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
 _bcopy	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_bind	unreviewed		
+_bind	real	oracle:sockets	oracle:sockets
 _bsd_signal	real	same as signal; oracle:sigmisc	oracle:sigmisc
 _bsearch	real	oracle:paths	oracle:paths
 _btowc	unreviewed		
@@ -388,7 +388,7 @@ _compress	unreviewed
 _compress2	unreviewed		
 _compressBound	unreviewed		
 _confstr	real	oracle:procid. _CS_PATH, empty names, user temp/cache dirs under /var/folders, truncation as on macOS	oracle:procid
-_connect	unreviewed		
+_connect	real	oracle:sockets. EISCONN after a finished non-blocking connect	oracle:sockets
 _connectx	unreviewed		
 _copyfile	partial	ACLs and extended attributes are not copied; clone, pack and sparse flags are ignored	oracle:copyfile
 _copyfile_state_alloc	real	oracle:copyfile	oracle:copyfile
@@ -578,8 +578,8 @@ _fputs	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files /
 _fputwc	unreviewed		
 _fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _free	real	oracle:memenv. NULL is a no-op	oracle:memenv
-_freeaddrinfo	unreviewed		
-_freeifaddrs	unreviewed		
+_freeaddrinfo	real	oracle:sockets	oracle:sockets
+_freeifaddrs	partial	oracle:sockets	oracle:sockets
 _fremovexattr	soft-stub	ENOATTR	
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
@@ -609,8 +609,8 @@ _funlockfile	soft-stub	trivial body empty
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
 _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_gai_strerror	unreviewed		
-_getaddrinfo	unreviewed		
+_gai_strerror	real	oracle:sockets	oracle:sockets
+_getaddrinfo	partial	oracle:sockets. literals, localhost and services match macOS; other names go to the host resolver, which the oracle does not cover	oracle:sockets
 _getattrlist	hard-stub		
 _getbsize	real	oracle:paths	oracle:paths
 _getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
@@ -633,17 +633,17 @@ _getgroups	real	oracle:procid. host groups capped at 16; negative size reads as 
 _getgroups$DARWIN_EXTSN	real	oracle:procid. same as getgroups	oracle:procid
 _gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
 _gethostname	real	oracle:procid. truncates silently, matches uname nodename	oracle:procid
-_getifaddrs	unreviewed		
+_getifaddrs	partial	oracle:sockets. only lo0 (link, IPv4, ::1, fe80::1) is listed	oracle:sockets
 _getitimer	real	man:getitimer(2); oracle:sigmisc, oracle:sigrestart. Real host timer; EINVAL for a bad which	oracle:sigmisc
 _getline	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _getlogin	unreviewed		
 _getmode	real	oracle:paths	oracle:paths
-_getnameinfo	unreviewed		
+_getnameinfo	real	oracle:sockets. host names only for loopback; other addresses stay numeric	oracle:sockets
 _getopt	real	oracle:memenv. Clusters, attached and separate arguments, optional (::) arguments, missing argument with and without leading colon (optind advances past it), unknown option, --, no permutation	oracle:memenv
 _getopt_long	real	oracle:memenv. Long options with = and abbreviations, ambiguity, missing and unexpected arguments, mixed short/long, -- and permutation of non-options	oracle:memenv
 _getopt_long_only	unreviewed		
 _getpagesize	real	oracle:procid. 16384	oracle:procid
-_getpeername	unreviewed		
+_getpeername	real	oracle:sockets	oracle:sockets
 _getpgid	real	oracle:procid. process groups, ESRCH for unknown pids	oracle:procid
 _getpgrp	real	oracle:procid. process groups	oracle:procid
 _getpid	real	oracle:procid. ids	oracle:procid
@@ -656,11 +656,11 @@ _getpwuid	real	oracle:procid. compiled-in root/nobody/daemon plus the calling us
 _getpwuid_r	real	oracle:procid. ERANGE for small buffers, result NULL for unknown ids	oracle:procid
 _getrlimit	real	oracle:procid. emulated macOS limits (NOFILE 256/unlimited, STACK 8M/64M, CORE 0)	oracle:procid
 _getrusage	real	oracle:procid. SELF/CHILDREN from the host, ru_maxrss in bytes	oracle:procid
-_getservbyname	unreviewed		
-_getservbyport	unreviewed		
+_getservbyname	partial	oracle:sockets. built-in table of well-known services; /etc/services is not read	oracle:sockets
+_getservbyport	partial	oracle:sockets. built-in table of well-known services; /etc/services is not read	oracle:sockets
 _getsid	real	oracle:procid. sessions, ESRCH for unknown pids	oracle:procid
-_getsockname	unreviewed		
-_getsockopt	unreviewed		
+_getsockname	real	oracle:sockets. unix addresses use Darwin lengths (16 unnamed, 106 named)	oracle:sockets
+_getsockopt	real	oracle:sockets. boolean options read back as their own bit, as on Darwin	oracle:sockets
 _gettimeofday	real	oracle:memenv. Microseconds in range, close to time()	oracle:memenv
 _getuid	real	oracle:procid. ids	oracle:procid
 _getutxent	soft-stub	trivial body const	
@@ -678,12 +678,19 @@ _humanize_number	real	oracle:lsfmt. Auto and fixed scales, truncation to the buf
 _iconv	unreviewed		
 _iconv_close	unreviewed		
 _iconv_open	unreviewed		
-_if_indextoname	unreviewed		
-_if_nametoindex	unreviewed		
+_if_freenameindex	partial	oracle:sockets	oracle:sockets
+_if_indextoname	partial	oracle:sockets. only lo0	oracle:sockets
+_if_nameindex	partial	oracle:sockets. only lo0	oracle:sockets
+_if_nametoindex	partial	oracle:sockets. only lo0	oracle:sockets
 _imaxabs	unreviewed		
+_in6addr_any	real	oracle:sockets	oracle:sockets
+_in6addr_loopback	real	oracle:sockets	oracle:sockets
 _index	real	oracle:strmem. Return values, truncation, padding and empty/edge inputs match macOS	oracle:strmem
-_inet_ntop	unreviewed		
-_inet_pton	unreviewed		
+_inet_addr	real	oracle:sockets	oracle:sockets
+_inet_aton	real	oracle:sockets. BSD number forms (hex, octal, short)	oracle:sockets
+_inet_ntoa	real	oracle:sockets	oracle:sockets
+_inet_ntop	real	oracle:sockets	oracle:sockets
+_inet_pton	real	oracle:sockets	oracle:sockets
 _inflate	unreviewed		
 _inflateEnd	unreviewed		
 _inflateInit2_	unreviewed		
@@ -750,7 +757,7 @@ _lchown	real	oracle:fsops. Own uid/gid; changing to another owner is not probed	
 _lcong48	partial	Sets multiplier, addend and state; not probed	
 _link	real	oracle:fsops. Errno per failure kind (EEXIST, EPERM for a directory); link count	oracle:fsops
 _linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
-_listen	unreviewed		
+_listen	real	oracle:sockets	oracle:sockets
 _listxattr	soft-stub	empty list	
 _localeconv	real	man:localeconv(3); oracle:wide, oracle:localedata. LC_NUMERIC and LC_MONETARY from recorded macOS facts for every locale name macOS lists	oracle:localedata
 _localtime	real	oracle:datetime. Zone from TZ (zoneinfo name or POSIX rule) or /etc/localtime	oracle:datetime
@@ -986,9 +993,9 @@ _realloc	real	oracle:memenv. NULL pointer allocates, grow/shrink keep data, a fa
 _reallocf	real	oracle:memenv. Like realloc; frees the block when it fails	oracle:memenv
 _realpath	real	oracle:fsat. Resolves symlinks, . and .. component by component; ENOENT, ENOTDIR, ELOOP, EINVAL for NULL, empty path ENOENT; NULL buffer allocates	oracle:fsat
 _realpath$DARWIN_EXTSN	real	oracle:fsat. Same as realpath	oracle:fsat
-_recv	unreviewed		
-_recvfrom	unreviewed		
-_recvmsg	unreviewed		
+_recv	real	oracle:sockets	oracle:sockets
+_recvfrom	real	oracle:sockets	oracle:sockets
+_recvmsg	real	oracle:sockets. MSG_TRUNC/MSG_CTRUNC and SCM_RIGHTS; other control messages are dropped	oracle:sockets
 _regcomp	real	oracle:match	oracle:match
 _regerror	real	oracle:match	oracle:match
 _regexec	real	oracle:match	oracle:match
@@ -1024,9 +1031,9 @@ _semaphore_signal	real	man:semaphore_create(3); oracle:locks. Mach return codes;
 _semaphore_signal_all	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
 _semaphore_timedwait	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
 _semaphore_wait	real	man:semaphore_create(3); oracle:locks. Mach return codes; at most 1024 live semaphores, in this process only	oracle:locks
-_send	unreviewed		
-_sendmsg	unreviewed		
-_sendto	unreviewed		
+_send	real	oracle:sockets	oracle:sockets
+_sendmsg	real	oracle:sockets. SCM_RIGHTS descriptors are translated	oracle:sockets
+_sendto	real	oracle:sockets. SIGPIPE only when SO_NOSIGPIPE and MSG_NOSIGNAL are both off	oracle:sockets
 _setbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setbuffer	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setcontext	unreviewed		
@@ -1047,12 +1054,12 @@ _setregid	real	oracle:setid	oracle:setid
 _setreuid	real	oracle:setid	oracle:setid
 _setrlimit	real	oracle:procid. lowering free, raising the hard limit EPERM; NOFILE limits descriptor numbers (dup2 EBADF, F_DUPFD EINVAL); not applied to other resources and reset by exec	oracle:procid
 _setsid	real	oracle:procid. new session, EPERM when already a leader	oracle:procid
-_setsockopt	unreviewed		
+_setsockopt	real	oracle:sockets. Darwin option numbers and values (SO_NOSIGPIPE is emulated)	oracle:sockets
 _setuid	real	oracle:setid	oracle:setid
 _setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database	
 _setvbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _setxattr	soft-stub	soft success	
-_shutdown	unreviewed		
+_shutdown	real	oracle:sockets	oracle:sockets
 _si_destination_compare	unreviewed		
 _sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals, oracle:sigmisc. All catchable signals incl. SEGV/BUS/ILL/FPE (si_code translated), SA_ONSTACK, SA_RESTART, SA_NODEFER, SA_RESETHAND, handler masks; readback matches (no SA_RESETHAND, NOCLDSTOP only for SIGCHLD). Gaps: a fault signal is not blocked inside its own handler; ucontext has no NEON state	oracle:sigmisc
 _sigaddset	unreviewed		
@@ -1071,8 +1078,8 @@ _sigsuspend	real	man:sigsuspend(2). Always -1/EINTR; a pending signal returns at
 _sigwait	real	man:sigwait(3). Returns 0 or an error number; oracle:sigmisc	oracle:sigmisc
 _sleep	real	man:sleep(3); oracle:sigrestart. Really sleeps; returns the remaining seconds rounded up after a handler	oracle:sigrestart
 _snprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
-_socket	unreviewed		
-_socketpair	unreviewed		
+_socket	real	oracle:sockets. Darwin errors, flags and blocking behaviour	oracle:sockets
+_socketpair	real	oracle:sockets	oracle:sockets
 _sprintf	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 _srand	real	oracle:memenv. Seed handling matches macOS for 0, 1, 2^31-1, 2^31, 2^32-1	oracle:memenv
 _srand48	real	oracle:memenv. Sequence as on macOS, negative seeds	oracle:memenv

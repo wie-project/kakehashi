@@ -50,6 +50,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `digest` | `CCDigest` (MD5, SHA-1, SHA-256, errors) and the `ccdigest` calls and context size Apple `ld` relies on |
 | `cxxstring` (C++) | `std::string` members: size, capacity, whether `data()` moved, self-referencing arguments |
 | `collname` (C++) | `std::__get_collation_name`: POSIX charset names and single letters, as the string it returns |
+| `sockets` | sockets on loopback (TCP, UDP, unix, descriptor passing), option values, error codes, `poll` on closed peers, `inet_*` text conversion, `getaddrinfo`/`getnameinfo`, services, `lo0` interface data | `replay-docker.sh sockets` (12 scenarios) |
 | `strtod` | `strtod`/`strtof`/`strtold`/`atof`: rounding ties, subnormals, ERANGE, hex, inf/nan payloads, 800+ digit inputs | `replay-docker.sh strtod` (98 scenarios) |
 | `sscanf` | conversions, widths, lengths, EOF return value (in-process) | `replay-docker.sh sscanf` (26 scenarios) |
 | `atexit` | `atexit`, `__cxa_atexit`, `__cxa_finalize`, destructor attribute, order, `exit`/`_exit`/`abort`, handlers registering handlers, `exit` inside a handler, exit status of the child | `replay-docker.sh atexit` (12 scenarios) |
