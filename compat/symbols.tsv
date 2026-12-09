@@ -102,19 +102,34 @@ __ZNKSt3__110error_code7messageEv	real	oracle:cxxbase	oracle:cxxbase
 __ZNKSt3__112bad_weak_ptr4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE2atEm	real	oracle:cxxexc	oracle:cxxexc
 __ZNKSt3__113random_device7entropyEv	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
-__ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	unreviewed		
-__ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	unreviewed		
-__ZNKSt3__114error_category23default_error_conditionEi	unreviewed		
+__ZNKSt3__114error_category10equivalentERKNS_10error_codeEi	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNKSt3__114error_category10equivalentEiRKNS_15error_conditionE	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNKSt3__114error_category23default_error_conditionEi	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNKSt3__115basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEE3strEv	unreviewed		
 __ZNKSt3__117bad_function_call4whatEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
-__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	soft-stub	std::__1::__shared_weak_count::__get_deletertype_info const& soft null	
+__ZNKSt3__119__shared_weak_count13__get_deleterERKSt9type_info	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNKSt3__120__vector_base_commonILb1EE20__throw_length_errorEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt3__120__vector_base_commonILb1EE20__throw_out_of_rangeEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt3__121__basic_string_commonILb1EE20__throw_length_errorEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNKSt3__121__basic_string_commonILb1EE20__throw_out_of_rangeEv	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
-__ZNKSt3__14__fs10filesystem4path10__filenameEv	unreviewed		
-__ZNKSt3__14__fs10filesystem4path13__parent_pathEv	unreviewed		
-__ZNKSt3__14__fs10filesystem4path16__root_directoryEv	unreviewed		
+__ZNKSt3__14__fs10filesystem16filesystem_error4whatEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem18directory_iterator13__dereferenceEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem28recursive_directory_iterator13__dereferenceEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem28recursive_directory_iterator5depthEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem28recursive_directory_iterator7optionsEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path10__filenameEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path11__extensionEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path11__root_nameEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path13__parent_pathEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path15__relative_pathEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path15__root_path_rawEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path16__root_directoryEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path16lexically_normalEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path18lexically_relativeERKS2_	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path3endEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path5beginEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path6__stemEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNKSt3__14__fs10filesystem4path9__compareENS_17basic_string_viewIcNS_11char_traitsIcEEEE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
 __ZNKSt3__16locale4nameEv	unreviewed		
 __ZNKSt3__16locale9has_facetERKNS0_2idE	soft-stub	locale::has_facetid const& const → true pairs with soft use_facet	
 __ZNKSt3__16locale9use_facetERNS0_2idE	unreviewed		
@@ -243,7 +258,7 @@ __ZNSt20bad_array_new_lengthD1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (
 __ZNSt20bad_array_new_lengthD2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt3__111__call_onceERVmPvPFvS2_E	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE	real	oracle:cxxsync	oracle:cxxsync
-__ZNSt3__112__next_primeEm	unreviewed		
+__ZNSt3__112__next_primeEm	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__112bad_weak_ptrC1Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt3__112bad_weak_ptrC2Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZNSt3__112bad_weak_ptrD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -312,16 +327,16 @@ __ZNSt3__113random_deviceC2ERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocat
 __ZNSt3__113random_deviceD1Ev	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__113random_deviceD2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync. Same code as the probed members, not called by the probe itself	oracle:cxxsync
 __ZNSt3__113random_deviceclEv	real	oracle:cxxsync	oracle:cxxsync
-__ZNSt3__114__shared_count16__release_sharedEv	unreviewed		
-__ZNSt3__114__shared_countD1Ev	unreviewed		
-__ZNSt3__114__shared_countD2Ev	unreviewed		
+__ZNSt3__114__shared_count16__release_sharedEv	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__114__shared_countD1Ev	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__114__shared_countD2Ev	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEE4openEPKcj	unreviewed		
 __ZNSt3__114basic_ifstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed		
 __ZNSt3__114basic_iostreamIcNS_11char_traitsIcEEED2Ev	unreviewed		
 __ZNSt3__114basic_ofstreamIcNS_11char_traitsIcEEEC1Ev	unreviewed		
 __ZNSt3__114error_categoryD0Ev	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
-__ZNSt3__114error_categoryD1Ev	unreviewed		
-__ZNSt3__114error_categoryD2Ev	unreviewed		
+__ZNSt3__114error_categoryD1Ev	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__114error_categoryD2Ev	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__115__get_classnameEPKcb	unreviewed		
 __ZNSt3__115__thread_structC1Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
 __ZNSt3__115__thread_structC2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync. Same code as the probed members, not called by the probe itself	oracle:cxxsync
@@ -349,20 +364,64 @@ __ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE	real	oracle:c
 __ZNSt3__118condition_variableD1Ev	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__118condition_variableD2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync. Same code as the probed members, not called by the probe itself	oracle:cxxsync
 __ZNSt3__119__shared_weak_count14__release_weakEv	real	oracle:cxxbase	oracle:cxxbase
-__ZNSt3__119__shared_weak_count16__release_sharedEv	unreviewed		
+__ZNSt3__119__shared_weak_count16__release_sharedEv	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__119__shared_weak_count4lockEv	real	oracle:cxxbase	oracle:cxxbase
-__ZNSt3__119__shared_weak_countD1Ev	unreviewed		
+__ZNSt3__119__shared_weak_countD1Ev	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__119__shared_weak_countD2Ev	real	oracle:cxxbase	oracle:cxxbase
 __ZNSt3__119__thread_local_dataEv	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
 __ZNSt3__120__get_collation_nameEPKc	real	oracle:collname	oracle:collname
 __ZNSt3__120__throw_system_errorEiPKc	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.cpp; oracle:cxxsync	oracle:cxxsync
-__ZNSt3__122__libcpp_verbose_abortEPKcz	unreviewed		
-__ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem16__create_symlinkERKNS1_4pathES4_PNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_	unreviewed		
-__ZNSt3__14__fs10filesystem8__removeERKNS1_4pathEPNS_10error_codeE	unreviewed		
-__ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE	unreviewed		
+__ZNSt3__122__libcpp_verbose_abortEPKcz	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__14__fs10filesystem10__absoluteERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem10hash_valueERKNS1_4pathE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem11__canonicalERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem11__copy_fileERKNS1_4pathES4_NS1_12copy_optionsEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem11__file_sizeERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem12__equivalentERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem12__remove_allERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem13__fs_is_emptyERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem13__permissionsERKNS1_4pathENS1_5permsENS1_12perm_optionsEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem13__resize_fileERKNS1_4pathEmPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem14__copy_symlinkERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem14__current_pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem14__current_pathERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem14__read_symlinkERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem15directory_entry12__do_refreshEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16__create_symlinkERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16__symlink_statusERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_error13__create_whatEi	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_errorC1EPKcPKNS1_4pathES7_NS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_errorC2EPKcPKNS1_4pathES7_NS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_errorD0Ev	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_errorD1Ev	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem16filesystem_errorD2Ev	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem17__hard_link_countERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem17__last_write_timeERKNS1_4pathENS_6chrono10time_pointINS1_16_FilesystemClockENS5_8durationInNS_5ratioILl1ELl1000000000EEEEEEEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem17__last_write_timeERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18__create_directoryERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18__create_hard_linkERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18__weakly_canonicalERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18directory_iterator11__incrementEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18directory_iteratorC1ERKNS1_4pathEPNS_10error_codeENS1_17directory_optionsE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem18directory_iteratorC2ERKNS1_4pathEPNS_10error_codeENS1_17directory_optionsE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem20__create_directoriesERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem21__temp_directory_pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem26__create_directory_symlinkERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iterator11__incrementEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iterator15__try_recursionEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iterator5__popEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iterator9__advanceEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iteratorC1ERKNS1_4pathENS1_17directory_optionsEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem28recursive_directory_iteratorC2ERKNS1_4pathENS1_17directory_optionsEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem4path17replace_extensionERKS2_	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem4path8iterator11__decrementEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem4path8iterator11__incrementEv	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem6__copyERKNS1_4pathES4_NS1_12copy_optionsEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem7__spaceERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem8__removeERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem8__renameERKNS1_4pathES4_PNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
+__ZNSt3__14__fs10filesystem8__statusERKNS1_4pathEPNS_10error_codeE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
 __ZNSt3__14stodERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZNSt3__14stofERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt3__14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	oracle:cxxbase	oracle:cxxbase
@@ -376,11 +435,21 @@ __ZNSt3__15mutexD2Ev	real	C++ class in libcxxabi/c/cxx_sync.cpp or cxx_classes.c
 __ZNSt3__15stoldERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPm	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
 __ZNSt3__15stollERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZNSt3__15stoulERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
-__ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_	unreviewed		
-__ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_	unreviewed		
+__ZNSt3__16__sortIRNS_6__lessIaaEEPaEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIddEEPdEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIeeEEPeEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIffEEPfEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIhhEEPhEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIllEEPlEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessImmEEPmEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIssEEPsEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIwwEEPwEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIxxEEPxEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
+__ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__16chrono12steady_clock3nowEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__16chrono12system_clock11from_time_tEl	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__16chrono12system_clock3nowEv	real	oracle:cxxsync	oracle:cxxsync
@@ -390,7 +459,7 @@ __ZNSt3__16localeC1Ev	unreviewed
 __ZNSt3__16localeC2ERKS0_	unreviewed		
 __ZNSt3__16localeD1Ev	unreviewed		
 __ZNSt3__16stoullERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
-__ZNSt3__16thread20hardware_concurrencyEv	soft-stub	std::thread::hardware_concurrency → __ZNSt3__16thread20hardware_concurrencyEv	
+__ZNSt3__16thread20hardware_concurrencyEv	real	oracle:cxxmisc	oracle:cxxmisc
 __ZNSt3__16thread4joinEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__16thread6detachEv	real	oracle:cxxsync	oracle:cxxsync
 __ZNSt3__16threadD1Ev	real	oracle:cxxsync	oracle:cxxsync
@@ -451,6 +520,7 @@ __ZTINSt3__112system_errorE	real	C++ class in libcxxabi/c/cxx_classes.cpp (frees
 __ZTINSt3__114error_categoryE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTINSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 __ZTINSt3__119__shared_weak_countE	real	oracle:cxxbase	oracle:cxxbase
+__ZTINSt3__14__fs10filesystem16filesystem_errorE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
 __ZTIPDi	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPDn	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTIPDs	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -539,6 +609,7 @@ __ZTSNSt3__112bad_weak_ptrE	real	C++ class in libcxxabi/c/cxx_classes.cpp (frees
 __ZTSNSt3__112system_errorE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSNSt3__114error_categoryE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSNSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp or cxx_unwind.cpp; oracle:cxxexc. Same code as the probed members, not called by the probe itself	oracle:cxxexc
+__ZTSNSt3__14__fs10filesystem16filesystem_errorE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
 __ZTSSt10bad_typeid	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt11logic_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTSSt11range_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
@@ -583,6 +654,7 @@ __ZTVNSt3__117bad_function_callE	real	C++ class in libcxxabi/c/cxx_classes.cpp o
 __ZTVNSt3__118basic_stringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
 __ZTVNSt3__119__shared_weak_countE	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
 __ZTVNSt3__119basic_ostringstreamIcNS_11char_traitsIcEENS_9allocatorIcEEEE	unreviewed		
+__ZTVNSt3__14__fs10filesystem16filesystem_errorE	real	std::filesystem in libcxxabi/c/cxx_fs.cpp; oracle:cxxfs	oracle:cxxfs
 __ZTVSt10bad_typeid	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt11logic_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase Same code as the probed members, not called by the probe itself.	oracle:cxxbase
 __ZTVSt11range_error	real	C++ class in libcxxabi/c/cxx_classes.cpp (freestanding, Itanium layout); oracle:cxxbase	oracle:cxxbase
@@ -642,17 +714,18 @@ ___cxa_free_exception	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_get_exception_ptr	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc	oracle:cxxexc
 ___cxa_get_globals	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_get_globals_fast	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
-___cxa_guard_abort	unreviewed		
-___cxa_guard_acquire	unreviewed		
-___cxa_guard_release	unreviewed		
+___cxa_guard_abort	real	oracle:cxxmisc	oracle:cxxmisc
+___cxa_guard_acquire	real	oracle:cxxmisc	oracle:cxxmisc
+___cxa_guard_release	real	oracle:cxxmisc	oracle:cxxmisc
 ___cxa_increment_exception_refcount	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
-___cxa_pure_virtual	unreviewed		
+___cxa_pure_virtual	real	oracle:cxxmisc	oracle:cxxmisc
 ___cxa_rethrow	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_rethrow_primary_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_throw	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_uncaught_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_uncaught_exceptions	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___darwin_check_fd_set_overflow	real	header:sys/_select.h; oracle:tty. FD_SET/FD_ISSET only act when this returns 1	oracle:tty
+___divti3	real	128-bit division in libcxxabi/c/cxx_fs.cpp (file times are __int128); oracle:cxxfs	oracle:cxxfs
 ___dynamic_cast	unreviewed		
 ___error	unreviewed		
 ___exp10	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
@@ -684,6 +757,7 @@ ___mb_cur_max	unreviewed
 ___memcpy_chk	unreviewed		
 ___memmove_chk	unreviewed		
 ___memset_chk	unreviewed		
+___modti3	real	128-bit division in libcxxabi/c/cxx_fs.cpp (file times are __int128); oracle:cxxfs	oracle:cxxfs
 ___progname	unreviewed		
 ___signbitd	real	oracle:libm	oracle:libm
 ___signbitf	real	oracle:libm	oracle:libm
@@ -714,6 +788,8 @@ ___tanpif	real	oracle:libm	oracle:libm
 ___tanpil	partial	Not exported by macOS arm64 (long double is double there), so it cannot be probed; same code as the probed variants	oracle:libm
 ___tolower	real	ctype macro backend; oracle:ctype	oracle:ctype
 ___toupper	real	ctype macro backend; oracle:ctype	oracle:ctype
+___udivti3	real	128-bit division in libcxxabi/c/cxx_fs.cpp (file times are __int128); oracle:cxxfs	oracle:cxxfs
+___umodti3	real	128-bit division in libcxxabi/c/cxx_fs.cpp (file times are __int128); oracle:cxxfs	oracle:cxxfs
 ___vsnprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 ___vsprintf_chk	real	man:printf(3); oracle:printf,wide. All conversions incl. %a, positional n$, wide %lc/%ls, ' grouping and locale decimal point (LC_NUMERIC/LC_CTYPE from setlocale)	oracle:printf
 __dispatch_main_q	real	man:dispatch_queue_create(3); oracle:dispatch. A target queue serializes the queues that aim at it	oracle:dispatch

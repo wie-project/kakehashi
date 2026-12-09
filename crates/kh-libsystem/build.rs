@@ -48,6 +48,7 @@ fn main() {
         "src/dylib/libcxxabi/c/cxx_classes.cpp",
         "src/dylib/libcxxabi/c/cxx_sync.cpp",
         "src/dylib/libcxxabi/c/cxx_unwind.cpp",
+        "src/dylib/libcxxabi/c/cxx_fs.cpp",
     ];
     for f in cxx_files {
         println!("cargo:rerun-if-changed={f}");
@@ -80,6 +81,11 @@ fn main() {
         "___cxa_*",
         "___gxx_personality_v0",
         "___kh_*",
+        // 128-bit arithmetic helpers (std::filesystem times are __int128).
+        "___divti3",
+        "___modti3",
+        "___udivti3",
+        "___umodti3",
         "__ZSt*",
         "__ZNSt*",
         "__ZNKSt*",

@@ -26,6 +26,7 @@ size_t strlen(const char *);
 int strcmp(const char *, const char *);
 long write(int, const void *, size_t);
 void abort(void);
+int vsnprintf(char *, size_t, const char *, __builtin_va_list);
 int pthread_key_create(unsigned long *, void (*)(void *));
 void *pthread_getspecific(unsigned long);
 int pthread_setspecific(unsigned long, const void *);
@@ -894,7 +895,28 @@ void __kh_terminate_message() {
   say("\n");
 }
 
+void __cxa_pure_virtual() {
+  say("libc++abi: Pure virtual function called!\n");
+  abort();
+}
+
 }  // extern "C"
+
+// libc++'s fatal-assertion hook: print the formatted message, then abort.
+namespace std {
+inline namespace __1 {
+[[noreturn]] void __libcpp_verbose_abort(const char *fmt, ...) {
+  char buf[1024];
+  __builtin_va_list ap;
+  __builtin_va_start(ap, fmt);
+  int n = vsnprintf(buf, sizeof buf, fmt, ap);
+  __builtin_va_end(ap);
+  if (n > 0) write(2, buf, static_cast<size_t>(n) < sizeof buf ? static_cast<size_t>(n) : sizeof buf - 1);
+  abort();
+  __builtin_unreachable();
+}
+}  // namespace __1
+}  // namespace std
 
 // ── the C++ personality routine ─────────────────────────────────────────────
 

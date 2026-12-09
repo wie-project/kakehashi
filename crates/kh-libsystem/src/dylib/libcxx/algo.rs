@@ -1,8 +1,8 @@
 //! Freestanding `std::__1::__sort` instantiations for Apple clang / modern `ld`.
 //!
-//! Observed imports: `__sort<__less<T>&, T*>` for `char`, `int`, `unsigned`,
-//! `unsigned short`, and `unsigned long long` (`yy`). Comparator unused
-//! (always `__less`); ascending in-place heapsort (clean-room).
+//! libc++ declares `__sort<__less<T>&, T*>` extern for every arithmetic type, so
+//! callers import them. The comparator is always `__less`, so it is unused;
+//! the sort is an ascending in-place heapsort (clean-room) built on `<`.
 
 #![allow(
     clippy::arithmetic_side_effects,
@@ -16,8 +16,8 @@
 
 use core::ffi::c_void;
 
-/// In-place heapsort for `Copy + Ord` elements.
-unsafe fn heapsort<T: Copy + Ord>(first: *mut T, last: *mut T) {
+/// In-place heapsort for `Copy + PartialOrd` elements.
+unsafe fn heapsort<T: Copy + PartialOrd>(first: *mut T, last: *mut T) {
     if first.is_null() || last.is_null() || last <= first {
         return;
     }
@@ -48,7 +48,7 @@ unsafe fn heapsort<T: Copy + Ord>(first: *mut T, last: *mut T) {
     }
 }
 
-unsafe fn sift_down<T: Copy + Ord>(base: *mut T, n: usize, mut root: usize) {
+unsafe fn sift_down<T: Copy + PartialOrd>(base: *mut T, n: usize, mut root: usize) {
     loop {
         let left = root.saturating_mul(2).saturating_add(1);
         if left >= n {
@@ -75,46 +75,89 @@ unsafe fn sift_down<T: Copy + Ord>(base: *mut T, n: usize, mut root: usize) {
     }
 }
 
-/// `void std::__sort<__less<unsigned short>&, unsigned short*>(…)`
-#[unsafe(export_name = "_ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_")]
-pub(crate) unsafe extern "C" fn sort_ushort(first: *mut u16, last: *mut u16, _comp: *mut c_void) {
-    unsafe {
-        heapsort(first, last);
-    }
+macro_rules! sorter {
+    ($name:ident, $mangle:literal, $ty:ty) => {
+        #[unsafe(export_name = $mangle)]
+        pub(crate) unsafe extern "C" fn $name(first: *mut $ty, last: *mut $ty, _comp: *mut c_void) {
+            unsafe {
+                heapsort(first, last);
+            }
+        }
+    };
 }
 
-/// `void std::__sort<__less<int>&, int*>(…)`
-#[unsafe(export_name = "_ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_")]
-pub(crate) unsafe extern "C" fn sort_int(first: *mut i32, last: *mut i32, _comp: *mut c_void) {
-    unsafe {
-        heapsort(first, last);
-    }
-}
-
-/// `void std::__sort<__less<unsigned>&, unsigned*>(…)`
-#[unsafe(export_name = "_ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_")]
-pub(crate) unsafe extern "C" fn sort_uint(first: *mut u32, last: *mut u32, _comp: *mut c_void) {
-    unsafe {
-        heapsort(first, last);
-    }
-}
-
-/// `void std::__sort<__less<char>&, char*>(…)`
-#[unsafe(export_name = "_ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_")]
-pub(crate) unsafe extern "C" fn sort_char(first: *mut i8, last: *mut i8, _comp: *mut c_void) {
-    unsafe {
-        heapsort(first, last);
-    }
-}
-
-/// `void std::__sort<__less<unsigned long long>&, unsigned long long*>(…)`
-///
-/// Itanium: `yy` = `unsigned long long`. Observed: modern Apple `ld` binds this
-/// strongly; without it the miss trampoline is never *called* on the undef
-/// print path, but other tables may invoke it.
-#[unsafe(export_name = "_ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_")]
-pub(crate) unsafe extern "C" fn sort_ull(first: *mut u64, last: *mut u64, _comp: *mut c_void) {
-    unsafe {
-        heapsort(first, last);
-    }
-}
+sorter!(
+    sort_char,
+    "_ZNSt3__16__sortIRNS_6__lessIccEEPcEEvT0_S5_T_",
+    i8
+);
+sorter!(
+    sort_schar,
+    "_ZNSt3__16__sortIRNS_6__lessIaaEEPaEEvT0_S5_T_",
+    i8
+);
+sorter!(
+    sort_uchar,
+    "_ZNSt3__16__sortIRNS_6__lessIhhEEPhEEvT0_S5_T_",
+    u8
+);
+sorter!(
+    sort_short,
+    "_ZNSt3__16__sortIRNS_6__lessIssEEPsEEvT0_S5_T_",
+    i16
+);
+sorter!(
+    sort_ushort,
+    "_ZNSt3__16__sortIRNS_6__lessIttEEPtEEvT0_S5_T_",
+    u16
+);
+sorter!(
+    sort_int,
+    "_ZNSt3__16__sortIRNS_6__lessIiiEEPiEEvT0_S5_T_",
+    i32
+);
+sorter!(
+    sort_uint,
+    "_ZNSt3__16__sortIRNS_6__lessIjjEEPjEEvT0_S5_T_",
+    u32
+);
+sorter!(
+    sort_wchar,
+    "_ZNSt3__16__sortIRNS_6__lessIwwEEPwEEvT0_S5_T_",
+    i32
+);
+sorter!(
+    sort_long,
+    "_ZNSt3__16__sortIRNS_6__lessIllEEPlEEvT0_S5_T_",
+    i64
+);
+sorter!(
+    sort_ulong,
+    "_ZNSt3__16__sortIRNS_6__lessImmEEPmEEvT0_S5_T_",
+    u64
+);
+sorter!(
+    sort_ll,
+    "_ZNSt3__16__sortIRNS_6__lessIxxEEPxEEvT0_S5_T_",
+    i64
+);
+sorter!(
+    sort_ull,
+    "_ZNSt3__16__sortIRNS_6__lessIyyEEPyEEvT0_S5_T_",
+    u64
+);
+sorter!(
+    sort_float,
+    "_ZNSt3__16__sortIRNS_6__lessIffEEPfEEvT0_S5_T_",
+    f32
+);
+sorter!(
+    sort_double,
+    "_ZNSt3__16__sortIRNS_6__lessIddEEPdEEvT0_S5_T_",
+    f64
+);
+sorter!(
+    sort_ldouble,
+    "_ZNSt3__16__sortIRNS_6__lessIeeEEPeEEvT0_S5_T_",
+    f64
+);

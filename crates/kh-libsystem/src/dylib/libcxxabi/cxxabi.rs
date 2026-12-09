@@ -24,20 +24,6 @@ use crate::kh_core::trace;
 #[used]
 static STD_NOTHROW: u8 = 0;
 
-/// `std::__1::__libcpp_verbose_abort(char const*, ...)` — fatal libc++ assert.
-/// Observed: Apple `libtapi` (G4). Extra varargs ignored (aarch64).
-#[unsafe(export_name = "_ZNSt3__122__libcpp_verbose_abortEPKcz")]
-pub(crate) unsafe extern "C" fn libcpp_verbose_abort(fmt: *const c_char) -> ! {
-    trace::force_note(b"[kh-libsystem] __libcpp_verbose_abort: ");
-    if !fmt.is_null() {
-        force_note_cstr(fmt.cast::<u8>(), 200);
-    }
-    trace::force_note(b"\n");
-    unsafe {
-        exit_now(1);
-    }
-}
-
 // ── operators new / delete ──────────────────────────────────────────────────
 
 /// The address of a handler function, for the atomic slots below.
@@ -677,8 +663,6 @@ pub(crate) unsafe extern "C" fn this_thread_sleep_for_ns(dur: *const i64) {
     }
 }
 
-/// `___cxa_pure_virtual` → nlist `___cxa_pure_virtual`.
-///
 /// `__dynamic_cast` → nlist `___dynamic_cast` (Itanium ABI).
 ///
 /// Walks guest typeinfo (see `rtti`). G4 history:
@@ -693,14 +677,6 @@ pub(crate) unsafe extern "C" fn dynamic_cast_stub(
 ) -> *mut c_void {
     // SAFETY: pointers from guest C++; walk is bounded.
     unsafe { crate::dylib::libcxxabi::rtti::dynamic_cast(src_ptr, src_type, dst_type, src2dst) }
-}
-
-#[unsafe(export_name = "__cxa_pure_virtual")]
-pub(crate) unsafe extern "C" fn cxa_pure_virtual() -> ! {
-    trace::note(b"[kh-libsystem] ___cxa_pure_virtual\n");
-    unsafe {
-        exit_now(1);
-    }
 }
 
 /// `___cxa_demangle` → nlist `___cxa_demangle` (Itanium ABI / libc++abi).
@@ -816,36 +792,6 @@ unsafe fn cstr_len_capped(p: *const c_char, max: usize) -> usize {
         }
     }
     n
-}
-
-fn force_note_cstr(p: *const u8, max: usize) {
-    if p.is_null() {
-        return;
-    }
-    let mut buf = [0_u8; 208];
-    let mut n = 0_usize;
-    while n < max && n < buf.len() {
-        // SAFETY: bounded walk of a guest C string.
-        let b = unsafe { p.add(n).read() };
-        if b == 0 {
-            break;
-        }
-        // Keep printable ASCII + tab/newline; replace others.
-        let ch = if (0x20..0x7f).contains(&b) || b == b'\t' || b == b'\n' {
-            b
-        } else {
-            b'?'
-        };
-        if let Some(slot) = buf.get_mut(n) {
-            *slot = ch;
-        }
-        n = n.saturating_add(1);
-    }
-    if n > 0
-        && let Some(slice) = buf.get(..n)
-    {
-        trace::force_note(slice);
-    }
 }
 
 #[allow(

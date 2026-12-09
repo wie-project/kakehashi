@@ -808,6 +808,11 @@ fn build_guest_env(bottle: Option<&Path>) -> Vec<String> {
         ("LC_CTYPE", "en_US.UTF-8".to_owned()),
         ("TERM", "xterm-256color".to_owned()),
     ];
+    // macOS has the per-user temp directory TMPDIR names; give the bottle one
+    // too, so `temp_directory_path()` and `mkstemp` under it work.
+    if let Some(root) = kh_runtime::bottle_root() {
+        std::fs::create_dir_all(root.join("var/folders/xx/kakehashi_default_user_temp000/T")).ok();
+    }
     for (k, v) in defaults {
         // Top level: PATH/HOME/TMPDIR/BASH_ENV/ENV are always the guest's
         // (hidden above). Locale and TERM keep a host value when present.

@@ -138,6 +138,18 @@ pub(crate) fn handle_readlink(args: SyscallArgs) -> SyscallResult {
     if count > 0 && !registry_check_range(args.x1, count, true) {
         return SyscallResult::err(name, EFAULT);
     }
+    // On macOS `/tmp` is a symlink to `private/tmp`; here it is bridged to the
+    // host directory, so say what macOS would (`realpath` resolves through it).
+    if bottle::read_c_string(args.x0, 16).is_some_and(|p| p == "/tmp" || p == "/tmp/") {
+        const TARGET: &[u8] = b"private/tmp";
+        let n = count.min(TARGET.len());
+        if let Some(head) = TARGET.get(..n)
+            && n > 0
+        {
+            guest_write(args.x1, head);
+        }
+        return SyscallResult::ok(name, u64::try_from(n).unwrap_or(0));
+    }
     let (dirfd, rel) = match path_arg(name, args.x0) {
         Ok(v) => v,
         Err(r) => return r,

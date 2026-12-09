@@ -390,18 +390,6 @@ pub(crate) fn string_assign_bytes(this: *mut c_void, s: *const u8, len: usize) {
     assign_bytes(this, s, len);
 }
 
-/// Copy-construct / assign string contents from another string.
-pub(crate) fn string_copy_from(dst: *mut c_void, src: *const c_void) {
-    if dst.is_null() {
-        return;
-    }
-    if src.is_null() {
-        assign_bytes(dst, core::ptr::null(), 0);
-        return;
-    }
-    assign_bytes(dst, current_data(src), current_len(src));
-}
-
 /// Empty short string into `this`.
 pub(crate) fn string_clear(this: *mut c_void) {
     if this.is_null() {
@@ -1061,7 +1049,11 @@ pub(crate) unsafe extern "C" fn to_string_ll(v: i64) -> StringRep {
 /// nlist `__ZNSt3__112__next_primeEm`
 #[unsafe(export_name = "_ZNSt3__112__next_primeEm")]
 pub(crate) unsafe extern "C" fn next_prime(n: usize) -> usize {
-    if n <= 2 {
+    // libc++'s table of small primes starts with 0 and 1.
+    if n <= 1 {
+        return n;
+    }
+    if n == 2 {
         return 2;
     }
     let mut x = n | 1; // odd
