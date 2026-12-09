@@ -1,0 +1,9 @@
+# The libc++ iostream, ios_base, locale and facet classes are not exported yet (see FINDINGS).
+ints
+floats
+text
+input
+lines
+state
+files
+std-streams

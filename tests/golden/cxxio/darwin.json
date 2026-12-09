@@ -1,0 +1,12 @@
+{
+  "cxxio": [
+    {"scenario": "ints", "output": "0 -17 4000000000 -5000000000 18446744073709551615 -3 65535 c A 1 0\nff 0xff 0XFF 010 42 +7 +0 -7\ntrue false 1\n[    42][42    ][-   42][****42][12345][7]\n0x000000ff 0\n"},
+    {"scenario": "floats", "output": "3.14159 1 0.1 1e+20 1e-07 1.23457e+08 -0 100000 1.23457e+06 0.5\n3.141593 3.14 2.50 2 4\n1.234568e+04 1.230e-04 1.000E+10\n1.23e+03 0.000123 1.00 +2.50\n0x1p+0 0x1p-1 0x1.ffp+7\ninf -inf nan      inf\n1.5 1.67772e+07\n"},
+    {"scenario": "text", "output": "hello world cstr      pad|left    |toolong\n0 0x1234\n\\x0a\\x00after\nabcde tellp 5\naXcde\n!eset\n"},
+    {"scenario": "input", "output": "42 -17 3.5 word g---\nhex 31 g---\noct 63\nbool 1 -e--\neof read: -ef-\nbad 0 --f-\nafter clear abc g---\noverflow 2147483647 --f-\nskipws skipped\nnoskipws ' '\nchars abc\nsetw read 'xy'\n"},
+    {"scenario": "lines", "output": "1:'first line' 2:'second' 3:'' 4:'last without newline' \n-ef-\n[a][b][][c] -ef-\nget 'hello' peek ' ' gcount 0\nget w unget w putback w\nread 'orld' gcount 4 -ef-\ntellg 0\ntail world tellg -1\nignore then two\nempty get -1 -ef-\nrdbuf 'rdbuf content'\nin_avail 6\n"},
+    {"scenario": "state", "output": "--f- ''\ng--- 'kept'\nbool 1 not 0\n-e-- rdstate 2\ndefault flags 4098 precision 6 width 0 fill ' '\nfailure ios_base::clear: unspecified iostream_category error\ninput failure ios_base::clear: unspecified iostream_category error\ncopyfmt ok\nlocale C\nimbue C\n"},
+    {"scenario": "files", "output": "open 1 g---\nclosed 0\nl1 'line one' l2 '42'\nsize 20\nall 20 'line one\\x0a42 2.5\\x0alast'\nafter append 29\nrw 'T+rw' T\nmissing 0 --f-\nnowrite 0 --f-\nreopen 1\ngone 0\n"},
+    {"scenario": "std-streams", "output": "cout line 5\\x0acout no newline\\x0atie 1 sync 1\\x0a    1    2\\x0a0.667\\x0amixed 9\\x0aafter printf ff\\x0a\n"}
+  ]
+}

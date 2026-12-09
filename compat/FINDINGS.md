@@ -12,6 +12,7 @@ symbol is in `compat/symbols.tsv`.
 | Gap | Effect | Cost to close |
 | --- | --- | --- |
 | Objective-C and Foundation are stubs (`objc_msgSend` returns nil, `OBJC_CLASS_$_NS*` are empty) | `plutil`, `sw_vers`, `dscl`, `defaults`, `vi` (pasteboard), anything Swift or Foundation does not start or does nothing | A separate large project; decide whether it is in scope |
+| libc++ iostream, `ios_base`, `locale` and facets are a partial hand-written subset (`tests/golden/cxxio`): `basic_streambuf`, `basic_istream::get/peek/read/seekg`, `ostream::put/flush/write`, `cin`/`cout`/`cerr`, `sync_with_stdio` and about 60 more symbols are not exported | A C++ program that uses `std::cout`, `ifstream` or `stringstream` beyond the few members `clang` and `ld` call stops at a missing symbol | Large: build upstream libc++ (`ios.cpp`, `locale.cpp`, `iostream.cpp`) against libSystem, or write the stream classes from the headers; the oracle probe `cxxio` is ready to judge either |
 | libcurl is the subset `git` needs, not the full API | The `/usr/bin/curl` tool stops at `curl_getenv`, `curl_mime_*`, `curl_url_*`, `curl_multi_poll` and about 30 more | Large (a full libcurl); `git` over HTTP is fine |
 | libxo (`xo_emit` family) is missing | `df`, `ls`-style BSD tools that use it stop at `xo_parse_args` | Medium (format language of `xo_emit`) |
 
