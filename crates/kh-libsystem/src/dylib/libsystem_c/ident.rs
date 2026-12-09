@@ -31,6 +31,9 @@ const ENOENT: i32 = 2;
 const ERANGE: i32 = 34;
 
 const SYS_GETGROUPS: u32 = 79;
+const SYS_GETPRIORITY: u32 = 100;
+const SYS_SETPRIORITY: u32 = 96;
+const EACCES: i32 = 13;
 const SYS_GETRUSAGE: u32 = 117;
 const SYS_GETPGID: u32 = 151;
 const SYS_GETRLIMIT: u32 = 194;
@@ -998,3 +1001,156 @@ pub(crate) unsafe extern "C" fn getgrnam_r(
 
 #[allow(dead_code)]
 const _: (i32, i32) = (EPERM, ESRCH);
+
+// ── scheduling priority ─────────────────────────────────────────────────────
+
+/// C `getpriority` → nlist `_getpriority`. The runtime answers `nice + 20`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getpriority(which: c_int, who: u32) -> c_int {
+    let r = unsafe {
+        sys::syscall2(
+            SYS_GETPRIORITY,
+            u64::from(which.cast_unsigned()),
+            u64::from(who),
+        )
+    };
+    if r < 0 {
+        errno::set_errno(i32::try_from(r.saturating_neg()).unwrap_or(EINVAL));
+        -1
+    } else {
+        c_int::try_from(r).unwrap_or(20) - 20
+    }
+}
+
+/// C `setpriority` → nlist `_setpriority`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn setpriority(which: c_int, who: u32, prio: c_int) -> c_int {
+    ret_int(unsafe {
+        sys::syscall3(
+            SYS_SETPRIORITY,
+            u64::from(which.cast_unsigned()),
+            u64::from(who),
+            u64::from(prio.cast_unsigned()),
+        )
+    })
+}
+
+/// C `nice` → nlist `_nice`: adds `incr` to the nice value (clamped to -20..=19)
+/// and returns the new value.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn nice(incr: c_int) -> c_int {
+    errno::set_errno(0);
+    let cur = unsafe { getpriority(0, 0) };
+    if cur == -1 && errno::get_errno() != 0 {
+        return -1;
+    }
+    let new = cur.saturating_add(incr).clamp(-20, 19);
+    if unsafe { setpriority(0, 0, new) } < 0 {
+        // Raising a priority without privilege is `EPERM` here, `EACCES` for setpriority.
+        if errno::get_errno() == EACCES {
+            errno::set_errno(EPERM);
+        }
+        return -1;
+    }
+    new
+}
+
+// ── group lists ─────────────────────────────────────────────────────────────
+
+/// Group ids of `name` with `basegid` first, as macOS lists them: the user's
+/// groups (those of this process for the current user) and `everyone` (12).
+fn group_list(name: *const c_char, basegid: u32, out: &mut [u32; 64]) -> usize {
+    let mut n = 0_usize;
+    let mut push = |g: u32, n: &mut usize| {
+        if *n < out.len() && !out.iter().take(*n).any(|&x| x == g) {
+            out[*n] = g;
+            *n += 1;
+        }
+    };
+    push(basegid, &mut n);
+    let me = unsafe { getpwuid(crate::dylib::libsystem_c::posix::getuid()) };
+    let current = !name.is_null() && !me.is_null() && {
+        // `struct passwd` starts with `pw_name`.
+        let pw_name = unsafe { me.cast::<*const c_char>().read() };
+        !pw_name.is_null()
+            && unsafe { core::ffi::CStr::from_ptr(pw_name) == core::ffi::CStr::from_ptr(name) }
+    };
+    if current {
+        let mut groups = [0_u32; 64];
+        let got = unsafe { getgroups(64, groups.as_mut_ptr()) };
+        for &g in groups.iter().take(usize::try_from(got).unwrap_or(0)) {
+            push(g, &mut n);
+        }
+    }
+    push(12, &mut n);
+    n
+}
+
+/// C `getgrouplist` → nlist `_getgrouplist`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getgrouplist(
+    name: *const c_char,
+    basegid: c_int,
+    groups: *mut c_int,
+    ngroups: *mut c_int,
+) -> c_int {
+    if groups.is_null() || ngroups.is_null() {
+        errno::set_errno(EFAULT);
+        return -1;
+    }
+    let mut list = [0_u32; 64];
+    let n = group_list(name, basegid.cast_unsigned(), &mut list);
+    let cap = usize::try_from(unsafe { ngroups.read() }).unwrap_or(0);
+    let stored = n.min(cap);
+    for (i, g) in list.iter().take(stored).enumerate() {
+        unsafe { groups.add(i).write(g.cast_signed()) };
+    }
+    unsafe { ngroups.write(c_int::try_from(stored).unwrap_or(0)) };
+    if n > cap { -1 } else { 0 }
+}
+
+/// C `getgrouplist_2` → nlist `_getgrouplist_2` (allocates the list; the caller frees it).
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getgrouplist_2(
+    name: *const c_char,
+    basegid: u32,
+    groups: *mut *mut u32,
+) -> c_int {
+    if groups.is_null() {
+        errno::set_errno(EFAULT);
+        return -1;
+    }
+    let mut list = [0_u32; 64];
+    let n = group_list(name, basegid, &mut list);
+    let buf = unsafe { crate::kh_core::heap::malloc(n * 4) }.cast::<u32>();
+    if buf.is_null() {
+        errno::set_errno(ENOMEM);
+        return -1;
+    }
+    unsafe {
+        core::ptr::copy_nonoverlapping(list.as_ptr(), buf, n);
+        groups.write(buf);
+    }
+    c_int::try_from(n).unwrap_or(0)
+}
+
+/// C `initgroups` → nlist `_initgroups`: only a privileged process may change its groups.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn initgroups(_name: *const c_char, _basegid: c_int) -> c_int {
+    if unsafe { crate::dylib::libsystem_c::posix::getuid() } != 0 {
+        errno::set_errno(EPERM);
+        return -1;
+    }
+    0
+}
+
+/// C `getaudit_addr` → nlist `_getaudit_addr`: no audit session.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn getaudit_addr(info: *mut c_void, len: c_int) -> c_int {
+    if info.is_null() || len < 0 {
+        errno::set_errno(EINVAL);
+        return -1;
+    }
+    unsafe { core::ptr::write_bytes(info.cast::<u8>(), 0, usize::try_from(len).unwrap_or(0)) };
+    0
+}

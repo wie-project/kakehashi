@@ -2065,3 +2065,44 @@ fn strip_cb(addr: u64) -> u64 {
     ))
     .unwrap_or(addr)
 }
+
+/// `curl_strequal`: non-zero when the strings are equal ignoring ASCII case.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn curl_strequal(
+    first: *const c_char,
+    second: *const c_char,
+) -> c_int {
+    if first.is_null() || second.is_null() {
+        return 0;
+    }
+    let (left, right) = unsafe {
+        (
+            core::ffi::CStr::from_ptr(first),
+            core::ffi::CStr::from_ptr(second),
+        )
+    };
+    c_int::from(left.to_bytes().eq_ignore_ascii_case(right.to_bytes()))
+}
+
+/// `curl_strnequal`: the same for the first `n` bytes.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn curl_strnequal(
+    first: *const c_char,
+    second: *const c_char,
+    n: usize,
+) -> c_int {
+    if first.is_null() || second.is_null() {
+        return 0;
+    }
+    let (left, right) = unsafe {
+        (
+            core::ffi::CStr::from_ptr(first).to_bytes(),
+            core::ffi::CStr::from_ptr(second).to_bytes(),
+        )
+    };
+    let (left, right) = (
+        left.get(..n.min(left.len())).unwrap_or(left),
+        right.get(..n.min(right.len())).unwrap_or(right),
+    );
+    c_int::from(left.eq_ignore_ascii_case(right))
+}

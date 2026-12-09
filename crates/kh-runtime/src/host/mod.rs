@@ -2374,6 +2374,40 @@ pub fn getpgid_host(pid: i32) -> Result<i32, i32> {
     if r < 0 { Err(last_errno()) } else { Ok(r) }
 }
 
+/// `getpriority(which, who)`: the nice value (-20..=19).
+#[cfg(target_os = "linux")]
+#[allow(clippy::useless_conversion)] // the type of `which` differs between libc targets
+pub fn getpriority_host(which: i32, who: u32) -> Result<i32, i32> {
+    // The raw call returns `20 - nice`, so -1 is not ambiguous.
+    // SAFETY: plain integers.
+    let r = unsafe { libc::syscall(libc::SYS_getpriority, which, who) };
+    if r < 0 {
+        Err(last_errno())
+    } else {
+        Ok(20_i32.saturating_sub(i32::try_from(r).unwrap_or(20)))
+    }
+}
+
+/// `getpriority` on a host without the raw call (never used to run guests).
+#[cfg(not(target_os = "linux"))]
+pub fn getpriority_host(_which: i32, _who: u32) -> Result<i32, i32> {
+    Err(libc::ENOSYS)
+}
+
+/// `setpriority(which, who, prio)`.
+#[cfg(target_os = "linux")]
+pub fn setpriority_host(which: i32, who: u32, prio: i32) -> Result<(), i32> {
+    // SAFETY: plain integers.
+    let r = unsafe { libc::syscall(libc::SYS_setpriority, which, who, prio) };
+    if r < 0 { Err(last_errno()) } else { Ok(()) }
+}
+
+/// `setpriority` on a host without the raw call (never used to run guests).
+#[cfg(not(target_os = "linux"))]
+pub fn setpriority_host(_which: i32, _who: u32, _prio: i32) -> Result<(), i32> {
+    Err(libc::ENOSYS)
+}
+
 /// `getsid(pid)`.
 pub fn getsid_host(pid: i32) -> Result<i32, i32> {
     // SAFETY: no pointers involved.

@@ -44,6 +44,55 @@ pub(crate) fn handle_getpgid(args: SyscallArgs) -> SyscallResult {
     }
 }
 
+/// Set when the guest asked for nice 20 (Darwin allows it, Linux stops at 19).
+static NICE_20: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Darwin `PRIO_PROCESS`, `PRIO_PGRP`, `PRIO_USER`; `PRIO_DARWIN_*` are not supported.
+fn priority_which(which: i32) -> Option<i32> {
+    match which {
+        0..=2 => Some(which),
+        _ => None,
+    }
+}
+
+/// `getpriority(which, who)`: returns the nice value plus 20, which the guest
+/// wrapper turns back (a negative value cannot travel as a result).
+pub(crate) fn handle_getpriority(args: SyscallArgs) -> SyscallResult {
+    let name = "getpriority";
+    let Some(which) = priority_which(reg_as_i32(args.x0)) else {
+        return SyscallResult::err(name, EINVAL);
+    };
+    match crate::host::getpriority_host(which, u32::try_from(args.x1 & 0xffff_ffff).unwrap_or(0)) {
+        Ok(nice) => {
+            let nice = if nice == 19 && NICE_20.load(std::sync::atomic::Ordering::Relaxed) {
+                20
+            } else {
+                nice
+            };
+            SyscallResult::ok(name, u64::try_from(nice.saturating_add(20)).unwrap_or(0))
+        }
+        Err(e) => host_err(name, e),
+    }
+}
+
+/// `setpriority(which, who, prio)`: values above 19 are accepted (20 is kept).
+pub(crate) fn handle_setpriority(args: SyscallArgs) -> SyscallResult {
+    let name = "setpriority";
+    let Some(which) = priority_which(reg_as_i32(args.x0)) else {
+        return SyscallResult::err(name, EINVAL);
+    };
+    let prio = reg_as_i32(args.x2).clamp(-20, 20);
+    NICE_20.store(prio >= 20, std::sync::atomic::Ordering::Relaxed);
+    match crate::host::setpriority_host(
+        which,
+        u32::try_from(args.x1 & 0xffff_ffff).unwrap_or(0),
+        prio.min(19),
+    ) {
+        Ok(()) => SyscallResult::ok(name, 0),
+        Err(e) => host_err(name, e),
+    }
+}
+
 /// `getsid(pid)`.
 pub(crate) fn handle_getsid(args: SyscallArgs) -> SyscallResult {
     match crate::host::getsid_host(reg_as_i32(args.x0)) {

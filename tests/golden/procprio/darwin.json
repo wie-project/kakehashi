@@ -1,0 +1,8 @@
+{
+  "procprio": [
+    {"scenario": "nice", "output": "nice(0) 0 err 0\nnice(3) 3 err 0\nnice(0) 3\nnice(2) 5\nnice(-1) -1 err EPERM\nnice(100) 19 err 0\nnice(0) 19\nnice(-5) -1 err 1\n"},
+    {"scenario": "priority", "output": "get self 0 err 0\nget pid 0\nset 4 0 err 0\nget 4\nset 100 0\nget 20\nset -3 -1 err EACCES\nset 100 0\nbad which -1 err EINVAL\nbad which set -1 err EINVAL\nno such pid -1 err ESRCH\nset no such pid -1 err ESRCH\npgrp 0 err 0\nuser 0 err 0\n"},
+    {"scenario": "mktemp", "output": "a ret-same 1 prefix 'foo' len 9 alnum 1 changed 1\nb len 6 changed 1 same 1\nc prefix 'foo' len 6 err 2 null 0\nd prefix 'no' len 3 err 2 null 0\ne prefix 'abc' suffix 'def' len 12\nempty '' err 1 null 1\ng len 20 exists 0\ndistinct 1\n"},
+    {"scenario": "groups", "output": "getgrouplist_2 count>0 1 has-basegid 1 first-is-base 1 array 1\nunknown user count 2 first 4242\ngetgrouplist rc 0 count>0 1 first 1\nsmall rc -1 count 1\ngetgroups count>0 1\n"}
+  ]
+}

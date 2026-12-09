@@ -334,6 +334,7 @@ __dyld_get_image_name	soft-stub	Soft: null name
 __dyld_image_count	soft-stub	Soft: report 0 images no dyld shared-cache walk under kh	
 __exit	unreviewed		
 __longjmp	real	man:_longjmp(3); oracle:tty. Registers only	oracle:tty
+__mktemp	real	oracle:procprio. Second name of mktemp	oracle:procprio
 __os_lock_type_unfair	unreviewed		
 __os_signpost_emit_with_name_impl	soft-stub	_os_signpost_emit_with_name_impl — soft no-op	
 __setjmp	real	man:_setjmp(3); oracle:tty. Registers only, the mask is not saved	oracle:tty
@@ -486,6 +487,8 @@ _curl_multi_strerror	unreviewed
 _curl_multi_timeout	unreviewed		
 _curl_slist_append	unreviewed		
 _curl_slist_free_all	unreviewed		
+_curl_strequal	partial	Case-insensitive compare; not probed on macOS	
+_curl_strnequal	partial	Case-insensitive compare of n bytes; not probed on macOS	
 _curl_version_info	unreviewed		
 _daylight	real	oracle:datetime	oracle:datetime
 _deflate	unreviewed		
@@ -716,6 +719,7 @@ _fwrite	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files 
 _gai_strerror	real	oracle:sockets	oracle:sockets
 _getaddrinfo	partial	oracle:sockets. literals, localhost and services match macOS; other names go to the host resolver, which the oracle does not cover	oracle:sockets
 _getattrlist	hard-stub		
+_getaudit_addr	soft-stub	Zero audit session (id -A)	
 _getbsize	real	oracle:paths	oracle:paths
 _getc	real	oracle:stdioalias, oracle:stdiobuf. function form; EOF sticky	oracle:stdioalias
 _getchar	real	oracle:shellio	oracle:shellio
@@ -733,6 +737,8 @@ _getgrgid	real	oracle:procid. compiled-in groups (wheel, staff, admin, nobody, .
 _getgrgid_r	real	oracle:procid. ERANGE for small buffers	oracle:procid
 _getgrnam	real	oracle:procid. same database	oracle:procid
 _getgrnam_r	real	oracle:procid. ERANGE for small buffers	oracle:procid
+_getgrouplist	real	oracle:procprio. Base group first, then the process groups for the current user, then everyone (12)	oracle:procprio
+_getgrouplist_2	real	oracle:procprio. Allocates the list; the caller frees it	oracle:procprio
 _getgroups	real	oracle:procid. host groups capped at 16; negative size reads as a count query	oracle:procid
 _getgroups$DARWIN_EXTSN	real	oracle:procid. same as getgroups	oracle:procid
 _gethostbyname	soft-stub	C gethostbyname → null prefer getaddrinfo	
@@ -752,6 +758,7 @@ _getpgid	real	oracle:procid. process groups, ESRCH for unknown pids	oracle:proci
 _getpgrp	real	oracle:procid. process groups	oracle:procid
 _getpid	real	oracle:procid. ids	oracle:procid
 _getppid	real	oracle:procid. ids. A translator running as container init reads parent 1	oracle:procid
+_getpriority	real	oracle:procprio. Nice value; which 0-2; EINVAL, ESRCH	oracle:procprio
 _getprogname	real	oracle:procid. basename after setprogname	oracle:procid
 _getpwent	real	oracle:procid. iteration, rewinds with setpwent	oracle:procid
 _getpwnam	real	oracle:procid. same database; consecutive results use distinct storage	oracle:procid
@@ -806,6 +813,7 @@ _inflateEnd	unreviewed
 _inflateInit2_	unreviewed		
 _inflateInit_	unreviewed		
 _inflateReset	unreviewed		
+_initgroups	partial	oracle:procprio. Fails with EPERM unless root; as root it does not change the groups	oracle:procprio
 _ioctl	partial	man:ioctl(2); oracle:tty, oracle:fdio. Terminal (termios, winsize, pgrp/session, controlling terminal, pty grant/unlock/name, flow, break, exclusive), FIONREAD/FIONBIO/FIOCLEX/FIONCLEX; /dev/null answers ENODEV; other requests ENOTTY	oracle:tty
 _isalnum	real	man:isalnum(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
 _isalpha	real	man:isalpha(3); oracle:ctype. Reads the wide-character tables of the current LC_CTYPE (recorded per macOS locale)	oracle:ctype
@@ -959,7 +967,7 @@ _mkdtemp	real	man:mkdtemp(3); oracle:errmsg. Mode 0700	oracle:errmsg
 _mkfifo	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _mkpath_np	real	oracle:paths	oracle:paths
 _mkstemp	real	man:mkstemp(3); oracle:errmsg. Replaces every trailing X (any count, as Darwin), mode 0600, O_EXCL retry	oracle:errmsg
-_mktemp	real	man:mktemp(3); oracle:errmsg. Replaces trailing X, name must not exist	oracle:errmsg
+_mktemp	real	oracle:procprio. Trailing X replaced by letters and digits; EINVAL for an empty template	oracle:procprio
 _mktime	real	oracle:datetime. Out of range fields normalize; skipped and repeated local times; EOVERFLOW	oracle:datetime
 _mlock	soft-stub	soft success; pages stay resident on host	
 _mmap	unreviewed		
@@ -983,6 +991,7 @@ _nexttoward	partial	oracle:libm. Same code as the probed variants, not probed it
 _nexttowardf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _nexttowardl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _nextwctype	partial	man:nextwctype(3); oracle:ctype. Walks the per-locale membership recorded from macOS (not always the iswctype set); differs only when started from a non-member inside the EUC-JP 3-byte block	oracle:ctype
+_nice	real	oracle:procprio. Returns the new value, clamps to -20..19, EPERM when raising priority	oracle:procprio
 _nl_langinfo	real	man:nl_langinfo(3); oracle:localedata. LC_TIME/LC_MESSAGES/LC_MONETARY/LC_NUMERIC items and CODESET follow the per-category locale (recorded for every name macOS lists)	oracle:localedata
 _nl_langinfo_l	partial	nl_langinfo on the current locale: the locale_t argument is ignored	oracle:localedata
 _notify_cancel	soft-stub	Darwin notify_cancel → 0	
@@ -1226,7 +1235,7 @@ _setlinebuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K fi
 _setlocale	partial	man:setlocale(3); oracle:wide, oracle:localedata. Names from the macOS locale list; LC_CTYPE (every charset macOS lists), LC_NUMERIC, LC_MONETARY, LC_TIME, LC_MESSAGES take effect; LC_COLLATE keeps its name but compares bytes	oracle:wide; oracle:localedata
 _setmode	real	oracle:paths	oracle:paths
 _setpgid	real	oracle:procid. process groups, EINVAL/ESRCH/EPERM	oracle:procid
-_setpriority	soft-stub	soft success	
+_setpriority	real	oracle:procprio. Value 20 is accepted; EACCES when lowering the nice value, EPERM for other users	oracle:procprio
 _setprogname	real	oracle:procid. stores the basename	oracle:procid
 _setpwent	real	oracle:procid. rewinds	oracle:procid
 _setregid	real	oracle:setid	oracle:setid
@@ -1338,6 +1347,7 @@ _tanh	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last
 _tanhf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _tanhl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _tanl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
+_task_policy_set	soft-stub	Accepted without effect; the host schedules	
 _tcdrain	real	man:tcdrain(3); oracle:tty	oracle:tty
 _tcflow	real	man:tcflow(3); oracle:tty	oracle:tty
 _tcflush	real	man:tcflush(3); oracle:tty. EINVAL for other selectors	oracle:tty

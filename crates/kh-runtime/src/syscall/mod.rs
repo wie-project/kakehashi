@@ -164,6 +164,8 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Getrlimit) => ident::handle_getrlimit(args),
         Some(BsdSyscall::Setrlimit) => ident::handle_setrlimit(args),
         Some(BsdSyscall::Getsid) => ident::handle_getsid(args),
+        Some(BsdSyscall::Getpriority) => ident::handle_getpriority(args),
+        Some(BsdSyscall::Setpriority) => ident::handle_setpriority(args),
         Some(BsdSyscall::Linkat) => fs::handle_linkat(args),
         Some(BsdSyscall::Unlinkat) => fs::handle_unlinkat(args),
         Some(BsdSyscall::Readlinkat) => fs::handle_readlinkat(args),

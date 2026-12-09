@@ -206,6 +206,12 @@ pub(crate) unsafe extern "C" fn mktemp(template: *mut c_char) -> *mut c_char {
     core::ptr::null_mut()
 }
 
+/// `_mktemp`: the same function under its second name.
+#[unsafe(export_name = "_mktemp")]
+pub(crate) unsafe extern "C" fn mktemp_alias(template: *mut c_char) -> *mut c_char {
+    unsafe { mktemp(template) }
+}
+
 /// C `tmpfile` → nlist `_tmpfile`: an anonymous `w+` file (created with mode
 /// 0600 and unlinked at once).
 #[unsafe(no_mangle)]
@@ -1959,12 +1965,6 @@ pub(crate) unsafe extern "C" fn alarm(seconds: u32) -> u32 {
         left
     };
     u32::try_from(left).unwrap_or(u32::MAX)
-}
-
-/// C `setpriority` → nlist `_setpriority` (soft success).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setpriority(_which: c_int, _who: c_int, _prio: c_int) -> c_int {
-    0
 }
 
 /// C `setutxent` / `endutxent` / `getutxent` → no utmpx database.
@@ -4279,6 +4279,17 @@ static mut MACH_TASK_SELF: usize = 1;
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mach_task_self() -> usize {
     1
+}
+
+/// `task_policy_set(task, flavor, policy_info, count)`: accepted; the host schedules.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn task_policy_set(
+    _task: usize,
+    _flavor: u32,
+    _policy_info: *const c_void,
+    _count: u32,
+) -> c_int {
+    0
 }
 
 /// `vm_page_mask` data → page_size-1 (page size also in `ld_surface::vm_page_size`).
