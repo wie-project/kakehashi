@@ -934,6 +934,7 @@ pub(crate) unsafe extern "C" fn fputws(ws: *const Wchar, stream: *mut c_void) ->
 }
 
 /// C `fgetws` → nlist `_fgetws`: reads at most `n - 1` characters, through a newline.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fgetws(
     ws: *mut Wchar,
@@ -970,6 +971,7 @@ pub(crate) unsafe extern "C" fn fwide(stream: *mut c_void, mode: c_int) -> c_int
 }
 
 /// C `wcsrtombs` → nlist `_wcsrtombs`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcsrtombs(
     dst: *mut c_char,

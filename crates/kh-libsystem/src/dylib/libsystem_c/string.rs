@@ -840,6 +840,7 @@ fn wide_in(set: *const Wchar, c: Wchar) -> bool {
 }
 
 /// C `wcsspn` → nlist `_wcsspn`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcsspn(s: *const Wchar, accept: *const Wchar) -> usize {
     let mut n = 0_usize;
@@ -850,6 +851,7 @@ pub(crate) unsafe extern "C" fn wcsspn(s: *const Wchar, accept: *const Wchar) ->
 }
 
 /// C `wcscspn` → nlist `_wcscspn`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcscspn(s: *const Wchar, reject: *const Wchar) -> usize {
     let mut n = 0_usize;
@@ -871,6 +873,7 @@ pub(crate) unsafe extern "C" fn wcspbrk(s: *const Wchar, set: *const Wchar) -> *
 }
 
 /// C `wcsncat` → nlist `_wcsncat`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcsncat(
     dst: *mut Wchar,
@@ -891,6 +894,7 @@ pub(crate) unsafe extern "C" fn wcsncat(
 }
 
 /// C `wcslcpy` → nlist `_wcslcpy`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcslcpy(dst: *mut Wchar, src: *const Wchar, size: usize) -> usize {
     let len = unsafe { wcslen(src) };
@@ -907,6 +911,7 @@ pub(crate) unsafe extern "C" fn wcslcpy(dst: *mut Wchar, src: *const Wchar, size
 }
 
 /// C `wcslcat` → nlist `_wcslcat`.
+#[allow(clippy::arithmetic_side_effects)] // indices stay below the caller-supplied lengths
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn wcslcat(dst: *mut Wchar, src: *const Wchar, size: usize) -> usize {
     let mut dlen = 0_usize;
