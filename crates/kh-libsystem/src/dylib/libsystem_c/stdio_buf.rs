@@ -10,8 +10,8 @@
 //! SDK's `getc_unlocked` / `putc_unlocked` macros expect so they always call
 //! `__srget` / `__swbuf`.
 //!
-//! Each stream has its own spin lock (`flockfile` is still a no-op, so every
-//! entry point locks); output of two threads never interleaves inside a call.
+//! Each stream has its own recursive spin lock (`flockfile` holds it for a
+//! thread, every entry point locks); output of two threads never interleaves inside a call.
 //!
 //! Bounded buffers addressed with checked pointer arithmetic: the lint allows
 //! below are for the byte-moving loops, whose indices are bounded by `cap`.
@@ -26,7 +26,7 @@
 )]
 
 use core::ffi::{c_char, c_int, c_void};
-use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use crate::dylib::libsystem_c::posix;
 use crate::kh_core::errno;
@@ -90,12 +90,14 @@ pub(crate) struct FileStub {
     ub: *mut u8,
     ub_len: usize,
     ub_cap: usize,
+    /// Hold depth: 0 free, otherwise the owner's recursion count.
     lock: AtomicU32,
     mode: u32,
     /// Line returned by `fgetln`.
     line: *mut u8,
     line_cap: usize,
-    _pad: [u8; 8],
+    /// `pthread_self` of the holder while `lock` is non-zero.
+    owner: AtomicU64,
 }
 
 macro_rules! std_file {
@@ -119,7 +121,7 @@ macro_rules! std_file {
             mode: $mode,
             line: core::ptr::null_mut(),
             line_cap: 0,
-            _pad: [0; 8],
+            owner: AtomicU64::new(0),
         }
     };
 }
@@ -181,30 +183,59 @@ fn list_unlock() {
 /// Per-stream lock held for the duration of one stdio call.
 struct Guard(*mut FileStub);
 
+fn me() -> u64 {
+    // SAFETY: only reads the calling thread's token.
+    unsafe { crate::dylib::libsystem_pthread::pthread_self() as usize as u64 }
+}
+
 impl Guard {
+    /// Takes the stream; a thread that already holds it (`flockfile`) re-enters.
     unsafe fn new(f: *mut FileStub) -> Self {
-        while unsafe { &(*f).lock }
+        let t = me();
+        // SAFETY: `f` is a live stream.
+        let (lock, owner) = unsafe { (&(*f).lock, &(*f).owner) };
+        if lock.load(Ordering::Acquire) != 0 && owner.load(Ordering::Acquire) == t {
+            lock.fetch_add(1, Ordering::Relaxed);
+            return Guard(f);
+        }
+        while lock
             .compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed)
             .is_err()
         {
             yield_now();
         }
+        owner.store(t, Ordering::Release);
         Guard(f)
     }
 
     /// `None` when another thread holds the stream.
     unsafe fn try_new(f: *mut FileStub) -> Option<Self> {
-        unsafe { &(*f).lock }
-            .compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed)
+        let t = me();
+        // SAFETY: `f` is a live stream.
+        let (lock, owner) = unsafe { (&(*f).lock, &(*f).owner) };
+        if lock.load(Ordering::Acquire) != 0 && owner.load(Ordering::Acquire) == t {
+            lock.fetch_add(1, Ordering::Relaxed);
+            return Some(Guard(f));
+        }
+        lock.compare_exchange(0, 1, Ordering::Acquire, Ordering::Relaxed)
             .ok()
-            .map(|_| Guard(f))
+            .map(|_| {
+                owner.store(t, Ordering::Release);
+                Guard(f)
+            })
     }
 }
 
 impl Drop for Guard {
     fn drop(&mut self) {
         // SAFETY: the guard was created from a live stream.
-        unsafe { &(*self.0).lock }.store(0, Ordering::Release);
+        let (lock, owner) = unsafe { (&(*self.0).lock, &(*self.0).owner) };
+        if lock.load(Ordering::Relaxed) <= 1 {
+            owner.store(0, Ordering::Release);
+            lock.store(0, Ordering::Release);
+        } else {
+            lock.fetch_sub(1, Ordering::Relaxed);
+        }
     }
 }
 
@@ -1542,18 +1573,35 @@ pub(crate) fn stdout_stream() -> *mut c_void {
     unsafe { STDOUTP.cast() }
 }
 
-/// C `flockfile` → nlist `_flockfile` (every call locks on its own).
+/// C `flockfile` → nlist `_flockfile`: the calling thread holds the stream
+/// until the matching `funlockfile`; stdio calls it makes meanwhile re-enter.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn flockfile(_stream: *mut c_void) {}
+pub(crate) unsafe extern "C" fn flockfile(stream: *mut c_void) {
+    core::mem::forget(unsafe { Guard::new(stream.cast()) });
+}
 
 /// C `funlockfile` → nlist `_funlockfile`.
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn funlockfile(_stream: *mut c_void) {}
+pub(crate) unsafe extern "C" fn funlockfile(stream: *mut c_void) {
+    let f: *mut FileStub = stream.cast();
+    // SAFETY: the caller holds the stream (flockfile), so `f` is live.
+    if unsafe {
+        (*f).lock.load(Ordering::Relaxed) != 0 && (*f).owner.load(Ordering::Relaxed) == me()
+    } {
+        drop(Guard(f));
+    }
+}
 
 /// C `ftrylockfile` → nlist `_ftrylockfile` (0 = locked).
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn ftrylockfile(_stream: *mut c_void) -> c_int {
-    0
+pub(crate) unsafe extern "C" fn ftrylockfile(stream: *mut c_void) -> c_int {
+    match unsafe { Guard::try_new(stream.cast()) } {
+        Some(g) => {
+            core::mem::forget(g);
+            0
+        }
+        None => 1,
+    }
 }
 
 #[allow(dead_code)]

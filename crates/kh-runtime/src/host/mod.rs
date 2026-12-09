@@ -8,6 +8,11 @@
 #![allow(unsafe_code)]
 
 pub mod fat_thin;
+#[cfg(target_os = "linux")]
+pub mod xattr;
+#[cfg(not(target_os = "linux"))]
+#[path = "xattr_stub.rs"]
+pub mod xattr;
 
 /// Sign `value` with a process pointer-auth key (0=IA, 1=IB, 2=DA, 3=DB).
 ///

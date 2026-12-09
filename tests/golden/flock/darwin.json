@@ -1,0 +1,8 @@
+{
+  "flock": [
+    {"scenario": "recursive", "output": "trylock while held 0\nother thread, still held once: busy\nother thread, after last unlock: free\nunlocked trylock 0\ncontent 'abc'\n"},
+    {"scenario": "exclusion", "output": "blocked while held: 1\nfinished 1\ncontent 'abX'\n"},
+    {"scenario": "atomic_block", "output": "content '123456YZ'\n"},
+    {"scenario": "stdio_inside", "output": "ftell inside 5\ncontent '7-x|c'\n"}
+  ]
+}

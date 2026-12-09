@@ -643,11 +643,11 @@ _fgetln	real	oracle:shellio	oracle:shellio
 _fgets	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fgetwc	real	oracle:wstr	oracle:wstr
 _fgetws	real	oracle:wstr	oracle:wstr
-_fgetxattr	soft-stub	no extended attributes: ENOATTR; Apple ld	
+_fgetxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _fileno	real	oracle:stdioalias, oracle:stdiobuf	oracle:stdioalias
-_flistxattr	soft-stub	empty list	
+_flistxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _flock	real	oracle:fdio. Shared/exclusive/unlock, LOCK_NB gives EWOULDBLOCK, upgrade conflicts, released on close, EOPNOTSUPP for pipes, EBADF	oracle:fdio
-_flockfile	soft-stub	stdio per-FILE lock. Freestanding single-guest-thread model: no-op. Real Darwin locks the	
+_flockfile	real	flockfile(3); oracle:flock. Recursive per-thread lock held across stdio calls	oracle:flock
 _floor	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _floorf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _floorl	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
@@ -683,7 +683,7 @@ _fread	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files /
 _free	real	oracle:memenv. NULL is a no-op	oracle:memenv
 _freeaddrinfo	real	oracle:sockets	oracle:sockets
 _freeifaddrs	partial	oracle:sockets	oracle:sockets
-_fremovexattr	soft-stub	ENOATTR	
+_fremovexattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _freopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _freopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. truncate, failure keeps errno, NULL path	oracle:stdioalias
 _frexp	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
@@ -691,7 +691,7 @@ _frexpf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the la
 _frexpl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _fseek	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fseeko	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets, EINVAL for negative/bad whence, ESPIPE on pipes	oracle:stdioalias
-_fsetxattr	soft-stub	soft success; curl --xattr	
+_fsetxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _fstat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fstatat	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
 _fstatfs	real	oracle:fsstat. Errno per failure kind, field relations and struct layout match macOS; host-specific values (inode, device ids, free space, type names) and symlink permission bits are not claimed	oracle:fsstat
@@ -700,7 +700,7 @@ _fsync	real	oracle:fsops. Regular files and directories succeed; EBADF; EINVAL f
 _ftell	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _ftello	real	oracle:stdioalias, oracle:stdiobuf. 64-bit offsets	oracle:stdioalias
 _ftruncate	real	oracle:fsops. EINVAL for a read-only fd, directory, pipe or negative length; EBADF; offset unchanged	oracle:fsops
-_ftrylockfile	soft-stub	0 = locked	
+_ftrylockfile	real	flockfile(3); oracle:flock. Recursive per-thread lock held across stdio calls	oracle:flock
 _fts_children	real	oracle:fts	oracle:fts
 _fts_children$INODE64	real	oracle:fts	oracle:fts
 _fts_close	real	oracle:fts	oracle:fts
@@ -711,7 +711,7 @@ _fts_read	real	oracle:fts	oracle:fts
 _fts_read$INODE64	real	oracle:fts	oracle:fts
 _fts_set	real	oracle:fts	oracle:fts
 _fts_set$INODE64	real	oracle:fts	oracle:fts
-_funlockfile	soft-stub	trivial body empty	
+_funlockfile	real	flockfile(3); oracle:flock. Recursive per-thread lock held across stdio calls	oracle:flock
 _futimens	real	oracle:fsops. Nanosecond precision, UTIME_OMIT and UTIME_NOW, NULL means now, EBADF	oracle:fsops
 _futimes	real	oracle:fsops. Microsecond precision applied through the fd, EBADF	oracle:fsops
 _fwide	real	oracle:wstr	oracle:wstr
@@ -777,7 +777,7 @@ _getuid	real	oracle:procid. ids	oracle:procid
 _getutxent	soft-stub	trivial body const	
 _getwc	real	oracle:wstr	oracle:wstr
 _getwchar	real	oracle:stdioalias, oracle:stdiobuf. decodes the stream through LC_CTYPE; EILSEQ + error flag on bad or cut-off input	oracle:stdioalias
-_getxattr	soft-stub	no extended attributes: ENOATTR	
+_getxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _glob	partial	GLOB_ALTDIRFUNC returns GLOB_NOSYS; glob_b is not provided	oracle:glob
 _globfree	real	oracle:glob	oracle:glob
 _gmtime	real	oracle:datetime	oracle:datetime
@@ -885,7 +885,7 @@ _lgammal_r	partial	oracle:libm. Same code as the probed variants, not probed its
 _link	real	oracle:fsops. Errno per failure kind (EEXIST, EPERM for a directory); link count	oracle:fsops
 _linkat	real	oracle:fsat. AT_SYMLINK_FOLLOW, cross-directory, EEXIST, EBADF	oracle:fsat
 _listen	real	oracle:sockets	oracle:sockets
-_listxattr	soft-stub	empty list	
+_listxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _llrint	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _llrintf	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _llrintl	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
@@ -1179,7 +1179,7 @@ _removefile_state_alloc	real	oracle:copyfile	oracle:copyfile
 _removefile_state_free	real	oracle:copyfile	oracle:copyfile
 _removefile_state_get	real	oracle:copyfile	oracle:copyfile
 _removefile_state_set	real	oracle:copyfile	oracle:copyfile
-_removexattr	soft-stub	ENOATTR	
+_removexattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _remquo	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _remquof	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
 _remquol	partial	oracle:libm. Same code as the probed variants, not probed itself	oracle:libm
@@ -1246,7 +1246,7 @@ _setsockopt	real	oracle:sockets. Darwin option numbers and values (SO_NOSIGPIPE 
 _setuid	real	oracle:setid	oracle:setid
 _setutxent	soft-stub	C setutxent / endutxent / getutxent → no utmpx database	
 _setvbuf	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
-_setxattr	soft-stub	soft success	
+_setxattr	real	xattr(2); oracle:xattr. Host user.* namespace, names sorted; macOS limits on value size and symlink attributes differ (known-diffs)	oracle:xattr
 _shutdown	real	oracle:sockets	oracle:sockets
 _si_destination_compare	unreviewed		
 _sigaction	partial	man:sigaction(2); oracle:sigfault, oracle:sigrestart, oracle:signals, oracle:sigmisc. All catchable signals incl. SEGV/BUS/ILL/FPE (si_code translated), SA_ONSTACK, SA_RESTART, SA_NODEFER, SA_RESETHAND, handler masks; readback matches (no SA_RESETHAND, NOCLDSTOP only for SIGCHLD). Gaps: a fault signal is not blocked inside its own handler; ucontext has no NEON state	oracle:sigmisc

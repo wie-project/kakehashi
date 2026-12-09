@@ -1,0 +1,5 @@
+# Scenarios that differ under kh today (excluded by replay-docker.sh).
+# big: the host file system caps the size of all attributes of a file (about one block on ext4).
+# link: Linux refuses user attributes on symbolic links (EPERM).
+big
+link

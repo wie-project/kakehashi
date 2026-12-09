@@ -40,6 +40,7 @@ mod sysctl;
 mod table;
 mod thread_sys;
 mod time_sys;
+mod xattr;
 
 use crate::process as proc_state;
 use crate::trap::TrapOutcome;
@@ -166,6 +167,14 @@ fn dispatch_inner(args: SyscallArgs) -> SyscallResult {
         Some(BsdSyscall::Getsid) => ident::handle_getsid(args),
         Some(BsdSyscall::Getpriority) => ident::handle_getpriority(args),
         Some(BsdSyscall::Setpriority) => ident::handle_setpriority(args),
+        Some(BsdSyscall::Getxattr) => xattr::handle_get(args, false),
+        Some(BsdSyscall::Fgetxattr) => xattr::handle_get(args, true),
+        Some(BsdSyscall::Setxattr) => xattr::handle_set(args, false),
+        Some(BsdSyscall::Fsetxattr) => xattr::handle_set(args, true),
+        Some(BsdSyscall::Removexattr) => xattr::handle_remove(args, false),
+        Some(BsdSyscall::Fremovexattr) => xattr::handle_remove(args, true),
+        Some(BsdSyscall::Listxattr) => xattr::handle_list(args, false),
+        Some(BsdSyscall::Flistxattr) => xattr::handle_list(args, true),
         Some(BsdSyscall::Linkat) => fs::handle_linkat(args),
         Some(BsdSyscall::Unlinkat) => fs::handle_unlinkat(args),
         Some(BsdSyscall::Readlinkat) => fs::handle_readlinkat(args),

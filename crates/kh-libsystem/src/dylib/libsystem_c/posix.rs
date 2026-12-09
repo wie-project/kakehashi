@@ -1253,32 +1253,6 @@ pub(crate) unsafe extern "C" fn lutimes(path: *const c_char, times: *const i64) 
     unsafe { utimensat(AT_FDCWD, path, ts.as_ptr().cast(), AT_SYMLINK_NOFOLLOW) }
 }
 
-/// C `fsetxattr` → nlist `_fsetxattr` (soft success; curl `--xattr`).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn fsetxattr(
-    _fd: c_int,
-    _name: *const c_char,
-    _value: *const c_void,
-    _size: usize,
-    _position: u32,
-    _options: c_int,
-) -> c_int {
-    0
-}
-
-/// C `setxattr` → nlist `_setxattr` (soft success).
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn setxattr(
-    _path: *const c_char,
-    _name: *const c_char,
-    _value: *const c_void,
-    _size: usize,
-    _position: u32,
-    _options: c_int,
-) -> c_int {
-    0
-}
-
 // ── ACLs ────────────────────────────────────────────────────────────────────
 //
 // Files have no extended ACLs here: lookups return NULL with `ENOENT`, which is
@@ -1311,81 +1285,171 @@ pub(crate) unsafe extern "C" fn acl_free(_obj: *mut c_void) -> c_int {
     0
 }
 
-/// Darwin `ENOATTR`.
-const ENOATTR: c_int = 93;
+// ── extended attributes ─────────────────────────────────────────────────────
+//
+// The runtime keeps them in the host `user.` namespace (`tests/golden/xattr`).
 
-/// C `getxattr` → nlist `_getxattr`: files carry no extended attributes here,
-/// so every lookup says the attribute does not exist (what the Apple linker
-/// and `cp -p` expect on a file without them).
+const SYS_GETXATTR: u32 = 234;
+const SYS_FGETXATTR: u32 = 235;
+const SYS_SETXATTR: u32 = 236;
+const SYS_FSETXATTR: u32 = 237;
+const SYS_REMOVEXATTR: u32 = 238;
+const SYS_FREMOVEXATTR: u32 = 239;
+const SYS_LISTXATTR: u32 = 240;
+const SYS_FLISTXATTR: u32 = 241;
+
+fn fd_arg(fd: c_int) -> u64 {
+    u64::from(fd.cast_unsigned())
+}
+
+/// C `getxattr` → nlist `_getxattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn getxattr(
-    _path: *const c_char,
-    _name: *const c_char,
-    _value: *mut c_void,
-    _size: usize,
-    _position: u32,
-    _options: c_int,
+    path: *const c_char,
+    name: *const c_char,
+    value: *mut c_void,
+    size: usize,
+    position: u32,
+    options: c_int,
 ) -> isize {
-    errno::set_errno(ENOATTR);
-    -1
+    ret_ssize(unsafe {
+        sys::syscall6(
+            SYS_GETXATTR,
+            path as u64,
+            name as u64,
+            value as u64,
+            size as u64,
+            u64::from(position),
+            fd_arg(options),
+        )
+    })
 }
 
-/// C `fgetxattr` → nlist `_fgetxattr` (see [`getxattr`]).
+/// C `fgetxattr` → nlist `_fgetxattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fgetxattr(
-    _fd: c_int,
-    _name: *const c_char,
-    _value: *mut c_void,
-    _size: usize,
-    _position: u32,
-    _options: c_int,
+    fd: c_int,
+    name: *const c_char,
+    value: *mut c_void,
+    size: usize,
+    position: u32,
+    options: c_int,
 ) -> isize {
-    errno::set_errno(ENOATTR);
-    -1
+    ret_ssize(unsafe {
+        sys::syscall6(
+            SYS_FGETXATTR,
+            fd_arg(fd),
+            name as u64,
+            value as u64,
+            size as u64,
+            u64::from(position),
+            fd_arg(options),
+        )
+    })
 }
 
-/// C `listxattr` → nlist `_listxattr`: an empty attribute list.
+/// C `setxattr` → nlist `_setxattr`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn setxattr(
+    path: *const c_char,
+    name: *const c_char,
+    value: *const c_void,
+    size: usize,
+    position: u32,
+    options: c_int,
+) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall6(
+            SYS_SETXATTR,
+            path as u64,
+            name as u64,
+            value as u64,
+            size as u64,
+            u64::from(position),
+            fd_arg(options),
+        )
+    })
+}
+
+/// C `fsetxattr` → nlist `_fsetxattr`.
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn fsetxattr(
+    fd: c_int,
+    name: *const c_char,
+    value: *const c_void,
+    size: usize,
+    position: u32,
+    options: c_int,
+) -> c_int {
+    ret_c_int(unsafe {
+        sys::syscall6(
+            SYS_FSETXATTR,
+            fd_arg(fd),
+            name as u64,
+            value as u64,
+            size as u64,
+            u64::from(position),
+            fd_arg(options),
+        )
+    })
+}
+
+/// C `listxattr` → nlist `_listxattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn listxattr(
-    _path: *const c_char,
-    _list: *mut c_char,
-    _size: usize,
-    _options: c_int,
+    path: *const c_char,
+    list: *mut c_char,
+    size: usize,
+    options: c_int,
 ) -> isize {
-    0
+    ret_ssize(unsafe {
+        sys::syscall4(
+            SYS_LISTXATTR,
+            path as u64,
+            list as u64,
+            size as u64,
+            fd_arg(options),
+        )
+    })
 }
 
-/// C `flistxattr` → nlist `_flistxattr`: an empty attribute list.
+/// C `flistxattr` → nlist `_flistxattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn flistxattr(
-    _fd: c_int,
-    _list: *mut c_char,
-    _size: usize,
-    _options: c_int,
+    fd: c_int,
+    list: *mut c_char,
+    size: usize,
+    options: c_int,
 ) -> isize {
-    0
+    ret_ssize(unsafe {
+        sys::syscall4(
+            SYS_FLISTXATTR,
+            fd_arg(fd),
+            list as u64,
+            size as u64,
+            fd_arg(options),
+        )
+    })
 }
 
-/// C `removexattr` → nlist `_removexattr`: there is never an attribute to remove.
+/// C `removexattr` → nlist `_removexattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn removexattr(
-    _path: *const c_char,
-    _name: *const c_char,
-    _options: c_int,
+    path: *const c_char,
+    name: *const c_char,
+    options: c_int,
 ) -> c_int {
-    errno::set_errno(ENOATTR);
-    -1
+    ret_c_int(unsafe { sys::syscall3(SYS_REMOVEXATTR, path as u64, name as u64, fd_arg(options)) })
 }
 
-/// C `fremovexattr` → nlist `_fremovexattr` (see [`removexattr`]).
+/// C `fremovexattr` → nlist `_fremovexattr`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fremovexattr(
-    _fd: c_int,
-    _name: *const c_char,
-    _options: c_int,
+    fd: c_int,
+    name: *const c_char,
+    options: c_int,
 ) -> c_int {
-    errno::set_errno(ENOATTR);
-    -1
+    ret_c_int(unsafe { sys::syscall3(SYS_FREMOVEXATTR, fd_arg(fd), name as u64, fd_arg(options)) })
 }
 
 // ── dirent ──────────────────────────────────────────────────────────────────
