@@ -277,21 +277,35 @@ int main() {
     int st = 0;
     waitpid(pid, &st, 0);
     printf("child exited %d\\n", WIFEXITED(st) ? WEXITSTATUS(st) : -1);
-    pid = fork();
-    if (pid == 0) {
-      close(2);
-      throw std::runtime_error("unhandled");
+    for (int which = 0; which < 3; which++) {
+      int p[2];
+      pipe(p);
+      pid = fork();
+      if (pid == 0) {
+        dup2(p[1], 2);
+        if (which == 0) throw std::runtime_error("unhandled");
+        if (which == 1) {
+          auto f = []() noexcept { throw 1; };
+          f();
+        }
+        struct Odd {};
+        throw Odd();
+      }
+      close(p[1]);
+      char buf[256];
+      size_t got = 0;
+      ssize_t n;
+      while (got < sizeof buf - 1 && (n = read(p[0], buf + got, sizeof buf - 1 - got)) > 0) got += (size_t)n;
+      buf[got] = 0;
+      waitpid(pid, &st, 0);
+      printf("%s signal %d said '", which == 0 ? "uncaught" : which == 1 ? "noexcept" : "odd", WIFSIGNALED(st) ? WTERMSIG(st) : 0);
+      for (char *c = buf; *c; c++) {
+        if (*c == '\n') printf("\\\\n");
+        else putchar(*c);
+      }
+      printf("'\\n");
+      close(p[0]);
     }
-    waitpid(pid, &st, 0);
-    printf("uncaught signal %d\\n", WIFSIGNALED(st) ? WTERMSIG(st) : 0);
-    pid = fork();
-    if (pid == 0) {
-      close(2);
-      auto f = []() noexcept { throw 1; };
-      f();
-    }
-    waitpid(pid, &st, 0);
-    printf("noexcept signal %d\\n", WIFSIGNALED(st) ? WTERMSIG(st) : 0);
   }
   end();
 

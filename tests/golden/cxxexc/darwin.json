@@ -8,6 +8,6 @@
     {"scenario": "unwind", "output": "~0 ~1 ~2 ~3 ~4 ~5 \ncaught bottom\n~99 mix 2\n~99 \nkept 17\nby value 7 live 3 copies 1\nby ref 7\nafter live 1\ncatch all\nreplaced inner\nnested 2\nrethrown 1\nuncaught 0\nin dtor uncaught 1\nthrough qsort: from comparator\n"},
     {"scenario": "convert", "output": "virtual base 1\nvA\nptr to vbase 1 same 1\nvoid* 1\nconst int* 4\nconst int* not caught as int*\nnullptr_t\nlong 5\nfloat 3.5\nexception_ptr saved\n"},
     {"scenario": "library", "output": "stol: stol: no conversion\nstoul big: stoul: out of range\nstod: stod: no conversion\nstod range: stod: out of range\nstoll: stoll: no conversion\nresize: basic_string\nvec at: vector\nvec reserve: vector\nfunction: std::bad_function_call\noptional: bad_optional_access\ntypeid: std::bad_typeid\njoin twice: thread::join failed: Invalid argument\nrelock: unique_lock::lock: already locked: Resource deadlock avoided\nunlock: unique_lock::unlock: not locked: Operation not permitted\nbad random: ok\nsystem_error: open: No such file or directory\nthread caught 5\n"},
-    {"scenario": "terminate", "output": "terminate handler ran\nchild exited 0\nuncaught signal 6\nnoexcept signal 6\n"}
+    {"scenario": "terminate", "output": "terminate handler ran\nchild exited 0\nuncaught signal 6 said 'libc++abi: terminating due to uncaught exception of type std::runtime_error: unhandled\\n'\nnoexcept signal 6 said 'libc++abi: terminating due to uncaught exception of type int\\n'\nodd signal 6 said 'libc++abi: terminating due to uncaught exception of type main::Odd\\n'\n"}
   ]
 }

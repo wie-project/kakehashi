@@ -27,6 +27,7 @@ int strcmp(const char *, const char *);
 long write(int, const void *, size_t);
 void abort(void);
 int vsnprintf(char *, size_t, const char *, __builtin_va_list);
+char *__cxa_demangle(const char *, char *, size_t *, int *);
 int pthread_key_create(unsigned long *, void (*)(void *));
 void *pthread_getspecific(unsigned long);
 int pthread_setspecific(unsigned long, const void *);
@@ -884,7 +885,11 @@ void __kh_terminate_message() {
     return;
   }
   say("libc++abi: terminating due to uncaught exception of type ");
-  say(reinterpret_cast<const char *>(e->type->name & ~kNonUnique));
+  const char *mangled = reinterpret_cast<const char *>(e->type->name & ~kNonUnique);
+  int st = 0;
+  char *shown = __cxa_demangle(mangled, nullptr, nullptr, &st);
+  say(shown ? shown : mangled);
+  free(shown);
   void *adj = object_of(e);
   if (can_catch(reinterpret_cast<const TI *>(_ZTISt9exception), e->type, &adj)) {
     u64 vt = *static_cast<u64 *>(adj);

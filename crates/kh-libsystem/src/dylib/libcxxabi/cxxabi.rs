@@ -7,7 +7,7 @@
 //! [`export_name`] so the linker emits the exact strings guests import from
 //! `libc++.1.dylib` (aliased to this dylib in the bottle).
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_int, c_void};
 use core::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 
 use crate::dylib::libsystem_pthread::{self, futex};
@@ -677,121 +677,6 @@ pub(crate) unsafe extern "C" fn dynamic_cast_stub(
 ) -> *mut c_void {
     // SAFETY: pointers from guest C++; walk is bounded.
     unsafe { crate::dylib::libcxxabi::rtti::dynamic_cast(src_ptr, src_type, dst_type, src2dst) }
-}
-
-/// `___cxa_demangle` → nlist `___cxa_demangle` (Itanium ABI / libc++abi).
-///
-/// Soft demangler for freestanding guests (modern `ld` binds this from the
-/// libc++ install name, which the bottle aliases to this dylib).
-///
-/// * Invalid / non-`_Z…` → status `-2`, return null (caller keeps original).
-/// * `_Z…` → status `0` and a **malloc'd copy of the mangled name** so
-///   diagnostics never drop the symbol text. Not a full Itanium demangler;
-///   `ld`/`clang` only need a non-null result for C++ names.
-/// * OOM → status `-1`, return null.
-#[unsafe(export_name = "__cxa_demangle")]
-pub(crate) unsafe extern "C" fn cxa_demangle(
-    mangled_name: *const c_char,
-    output_buffer: *mut c_char,
-    length: *mut usize,
-    status: *mut c_int,
-) -> *mut c_char {
-    let set_status = |code: c_int| {
-        if !status.is_null() {
-            // SAFETY: caller-provided status out-param.
-            unsafe {
-                status.write(code);
-            }
-        }
-    };
-    if mangled_name.is_null() {
-        set_status(-2);
-        return core::ptr::null_mut();
-    }
-    // SAFETY: NUL-terminated mangled name from the guest.
-    let n = unsafe { cstr_len_capped(mangled_name, 4096) };
-    if n == 0 {
-        set_status(-2);
-        return core::ptr::null_mut();
-    }
-    // Itanium: `_Z…` (caller usually stripped one Darwin leading `_` already).
-    let b0 = unsafe { mangled_name.cast::<u8>().read() };
-    let b1 = if n >= 2 {
-        unsafe { mangled_name.cast::<u8>().add(1).read() }
-    } else {
-        0
-    };
-    if b0 != b'_' || b1 != b'Z' {
-        set_status(-2);
-        return core::ptr::null_mut();
-    }
-
-    let out_len = n.saturating_add(1); // +NUL
-    let buf: *mut u8 = if output_buffer.is_null() {
-        let nbuf = unsafe { malloc(out_len) }.cast::<u8>();
-        if nbuf.is_null() {
-            set_status(-1);
-            return core::ptr::null_mut();
-        }
-        if !length.is_null() {
-            unsafe {
-                length.write(out_len);
-            }
-        }
-        nbuf
-    } else {
-        let have = if length.is_null() {
-            0
-        } else {
-            // SAFETY: optional length in/out.
-            unsafe { length.read() }
-        };
-        if have >= out_len {
-            output_buffer.cast()
-        } else {
-            let nbuf = unsafe { malloc(out_len) }.cast::<u8>();
-            if nbuf.is_null() {
-                set_status(-1);
-                return core::ptr::null_mut();
-            }
-            if !length.is_null() {
-                unsafe {
-                    length.write(out_len);
-                }
-            }
-            // ABI: previous buffer was malloc-family; free it after realloc.
-            unsafe {
-                free(output_buffer.cast());
-            }
-            nbuf
-        }
-    };
-
-    // SAFETY: buf has out_len bytes; mangled_name has n bytes + NUL.
-    unsafe {
-        core::ptr::copy_nonoverlapping(mangled_name.cast::<u8>(), buf, n);
-        buf.add(n).write(0);
-    }
-    set_status(0);
-    buf.cast()
-}
-
-/// Length of a C string, capped at `max` (does not include the NUL).
-unsafe fn cstr_len_capped(p: *const c_char, max: usize) -> usize {
-    if p.is_null() {
-        return 0;
-    }
-    let mut n = 0_usize;
-    // SAFETY: bounded scan of guest C string.
-    unsafe {
-        while n < max {
-            if p.add(n).read() == 0 {
-                break;
-            }
-            n = n.saturating_add(1);
-        }
-    }
-    n
 }
 
 #[allow(

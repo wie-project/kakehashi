@@ -283,8 +283,10 @@ int main() {
       }
       close(p[1]);
       char buf[256];
-      ssize_t n = read(p[0], buf, sizeof buf - 1);
-      buf[n > 0 ? n : 0] = 0;
+      size_t got = 0;
+      ssize_t n;
+      while (got < sizeof buf - 1 && (n = read(p[0], buf + got, sizeof buf - 1 - got)) > 0) got += (size_t)n;
+      buf[got] = 0;
       waitpid(pid, &st, 0);
       printf("%s signal %d said '", which == 0 ? "pure" : "verbose", WIFSIGNALED(st) ? WTERMSIG(st) : 0);
       for (char *c = buf; *c; c++) {

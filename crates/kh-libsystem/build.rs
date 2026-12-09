@@ -49,6 +49,7 @@ fn main() {
         "src/dylib/libcxxabi/c/cxx_sync.cpp",
         "src/dylib/libcxxabi/c/cxx_unwind.cpp",
         "src/dylib/libcxxabi/c/cxx_fs.cpp",
+        "src/dylib/libcxxabi/c/cxx_demangle.cpp",
     ];
     for f in cxx_files {
         println!("cargo:rerun-if-changed={f}");

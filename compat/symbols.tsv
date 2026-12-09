@@ -707,7 +707,7 @@ ___cxa_call_unexpected	unreviewed
 ___cxa_current_exception_type	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_current_primary_exception	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 ___cxa_decrement_exception_refcount	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
-___cxa_demangle	unreviewed		
+___cxa_demangle	real	Itanium demangler in libcxxabi/c/cxx_demangle.cpp (nested, local and template names, operators, special names, builtin and compound types; expressions and packs are rejected); oracle:cxxdemangle	oracle:cxxdemangle
 ___cxa_end_catch	real	oracle:cxxexc	oracle:cxxexc
 ___cxa_finalize	real	Itanium C++ ABI 3.3.5; oracle:atexit. Runs and removes one library's handlers (all when null)	oracle:atexit
 ___cxa_free_exception	real	oracle:cxxexc	oracle:cxxexc
