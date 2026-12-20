@@ -86,19 +86,259 @@ pub(crate) unsafe extern "C" fn readv(fd: c_int, iov: *mut c_void, iovcnt: c_int
     ret
 }
 
-/// C `fmtcheck` → nlist `_fmtcheck` (BSD; Apple `printf` builtin / err(3)).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FmtLength {
+    None,
+    Hh,
+    H,
+    L,
+    Ll,
+    J,
+    T,
+    Z,
+    CapL,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FmtConv {
+    Int,
+    Long,
+    LongLong,
+    IntMax,
+    PtrDiff,
+    Size,
+    WInt,
+    String,
+    WString,
+    Double,
+    LongDouble,
+    CharPtr,
+    ShortPtr,
+    IntPtr,
+    LongPtr,
+    LongLongPtr,
+    IntMaxPtr,
+    PtrDiffPtr,
+    SizePtr,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct FmtSpec {
+    width_star: bool,
+    prec_star: bool,
+    conv: FmtConv,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FmtNext {
+    End,
+    Invalid,
+    Spec(FmtSpec),
+}
+
+fn next_fmt_spec(mut s: &[u8]) -> (FmtNext, &[u8]) {
+    loop {
+        let Some((&b, rest)) = s.split_first() else {
+            return (FmtNext::End, s);
+        };
+        s = rest;
+        if b != b'%' {
+            continue;
+        }
+        // Literal `%%` consumes no arguments and must immediately follow `%`.
+        if let Some((&b'%', after_pct)) = s.split_first() {
+            s = after_pct;
+            continue;
+        }
+        // Flags: `#`, `0`, `-`, ` `, `+`, `'`
+        while let Some((&f, rest_f)) = s.split_first() {
+            if matches!(f, b'#' | b'0' | b'-' | b' ' | b'+' | b'\'') {
+                s = rest_f;
+            } else {
+                break;
+            }
+        }
+        // Width: `*` or ASCII digits
+        let mut width_star = false;
+        if let Some((&b'*', rest_w)) = s.split_first() {
+            width_star = true;
+            s = rest_w;
+        } else {
+            while let Some((&d, rest_d)) = s.split_first() {
+                if d.is_ascii_digit() {
+                    s = rest_d;
+                } else {
+                    break;
+                }
+            }
+        }
+        // Precision: `.` followed by `*` or zero or more ASCII digits
+        let mut prec_star = false;
+        if let Some((&b'.', rest_dot)) = s.split_first() {
+            s = rest_dot;
+            if let Some((&b'*', rest_p)) = s.split_first() {
+                prec_star = true;
+                s = rest_p;
+            } else {
+                while let Some((&d, rest_d)) = s.split_first() {
+                    if d.is_ascii_digit() {
+                        s = rest_d;
+                    } else {
+                        break;
+                    }
+                }
+            }
+        }
+        // Length modifier
+        let length = match s.split_first() {
+            Some((&b'h', rest_h)) => {
+                if let Some((&b'h', rest_hh)) = rest_h.split_first() {
+                    s = rest_hh;
+                    FmtLength::Hh
+                } else {
+                    s = rest_h;
+                    FmtLength::H
+                }
+            }
+            Some((&b'l', rest_l)) => {
+                if let Some((&b'l', rest_ll)) = rest_l.split_first() {
+                    s = rest_ll;
+                    FmtLength::Ll
+                } else {
+                    s = rest_l;
+                    FmtLength::L
+                }
+            }
+            Some((&b'q', rest_q)) => {
+                s = rest_q;
+                FmtLength::Ll
+            }
+            Some((&b'j', rest_j)) => {
+                s = rest_j;
+                FmtLength::J
+            }
+            Some((&b't', rest_t)) => {
+                s = rest_t;
+                FmtLength::T
+            }
+            Some((&b'z', rest_z)) => {
+                s = rest_z;
+                FmtLength::Z
+            }
+            Some((&b'L', rest_cl)) => {
+                s = rest_cl;
+                FmtLength::CapL
+            }
+            _ => FmtLength::None,
+        };
+        // Conversion specifier
+        let Some((&spec, rest_spec)) = s.split_first() else {
+            return (FmtNext::Invalid, s);
+        };
+        s = rest_spec;
+        let conv = match spec {
+            b'd' | b'i' | b'o' | b'u' | b'x' | b'X' => match length {
+                FmtLength::None | FmtLength::Hh | FmtLength::H => FmtConv::Int,
+                FmtLength::L => FmtConv::Long,
+                FmtLength::Ll => FmtConv::LongLong,
+                FmtLength::J => FmtConv::IntMax,
+                FmtLength::T => FmtConv::PtrDiff,
+                FmtLength::Z => FmtConv::Size,
+                FmtLength::CapL => return (FmtNext::Invalid, s),
+            },
+            // Legacy BSD long aliases and `%p` (on LP64 Darwin, pointers match `long`).
+            b'D' | b'O' | b'U' | b'p' => match length {
+                FmtLength::None => FmtConv::Long,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b'c' => match length {
+                FmtLength::None => FmtConv::Int,
+                FmtLength::L => FmtConv::WInt,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b'C' => match length {
+                FmtLength::None => FmtConv::WInt,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b's' => match length {
+                FmtLength::None => FmtConv::String,
+                FmtLength::L => FmtConv::WString,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b'S' => match length {
+                FmtLength::None => FmtConv::WString,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b'a' | b'A' | b'e' | b'E' | b'f' | b'F' | b'g' | b'G' => match length {
+                FmtLength::None | FmtLength::L => FmtConv::Double,
+                FmtLength::CapL => FmtConv::LongDouble,
+                _ => return (FmtNext::Invalid, s),
+            },
+            b'n' => match length {
+                FmtLength::None => FmtConv::IntPtr,
+                FmtLength::Hh => FmtConv::CharPtr,
+                FmtLength::H => FmtConv::ShortPtr,
+                FmtLength::L => FmtConv::LongPtr,
+                FmtLength::Ll => FmtConv::LongLongPtr,
+                FmtLength::J => FmtConv::IntMaxPtr,
+                FmtLength::T => FmtConv::PtrDiffPtr,
+                FmtLength::Z => FmtConv::SizePtr,
+                FmtLength::CapL => return (FmtNext::Invalid, s),
+            },
+            _ => return (FmtNext::Invalid, s),
+        };
+        return (
+            FmtNext::Spec(FmtSpec {
+                width_star,
+                prec_star,
+                conv,
+            }),
+            s,
+        );
+    }
+}
+
+fn fmtcheck_compatible(mut suspect: &[u8], mut default: &[u8]) -> bool {
+    loop {
+        let (s_next, s_rest) = next_fmt_spec(suspect);
+        suspect = s_rest;
+        match s_next {
+            FmtNext::End => return true,
+            FmtNext::Invalid => return false,
+            FmtNext::Spec(s_spec) => {
+                let (d_next, d_rest) = next_fmt_spec(default);
+                default = d_rest;
+                match d_next {
+                    FmtNext::Spec(d_spec) if s_spec == d_spec => {}
+                    FmtNext::End | FmtNext::Invalid | FmtNext::Spec(_) => return false,
+                }
+            }
+        }
+    }
+}
+
+/// C `fmtcheck` → nlist `_fmtcheck` (BSD; `fmtcheck(3)`).
 ///
-/// Public contract: return `fmt_suspect` when it is a usable format string,
-/// otherwise `fmt_default`. Soft: non-null suspect is accepted (no format walk).
+/// Scans `fmt_suspect` and `fmt_default` to verify that `fmt_suspect` is a
+/// valid `printf(3)` format string whose conversions consume a compatible
+/// prefix of `fmt_default`'s argument types. Returns `fmt_suspect` when
+/// compatible, otherwise `fmt_default`.
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn fmtcheck(
     fmt_suspect: *const c_char,
     fmt_default: *const c_char,
 ) -> *const c_char {
-    if fmt_suspect.is_null() {
-        fmt_default
-    } else {
+    if fmt_suspect.is_null() || fmt_default.is_null() {
+        return fmt_default;
+    }
+    let suspect_len = unsafe { strlen(fmt_suspect) };
+    let default_len = unsafe { strlen(fmt_default) };
+    let suspect = unsafe { core::slice::from_raw_parts(fmt_suspect.cast::<u8>(), suspect_len) };
+    let default = unsafe { core::slice::from_raw_parts(fmt_default.cast::<u8>(), default_len) };
+    if fmtcheck_compatible(suspect, default) {
         fmt_suspect
+    } else {
+        fmt_default
     }
 }
 
