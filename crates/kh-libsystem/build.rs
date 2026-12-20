@@ -115,6 +115,7 @@ fn main() {
         println!("cargo:rustc-cdylib-link-arg=-Wl,-exported_symbol,{pat}");
     }
     for sym in [
+        "__ZNSt3__15mutex4lockEv",
         "_printf",
         "_vprintf",
         "_snprintf",
