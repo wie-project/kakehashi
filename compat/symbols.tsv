@@ -1145,7 +1145,7 @@ _fminl	real	oracle:libm	oracle:libm
 _fmod	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _fmodf	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm
 _fmodl	real	oracle:libm	oracle:libm
-_fmtcheck	unreviewed		
+_fmtcheck	real	man:fmtcheck(3); oracle:fmtcheck	oracle:fmtcheck
 _fnmatch	real	oracle:match	oracle:match
 _fopen	real	man:stdio(3); oracle:stdiobuf. Buffered like Darwin FILE: 4K files / 16K pipes / 8K sockets / 64K char devices / 1K tty buffers, BSD fill-flush-passthrough write rule, line buffering flushes through the last newline, stderr unbuffered, exit flushes all, _exit none, ftell from the cached position, sticky EOF, unbounded ungetc	oracle:stdiobuf
 _fopen$DARWIN_EXTSN	real	oracle:stdioalias, oracle:stdiobuf. modes incl. x (exclusive create), b, +, e ignored; invalid mode EINVAL	oracle:stdioalias
