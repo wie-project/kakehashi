@@ -75,7 +75,7 @@ __NSGetArgc	unreviewed
 __NSGetArgv	unreviewed		
 __NSGetEnviron	unreviewed		
 __NSGetExecutablePath	unreviewed		
-__NSGetProgname	hard-stub		
+__NSGetProgname	real	header:<crt_externs.h>; oracle:chk_progname. Returns stable address of __progname synchronized with getprogname/setprogname	oracle:chk_progname
 __Unwind_DeleteException	unreviewed		
 __Unwind_GetCFA	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
 __Unwind_GetDataRelBase	real	C++ exception runtime in libcxxabi/c/cxx_unwind.cpp; oracle:cxxexc. Not called by the probe itself	oracle:cxxexc
@@ -775,12 +775,12 @@ ___stderrp	unreviewed
 ___stdinp	unreviewed		
 ___stdoutp	unreviewed		
 ___stpcpy_chk	unreviewed		
-___stpncpy_chk	hard-stub		
+___stpncpy_chk	real	man:stpncpy(3); header:<secure/_string.h>; oracle:chk_progname. Fortified stpncpy; traps with SIGTRAP when dstlen < len	oracle:chk_progname
 ___strcat_chk	unreviewed		
 ___strcpy_chk	unreviewed		
-___strlcat_chk	hard-stub		
+___strlcat_chk	real	man:strlcat(3); header:<secure/_string.h>; oracle:chk_progname. Fortified strlcat; traps with SIGTRAP when dstlen < dstsize	oracle:chk_progname
 ___strlcpy_chk	unreviewed		
-___strncat_chk	hard-stub		
+___strncat_chk	real	man:strncat(3); header:<secure/_string.h>; oracle:chk_progname. Fortified strncat; traps with SIGTRAP when strlen(dst) + copied + 1 > dstlen	oracle:chk_progname
 ___strncpy_chk	unreviewed		
 ___swbuf	real	oracle:stdioalias, oracle:stdiobuf. macro slow path of putc_unlocked; direct calls match	oracle:stdioalias
 ___tanpi	real	oracle:libm. Correctly rounded; macOS differs by one unit in the last place for some arguments	oracle:libm

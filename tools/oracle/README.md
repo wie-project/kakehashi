@@ -64,6 +64,7 @@ macOS version (the script prints it). See [`docs/legal-method.md`](../../docs/le
 | `xattr` | `getxattr`/`setxattr`/`listxattr`/`removexattr` and `f*` forms: flags, sizes, names, errors, order | `replay-docker.sh xattr` (`big`, `link` are known diffs) |
 | `flock` | `flockfile`/`ftrylockfile`/`funlockfile`: recursion, exclusion between threads | `replay-docker.sh flock` |
 | `fmtcheck` | `fmtcheck(3)`: integer/float/char/string/pointer/`%n` compatibility, length modifiers, `*` width/precision, fewer/more conversions, invalid directives | `replay-docker.sh fmtcheck` (7 scenarios) |
+| `chk_progname` | fortified `___stpncpy_chk`, `___strlcat_chk`, `___strncat_chk` (normal, truncation, NUL-padding, exact-fit, unlimited `dstlen`, `SIGTRAP` overflow) and `_NSGetProgname` | `replay-docker.sh chk_progname` (13 scenarios) |
 | `memstream` | `open_memstream`, `fmemopen` (all modes, limits, errors), `funopen` | `replay-docker.sh memstream` |
 | `fscanf` | `fscanf`/`vfscanf`/`scanf` on files and a pipe: what is consumed and what is pushed back | `replay-docker.sh fscanf` |
 | `misc2` | `curl_strequal`, `lcong48`/`seed48`, `newlocale`/`nl_langinfo_l`, `fcntl` commands beyond the basic ones | `replay-docker.sh misc2` (the probe links `-lcurl`: see `misc2.ldflags`) |

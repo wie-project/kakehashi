@@ -312,38 +312,86 @@ pub(crate) unsafe extern "C" fn memset_pattern8(
     unsafe { fill_pattern(b, pattern, 8, len) };
 }
 
-/// `___strncat_chk`: the fortified `strncat` (the object size is not checked).
+/// Abort the guest with `SIGTRAP` on a fortified buffer-size overflow,
+/// matching macOS arm64's `__chk_fail_overflow` trap (`brk #1`).
+fn chk_fail_overflow() -> ! {
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: `brk #1` (what `__builtin_trap` emits) does not return.
+    unsafe {
+        core::arch::asm!("brk #1", options(noreturn));
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    // SAFETY: never returns.
+    unsafe {
+        crate::kh_core::process::abort()
+    }
+}
+
+/// `___strncat_chk`: fortified `strncat`; traps with `SIGTRAP` when `dst`
+/// has no NUL within `dstlen` bytes or `strlen(dst) + copied + 1 > dstlen`.
 #[unsafe(export_name = "__strncat_chk")]
 pub(crate) unsafe extern "C" fn __strncat_chk(
     dst: *mut c_char,
     src: *const c_char,
     n: usize,
-    _dstlen: usize,
+    dstlen: usize,
 ) -> *mut c_char {
-    // SAFETY: forwarded contract.
-    unsafe { strncat(dst, src, n) }
+    let mut at = 0_usize;
+    // SAFETY: `dst` is readable up to `dstlen` bytes.
+    unsafe {
+        while at < dstlen && dst.add(at).read() != 0 {
+            at = at.wrapping_add(1);
+        }
+    }
+    if at >= dstlen {
+        chk_fail_overflow();
+    }
+    let room = dstlen.wrapping_sub(at).wrapping_sub(1);
+    let mut i = 0_usize;
+    // SAFETY: `at + i < dstlen` for every byte written; `src` is a C string.
+    unsafe {
+        while i < n {
+            let c = src.add(i).read();
+            if c == 0 {
+                break;
+            }
+            if i >= room {
+                chk_fail_overflow();
+            }
+            dst.add(at.wrapping_add(i)).write(c);
+            i = i.wrapping_add(1);
+        }
+        dst.add(at.wrapping_add(i)).write(0);
+    }
+    dst
 }
 
-/// `___stpncpy_chk`: the fortified `stpncpy` (the object size is not checked).
+/// `___stpncpy_chk`: fortified `stpncpy`; traps with `SIGTRAP` when `dstlen < n`.
 #[unsafe(export_name = "__stpncpy_chk")]
 pub(crate) unsafe extern "C" fn __stpncpy_chk(
     dst: *mut c_char,
     src: *const c_char,
     n: usize,
-    _dstlen: usize,
+    dstlen: usize,
 ) -> *mut c_char {
-    // SAFETY: forwarded contract.
+    if dstlen < n {
+        chk_fail_overflow();
+    }
+    // SAFETY: `n <= dstlen`, so `dst` has room for `n` bytes.
     unsafe { stpncpy(dst, src, n) }
 }
 
-/// `___strlcat_chk`: the fortified `strlcat` (the object size is not checked).
+/// `___strlcat_chk`: fortified `strlcat`; traps with `SIGTRAP` when `dstlen < n`.
 #[unsafe(export_name = "__strlcat_chk")]
 pub(crate) unsafe extern "C" fn __strlcat_chk(
     dst: *mut c_char,
     src: *const c_char,
     n: usize,
-    _dstlen: usize,
+    dstlen: usize,
 ) -> usize {
-    // SAFETY: forwarded contract.
+    if dstlen < n {
+        chk_fail_overflow();
+    }
+    // SAFETY: `n <= dstlen`, so `strlcat` never reads or writes past `dstlen`.
     unsafe { crate::dylib::libsystem_c::path_extras::strlcat(dst, src, n) }
 }
