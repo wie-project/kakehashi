@@ -1,0 +1,17 @@
+{
+  "scenarios": [
+    {"scenario": "stpncpy_ok", "output": "normal: off=2 bytes=hi\\0\\0XX\ntrunc: off=3 bytes=abcXXX\npad: off=1 bytes=a\\0\\0\\0\\0\\0XX\nexact: off=3 bytes=abc\\0\\0XX\nzero: off=0 bytes=XXX\nunlim: off=2 bytes=hi\\0\\0\\0XX\n"},
+    {"scenario": "stpncpy_ovf_long", "output": "", "signal": 5},
+    {"scenario": "stpncpy_ovf_short", "output": "", "signal": 5},
+    {"scenario": "strlcat_ok", "output": "normal: rc=4 str=abcd\ntrunc: rc=7 str=abcd\ndstsize_le_dlen: rc=5 str=abcdef\nzero: rc=2 str=ab\nunlim: rc=6 str=abcd\n"},
+    {"scenario": "strlcat_ovf_fits", "output": "", "signal": 5},
+    {"scenario": "strlcat_ovf_empty", "output": "", "signal": 5},
+    {"scenario": "strlcat_ovf_unterm", "output": "", "signal": 5},
+    {"scenario": "strncat_ok", "output": "normal: same=1 str=abcd\nn_lt_src: same=1 str=abcd\nn_zero: same=1 str=abcd\nexact: same=1 str=abcd\nunlim: same=1 str=abcde\n"},
+    {"scenario": "strncat_ovf_plus1", "output": "", "signal": 5},
+    {"scenario": "strncat_ovf_n_trunc", "output": "", "signal": 5},
+    {"scenario": "strncat_ovf_n0", "output": "", "signal": 5},
+    {"scenario": "strncat_ovf_zero_dstlen", "output": "", "signal": 5},
+    {"scenario": "nsgetprogname", "output": "nonnull=1\neq_initial=1\nstable_1=1\nafter_plain=zzprog eq=1\nstable_2=1\nafter_path=mytool eq=1\nafter_direct=custom_prog\n"}
+  ]
+}
